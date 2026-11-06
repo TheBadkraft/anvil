@@ -71,9 +71,9 @@ def run_suite(cmd, timeout=None, **kw):
 
 
 def source_hash():
-    """The sources that decide what a run measures: this adapter, the python runner and the node reporter."""
+    """The sources that decide what a run measures: this adapter, the python runner, the node reporter and the pytest plugin."""
     h = hashlib.sha1()
-    for path in (os.path.abspath(__file__), os.path.join(HERE, "python-runner.py"), os.path.join(HERE, "node-reporter.js")):
+    for path in (os.path.abspath(__file__), os.path.join(HERE, "python-runner.py"), os.path.join(HERE, "node-reporter.js"), os.path.join(HERE, "ctdd_pytest_plugin.py")):
         try:
             with open(path, "rb") as f:
                 h.update(f.read())
@@ -405,6 +405,24 @@ def parse_tests_tag(msg):
     return names
 
 
+def has_pytest(py):
+    try:
+        return subprocess.run([py, "-c", "import pytest"], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def resolve_pytest_python(repo, given):
+    """--python if given (it must have pytest), else the repo's own .venv, else this interpreter; None if none has pytest.
+    The path is not resolved: a venv's python is a symlink and only works under its own name."""
+    if given:
+        return given if has_pytest(given) else None
+    for c in (os.path.join(repo, ".venv", "bin", "python"), sys.executable):
+        if has_pytest(c):
+            return c
+    return None
+
+
 def resolve_testbit(repo, given, fallbacks=()):
     """--testbit if given (it must exist), else ../testbit beside the repo, else the fallbacks; None if absent."""
     if given:
@@ -425,6 +443,8 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
     if adapter_name == "native":
         h = hashlib.sha1(("\0".join([os.path.realpath(opts.testbit or "")] + list(opts.make_var))).encode()).hexdigest()[:10]
         parts.append("m" + h)
+    elif adapter_name == "pypackage":
+        parts.append("y" + hashlib.sha1((getattr(opts, "python", None) or "").encode()).hexdigest()[:10])
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
@@ -827,6 +847,11 @@ def main(argv=None):
             print("check-tdd: testbit not found (looked beside the repo and in ~/Projects/repos/testbit); pass --testbit DIR", file=sys.stderr)
             return 2
         opts.testbit = os.path.realpath(opts.testbit)
+    if adapter.name == "pypackage":
+        opts.python = resolve_pytest_python(repo, opts.python)
+        if not opts.python:
+            print("check-tdd: no python with pytest found (looked at --python, CHECK_TDD_PYTHON, <repo>/.venv, this interpreter); pass --python PATH", file=sys.stderr)
+            return 2
     if adapter.name == "node" and opts.no_compat:
         shown = subprocess.run(["git", "-C", repo, "show", head + ":package.json"], capture_output=True, text=True).stdout
         try:
