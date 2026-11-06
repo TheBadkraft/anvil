@@ -440,7 +440,14 @@ def test_names(tid):
         names |= {base.split(" > ", 1)[0], base.rsplit(" > ", 1)[-1]}
     elif "::" in base:
         file, rest = base.split("::", 1)
-        names |= {file, rest, rest.rsplit(".", 1)[-1]}
+        if file.endswith(".py") and rest.endswith("]") and "[" in rest:
+            # a parametrised pytest id `Class.test[p-1]`: the parameters may hold dots, so the function name is cut first.
+            # It is named whole, as `test[p-1]` or `Class.test[p-1]`, or by its function (all its parameters): `test` or `Class.test`.
+            func, _, params = rest.partition("[")
+            last = func.rsplit(".", 1)[-1]
+            names |= {file, rest, func, last, last + "[" + params}
+        else:
+            names |= {file, rest, rest.rsplit(".", 1)[-1]}
     return names
 
 
