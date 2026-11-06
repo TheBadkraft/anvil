@@ -17,6 +17,10 @@ each commit and at its parent, classifies each commit by its subject tag and che
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
   anything else        must not touch product code.
 
+Adapters (--adapter, default auto): node (package.json), native (test/unit), python (tooling: scripts/ and .claude/hooks/),
+pypackage (a pyproject.toml repo with tests/, as anvil.py: product src/ and the vendor/anvil pin, tests tests/ under pytest;
+it builds vendor/anvil from each commit's pin and needs an interpreter with pytest: --python, CHECK_TDD_PYTHON, <repo>/.venv).
+
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
       taskset -c 6-7 python3 scripts/tdd/check-tdd.py ~/Projects/repos/anvil.js 8d484da..022aa4c

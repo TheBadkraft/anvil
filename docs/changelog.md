@@ -41,6 +41,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`scripts/tdd/check-tdd.py`: the `pypackage` adapter (FR-2611-anvl-py-004, PY-H4).** For a Python package repo shaped like
+  anvil.py: product is `src/` and the `vendor/anvil` pin, tests are `tests/`, run with pytest as the repo's own test target does.
+  Auto-detect picks it for a `pyproject.toml` repo with `tests/`, no `test/unit` and no `package.json`, whatever
+  the range touches (the scripts-only tooling rule is not tried first); anvil, anvil.js and anvil.node keep their adapters.
+  - **Per-test outcomes** come from `scripts/tdd/ctdd_pytest_plugin.py` (loaded with `-p`; one JSON line per event, flushed, so a
+    test that kills the process is a `crash`). `assertion` is an `AssertionError` raised by the test body; anything else is `error`
+    (another exception, `pytest.fail`, a `pytest.raises` miss, a fixture or teardown error); a file that cannot be collected is
+    one `crash` record named by the file (`--continue-on-collection-errors`).
+  - **Names:** ids are `tests/test_x.py::Class.test[params]`, the shape the tooling adapter uses. `[tests: ...]` takes the full id, the
+    file, `Class.test[params]`, `test[params]`, or `Class.test` / `test` for all the parameters of a function. A parameter id is not
+    split on its dots; one with a comma cannot be named alone (names contain no commas): name its function.
+  - **Native library:** `vendor/anvil` is built from each commit's pin, at the parent and at the commit, with `make -C vendor/anvil
+    so-release` (what `anvil/_native/_lib.py` asks for) and then `anvil-dump` (the fuzz tests skip without it). It takes seconds,
+    so nothing is cached; a pin that will not build is exit 2, not a verdict.
+  - **Interpreter:** `--python`, else `CHECK_TDD_PYTHON`, else `<repo>/.venv/bin/python`, else the running interpreter; it must import
+    pytest (exit 2 otherwise). The cache key follows the interpreter and the plugin source.
+  - The checker's own tests for it need such an interpreter: set `CHECK_TDD_PYTHON` (they skip with a message otherwise).
 - `bench/parse_validate.c`: the `shapes_*` workloads (`BENCH_SHAPES=1`) for the shapes above, and `RSV16`-`RSV24` in `test/unit/test_resolver.c`
   (merge order, 4022, 4054 positions, plain chains, 4050, and four time bounds).
 
