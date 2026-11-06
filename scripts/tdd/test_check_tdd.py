@@ -1245,5 +1245,209 @@ class PickPackageAdapter(unittest.TestCase):
         self.assertIn("contradicts", str(cm.exception))
 
 
+def vendor_repo(versions):
+    """A tiny native-like repo: `make so-release` writes lib/release/libanvil.so holding the version. Returns (dir, [shas])."""
+    d = tempfile.mkdtemp(prefix="ctdd-vendor-")
+    subprocess.run(["git", "-C", d, "init", "-q", "-b", "main"], check=True)
+    shas = []
+    for v in versions:
+        with open(os.path.join(d, "Makefile"), "w") as f:
+            f.write("so-release:\n\tmkdir -p lib/release\n\techo %s > lib/release/libanvil.so\n" % v)
+        subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", d, *GIT_ID, "commit", "-q", "-m", v], check=True)
+        shas.append(subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip())
+    return d, shas
+
+
+class PackageSuite(PkgBase):
+    def test_a_red_that_asserts_is_a_genuine_red(self):
+        b = self.pk_base()
+        self.red_mul()
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rc, rec["data"]["newly_failing"]), ("PASS", 0, 1), rec)
+
+    def test_a_red_that_errors_instead_of_asserting_fails(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: RED. mul", {"tests/test_mul.py": PT + ptest("mul", "assert calc.nope(2, 3) == 6")})
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rc), ("FAIL", 1), rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_whose_test_file_does_not_import_fails(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: RED. mul", {"tests/test_mul.py": "import nothing_here\n\n\n" + ptest("mul", "assert 1 == 2")})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (crash)", " | ".join(rec["reasons"]))
+
+    def test_a_red_with_a_failing_fixture_fails_as_an_error(self):
+        b = self.pk_base()
+        t = PT + "@pytest.fixture\ndef boom():\n    raise ValueError('setup')\n\n\ndef test_mul(boom):\n    assert calc.add(1, 1) == 2\n"
+        self.fx.commit("T-1: RED. mul", {"tests/test_mul.py": t})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_green_flips_its_named_test(self):
+        b = self.pk_base()
+        self.red_mul()
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"src/calc.py": CALC_REAL})
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rc, rec["data"]["flipped"]), ("PASS", 0, 1), rec)
+
+    def test_a_green_that_names_the_full_id_passes(self):
+        b = self.pk_base()
+        self.red_mul()
+        self.fx.commit("T-1: GREEN. mul [tests: tests/test_mul.py::test_mul]", {"src/calc.py": CALC_REAL})
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
+    def test_a_green_that_edits_a_test_of_an_open_red_fails(self):
+        b = self.pk_base()
+        self.red_mul()
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"src/calc.py": CALC_REAL,
+                       "tests/test_mul.py": PT + ptest("mul", "assert calc.mul(2, 3) == 6 or True")})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("test file(s) of an open RED changed: tests/test_mul.py", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_flips_more_than_ten_is_over_batch(self):
+        b = self.pk_base()
+        many = PT + "".join(ptest("m%d" % i, "assert calc.mul(%d, 2) == %d" % (i, 2 * i)) for i in range(1, 12))
+        self.red_mul(many)
+        self.fx.commit("T-1: GREEN. mul [tests: tests/test_mul.py]", {"src/calc.py": CALC_REAL})
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rec["data"]["flipped"]), ("FAIL", 11), rec)
+        self.assertIn("11 tests flipped at once (limit 10)", " | ".join(rec["reasons"]))
+
+    def test_an_untagged_commit_that_touches_tests_fails(self):
+        b = self.pk_base()
+        self.fx.commit("more tests", {"tests/test_more.py": PT + ptest("more", "assert calc.add(2, 2) == 4")})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("touches test files without a RED/REFACTOR tag", " | ".join(rec["reasons"]))
+
+    def test_an_untagged_commit_that_touches_src_fails_and_scripts_and_docs_pass(self):
+        b = self.pk_base()
+        self.fx.commit("tidy", {"src/calc.py": "def add(a, b):\n    return b + a\n"})
+        self.fx.commit("notes", {"docs/x.md": "x\n", "scripts/tool.py": "print(1)\n", "bench/b.py": "print(2)\n"})
+        rc, commits, _ = self.check_pk(b)
+        self.assertEqual([c["status"] for c in commits], ["FAIL", "PASS"], commits)
+
+    def test_auto_picks_the_package_adapter_for_a_scripts_only_range(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: REFACTOR. scripts", {"scripts/tool.py": "print(1)\n"})
+        rc, commits, s = self.check(b, "--python", self.py)
+        self.assertEqual((s.get("adapter"), [c["status"] for c in commits]), ("pypackage", ["PASS"]), commits)
+
+
+PARAM_RED = (PT + "@pytest.mark.parametrize('a,b,want', [(2, 3, 6), (1, 5, 5), (0, 9, 0)])\n"
+             "def test_mul(a, b, want):\n    assert calc.mul(a, b) == want\n\n\n"
+             "class TestMore:\n    @pytest.mark.parametrize('a', [1.5, 2])\n    def test_twice(self, a):\n        assert calc.mul(a, 2) == a * 2\n")
+
+
+class PackageParametrised(PkgBase):
+    """The stub mul returns 0: of the five cases four fail on an assertion and (0, 9, 0) passes."""
+
+    def setUp(self):
+        super().setUp()
+        self.b = self.pk_base()
+        self.fx.commit("T-1: RED. mul", {"src/calc.py": CALC_STUB, "tests/test_mul.py": PARAM_RED})
+
+    def green(self, names):
+        self.fx.commit("T-1: GREEN. mul [tests: %s]" % names, {"src/calc.py": CALC_REAL})
+        return self.last_pk(self.b)[1]
+
+    def test_the_red_sees_each_parameter_as_a_test(self):
+        rc, commits, _ = self.check_pk(self.b)
+        self.assertEqual((commits[-1]["status"], commits[-1]["data"]["newly_failing"]), ("PASS", 4), commits[-1])
+
+    def test_the_function_name_names_all_its_parameters(self):
+        rec = self.green("test_mul, test_twice")
+        self.assertEqual((rec["status"], rec["data"]["flipped"]), ("PASS", 4), rec)
+
+    def test_the_class_and_function_name_names_the_parameters_of_a_method(self):
+        rec = self.green("test_mul, TestMore.test_twice")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_one_parameter_id_names_only_that_case(self):
+        rec = self.green("test_mul[2-3-6], test_mul[1-5-5], TestMore.test_twice[1.5], TestMore.test_twice[2]")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_naming_one_parameter_leaves_the_others_as_a_batch(self):
+        rec = self.green("test_mul[2-3-6], TestMore.test_twice")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("flipped beyond the named", " | ".join(rec["reasons"]))
+
+    def test_a_parameter_id_that_does_not_exist_is_reported_as_not_flipped(self):
+        rec = self.green("test_mul[9-9-9], test_mul, TestMore.test_twice")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("named test(s) did not flip: test_mul[9-9-9]", " | ".join(rec["reasons"]))
+
+
+class PackageNativeLib(PkgBase):
+    """vendor/anvil is built with `make so-release` (anvil.py's documented build) at the parent and at the commit."""
+
+    def setUp(self):
+        super().setUp()
+        self.vdir, self.vs = vendor_repo(["v1", "v2"])
+        self.addCleanup(shutil.rmtree, self.vdir, True)
+        mods = os.path.join(self.fx.dir, ".git", "modules", "vendor")
+        os.makedirs(mods)
+        subprocess.run(["git", "clone", "-q", "--bare", self.vdir, os.path.join(mods, "anvil")], check=True)
+
+    def pin(self, sha, subject):
+        """Commit a new vendor/anvil gitlink (fx.commit's `add -A` would drop it: the directory is not in the work tree)."""
+        self.fx.run("update-index", "--add", "--cacheinfo", "160000,%s,vendor/anvil" % sha)
+        self.fx.run("commit", "-q", "-m", subject)
+
+    def add_test(self, subject, name, version):
+        path = os.path.join(self.fx.dir, "tests", "test_lib.py")
+        with open(path, "w") as f:
+            f.write("import pathlib\n\n\ndef test_%s():\n    assert pathlib.Path('vendor/anvil/lib/release/libanvil.so').read_text().strip() == '%s'\n" % (name, version))
+        self.fx.run("add", "tests/test_lib.py")
+        self.fx.run("commit", "-q", "-m", subject)
+
+    def test_the_library_is_built_at_the_parent_and_at_the_commit(self):
+        self.pk_base()
+        self.pin(self.vs[0], "pin v1")
+        b = self.fx.run("rev-parse", "HEAD").strip()
+        self.add_test("T-1: RED. lib is v2", "lib_is_v2", "v2")
+        self.pin(self.vs[1], "T-1: GREEN. pin v2 [tests: test_lib_is_v2]")
+        rc, commits, _ = self.check_pk(b)
+        self.assertEqual([(c["status"], c["kind"]) for c in commits], [("PASS", "RED"), ("PASS", "GREEN")], commits)
+        self.assertEqual(commits[-1]["data"]["flipped"], 1, commits[-1])
+
+    def test_a_pin_that_will_not_build_is_a_setup_error_not_a_verdict(self):
+        b = self.pk_base()
+        with open(os.path.join(self.vdir, "Makefile"), "w") as f:
+            f.write("so-release:\n\tfalse\n")
+        subprocess.run(["git", "-C", self.vdir, *GIT_ID, "commit", "-q", "-am", "broken"], check=True)
+        bad = subprocess.run(["git", "-C", self.vdir, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(["git", "-C", os.path.join(self.fx.dir, ".git", "modules", "vendor", "anvil"), "fetch", "-q", self.vdir, "main"], check=True)
+        self.pin(bad, "T-1: REFACTOR. pin broken")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check_pk(b)
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("vendor/anvil", err.getvalue())
+        self.assertIn("so-release", err.getvalue())
+
+    def test_a_repo_without_a_pin_runs_without_a_build(self):
+        b = self.pk_base()
+        self.red_mul()
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "PASS", rec)
+
+
+class PackageEmptySuite(PkgBase):
+    def test_a_suite_that_collects_nothing_is_not_a_run(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: REFACTOR. empty", {"tests/test_calc.py": None})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("did not run", " | ".join(rec["reasons"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
