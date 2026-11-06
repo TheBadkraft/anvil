@@ -179,3 +179,6 @@ put(S + "hub_cycle_300.anvl", "hub := {\n" + "".join("   f%d := $t%d;\n" % (i, i
 put(S + "inheritance_chain_closed_by_a_reference.anvl", "b0 := { v := $b99; };\n" + "".join("b%d : b%d := { f%d := %d; };\n" % (i, i - 1, i, i) for i in range(1, 100)))
 put(S + "deep_nesting_300_closed.anvl", "a := " + "[ " * 300 + "$a" + " ]" * 300 + ";\n")
 put(S + "deep_nesting_300_open.anvl", "b := { v := 1; };\na := " + "[ " * 300 + "$b" + " ]" * 300 + ";\n")
+# 300 levels is over the reader's limit of 256 (BR-2611-anvl-parser-002): the two above are refused with 4023. These stay inside it.
+put(S + "deep_nesting_250_closed.anvl", "a := " + "[ " * 250 + "$a" + " ]" * 250 + ";\n")
+put(S + "deep_nesting_250_open.anvl", "b := { v := 1; };\na := " + "[ " * 250 + "$b" + " ]" * 250 + ";\n")

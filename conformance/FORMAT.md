@@ -352,10 +352,14 @@ Corpus: `coverage/escapes/` and `grammar/`.
 
 ## Limits native has
 
-- **No nesting limit is defined.** Arrays, tuples and objects nest to any depth that native's recursion can
-  hold. Native is recursive and has a C-stack limit: on the default 8 MB stack it handled 40000 levels of arrays or tuples and 25000 of objects, and crashed with a
-  stack overflow at 60000 and 30000 (`ulimit -s unlimited` removes the crash); that is a defect, not a rule, and
-  a port must not copy it. The corpus goes to 400 levels (`coverage/nesting/`), which every port must handle.
+- **Nesting limit: 256 levels** (BR-2611-anvl-parser-002; `ANVIL_BUILDER_MAX_DEPTH`, the same value the builder enforces, so
+  anything the reader accepts the builder can write). Arrays, tuples and objects (both the `:= { }` and the block form) each count
+  one level, in any mix; level 1 is the outermost. A document or value fragment nested 256 deep loads; one nested deeper fails
+  with `error code=4023 name=ANVL_ERR_PARSER_NESTING_TOO_DEEP` (category 4, `ANVIL_ERR_SYNTAX`) at the **opening bracket of
+  level 257** (line and column of that `[`, `(` or `{`). The limit is a reader limit, not a grammar rule; a port must apply it and
+  must not crash on a deeper document (native used to overflow the C stack at about 50000 levels). Corpus:
+  `nesting_limit/` (256 loads and 257 refused for each construct, a mix, the fragment forms, and 50000-level documents),
+  `coverage/nesting/` (up to 256; `array_400` and `unclosed_array_400` are now refusals).
 - **Include path length**: see **Includes**: a joined path of 1024 bytes or more is `error 9002`.
 - No limit on identifier length, string or blob length, number length, statement count or element count has been found
   (`coverage/errors/name_very_long.anvl`, `string_very_long.anvl`, `many_statements.anvl`, `numbers/digits_*`).

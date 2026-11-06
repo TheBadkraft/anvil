@@ -3,4 +3,4 @@ mode document
 input-bytes 1209
 status error
 dialect AML
-error code=4054 name=ANVL_ERR_RESOLVER_REFERENCE_CYCLE category=5 category-name=ANVIL_ERR_RESOLVE line=1 column=606 source="" message="A reference leads back to a value that contains it"
+error code=4023 name=ANVL_ERR_PARSER_NESTING_TOO_DEEP category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=518 source="" message="Nesting is too deep: arrays, tuples and objects may nest at most 256 levels"
