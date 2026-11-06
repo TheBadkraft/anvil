@@ -1449,5 +1449,29 @@ class PackageEmptySuite(PkgBase):
         self.assertIn("did not run", " | ".join(rec["reasons"]))
 
 
+class PackageFailureKinds(PkgBase):
+    """pytest's own ways to say a test failed (`pytest.raises` that does not raise, `pytest.fail`) are what unittest's assertRaises
+    and self.fail are to the tooling adapter: an expectation that does not hold, so a genuine RED. Everything else stays an error."""
+
+    def test_a_pytest_raises_that_does_not_raise_is_a_genuine_red(self):
+        b = self.pk_base()
+        self.red_mul(PT + "def test_mul():\n    with pytest.raises(ValueError):\n        calc.mul(2, 3)\n")
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_a_pytest_fail_in_the_test_body_is_a_genuine_red(self):
+        b = self.pk_base()
+        self.red_mul(PT + "def test_mul():\n    if calc.mul(2, 3) != 6:\n        pytest.fail('mul gives %s' % calc.mul(2, 3))\n")
+        rc, rec = self.last_pk(b)
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_a_pytest_raises_that_catches_the_wrong_exception_is_still_an_error(self):
+        b = self.pk_base()
+        self.red_mul(PT + "def test_mul():\n    with pytest.raises(ValueError):\n        calc.nope(2, 3)\n")
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
