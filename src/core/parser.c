@@ -846,7 +846,18 @@ static bool parse_attribute_list(anvl_source src, list *out_attributes) {
 // array/tuple (see the value-tree design comment in include/internal/module.h). Each nested
 // anvl_statement is arena-owned via parse_statement's own Source.new_node call, same as any
 // top-level one — only this function's own `list` container needs disposing on an error path.
+static bool parse_statement_list_body(anvl_source src, list *out_statements);
 static bool parse_statement_list(anvl_source src, list *out_statements) {
+   if (src->nest_depth >= ANVIL_BUILDER_MAX_DEPTH) {
+      parser_set_error(src, ANVL_ERR_PARSER_NESTING_TOO_DEEP); // at the '{' of the first level over the limit
+      return false;
+   }
+   src->nest_depth++;
+   bool ok = parse_statement_list_body(src, out_statements);
+   src->nest_depth--;
+   return ok;
+}
+static bool parse_statement_list_body(anvl_source src, list *out_statements) {
    Source.consume(src, 1); // '{'
    Source.skip_whitespace_and_comments(src);
 
