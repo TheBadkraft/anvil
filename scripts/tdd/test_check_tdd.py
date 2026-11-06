@@ -1046,5 +1046,204 @@ class GateRecord(unittest.TestCase):
         self.assertNotEqual(ct.read_gate('{"before": "pass", "after": "fail"}'), "fail->pass")
 
 
+
+# ---------------------------------------------------------------------------------------------
+# the python package adapter (anvil.py shape: src/ product, tests/ pytest, vendor/anvil native pin)
+# ---------------------------------------------------------------------------------------------
+def pytest_python():
+    """A python that has pytest: CHECK_TDD_PYTHON, else this interpreter. None when neither does."""
+    for cand in (os.environ.get("CHECK_TDD_PYTHON"), sys.executable):
+        if cand and subprocess.run([cand, "-c", "import pytest"], capture_output=True).returncode == 0:
+            return cand
+    return None
+
+
+PYPROJECT = '[tool.pytest.ini_options]\npythonpath = ["src"]\ntestpaths = ["tests"]\n'
+CALC = "def add(a, b):\n    return a + b\n"
+CALC_STUB = CALC + "\n\ndef mul(a, b):\n    return 0\n"
+CALC_REAL = CALC + "\n\ndef mul(a, b):\n    return a * b\n"
+PT = "import pytest\nimport calc\n\n\n"
+GIT_ID = ["-c", "user.email=t@example.org", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
+
+
+def ptest(name, body):
+    return "def test_%s():\n    %s\n" % (name, body)
+
+
+class PkgBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.py = pytest_python()
+        if not self.py:
+            self.skipTest("no python with pytest: set CHECK_TDD_PYTHON")
+
+    def pk_base(self):
+        return self.fx.commit("init", {"pyproject.toml": PYPROJECT, "src/calc.py": CALC,
+                                       "tests/test_calc.py": PT + ptest("add", "assert calc.add(1, 2) == 3")})
+
+    def check_pk(self, base, *extra):
+        return self.check(base, "--adapter", "pypackage", "--python", self.py, *extra)
+
+    def last_pk(self, base, *extra):
+        rc, commits, summary = self.check_pk(base, *extra)
+        self.assertTrue(commits, "no commits reported (rc=%s)" % rc)
+        return rc, commits[-1]
+
+    def red_mul(self, test=None):
+        return self.fx.commit("T-1: RED. mul", {"src/calc.py": CALC_STUB,
+                              "tests/test_mul.py": test or PT + ptest("mul", "assert calc.mul(2, 3) == 6")})
+
+
+class PackageSetup(PkgBase):
+    def test_a_python_without_pytest_is_a_usage_error(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: REFACTOR. x", {"scripts/x.py": "x = 1\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check(b, "--adapter", "pypackage", "--python", "/nonexistent/python")
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("pytest", err.getvalue())
+
+
+class PackageCacheKey(unittest.TestCase):
+    class O:
+        testbit = ""
+        make_var = []
+        no_compat = False
+        python = "/a/python"
+
+    def test_the_key_follows_the_python(self):
+        k1 = ct.cache_key("pypackage", "abc", self.O)
+        other = type("O2", (self.O,), {"python": "/b/python"})
+        self.assertNotEqual(k1, ct.cache_key("pypackage", "abc", other))
+
+    def test_the_key_follows_the_pytest_plugin_source(self):
+        d = tempfile.mkdtemp(prefix="ctdd-plug-")
+        self.addCleanup(shutil.rmtree, d, True)
+        shutil.copy(os.path.join(HERE, "ctdd_pytest_plugin.py"), d)
+        old = ct.HERE
+        ct.HERE = d
+        self.addCleanup(setattr, ct, "HERE", old)
+        before = ct.cache_key("pypackage", "abc", self.O)
+        with open(os.path.join(d, "ctdd_pytest_plugin.py"), "a") as f:
+            f.write("\n# changed\n")
+        self.assertNotEqual(before, ct.cache_key("pypackage", "abc", self.O))
+
+
+class PytestParser(unittest.TestCase):
+    def ev(self, *events):
+        return [json.dumps(e) for e in events]
+
+    def test_pass_assertion_error_and_skip(self):
+        t = ct.parse_pytest_events(self.ev(
+            {"id": "tests/t.py::a", "s": "start"}, {"id": "tests/t.py::a", "s": "pass"},
+            {"id": "tests/t.py::b", "s": "start"}, {"id": "tests/t.py::b", "s": "fail", "k": "assertion", "m": "AssertionError: x"},
+            {"id": "tests/t.py::c", "s": "start"}, {"id": "tests/t.py::c", "s": "fail", "k": "error", "m": "KeyError: 'k'"},
+            {"id": "tests/t.py::d", "s": "start"}, {"id": "tests/t.py::d", "s": "skip"}), 1)
+        self.assertEqual(brief(t), {"tests/t.py::a": "pass", "tests/t.py::b": "assertion", "tests/t.py::c": "error", "tests/t.py::d": "skip"})
+        self.assertEqual(t["tests/t.py::c"]["m"], "KeyError: 'k'")
+
+    def test_a_teardown_failure_after_a_pass_makes_the_test_fail(self):
+        t = ct.parse_pytest_events(self.ev({"id": "t::a", "s": "start"}, {"id": "t::a", "s": "pass"},
+                                           {"id": "t::a", "s": "fail", "k": "error", "m": "teardown"}), 1)
+        self.assertEqual(brief(t), {"t::a": "error"})
+
+    def test_a_pass_after_a_failure_does_not_hide_it(self):
+        t = ct.parse_pytest_events(self.ev({"id": "t::a", "s": "fail", "k": "assertion", "m": ""}, {"id": "t::a", "s": "pass"}), 1)
+        self.assertEqual(brief(t), {"t::a": "assertion"})
+
+    def test_a_started_test_with_no_outcome_crashed(self):
+        t = ct.parse_pytest_events(self.ev({"id": "t::a", "s": "start"}, {"id": "t::a", "s": "pass"}, {"id": "t::b", "s": "start"}), -11)
+        self.assertEqual(brief(t), {"t::a": "pass", "t::b": "crash"})
+        self.assertIn("-11", t["t::b"]["m"])
+
+    def test_a_collection_error_is_a_crash_of_the_file(self):
+        t = ct.parse_pytest_events(self.ev({"id": "tests/t.py", "s": "fail", "k": "crash", "m": "ImportError: x"}), 2)
+        self.assertEqual(brief(t), {"tests/t.py": "crash"})
+
+    def test_noise_lines_and_bad_json_are_ignored(self):
+        t = ct.parse_pytest_events(["", "plain text", "{not json", json.dumps({"id": "t::a", "s": "pass"})], 0)
+        self.assertEqual(brief(t), {"t::a": "pass"})
+
+
+class PackageNames(unittest.TestCase):
+    def test_a_parametrised_id_is_named_by_its_function_its_class_or_its_parameters(self):
+        tid = "tests/test_a.py::TestX.test_f[1.5-a]"
+        names = ct.test_names(tid)
+        for n in ("tests/test_a.py", tid, "TestX.test_f[1.5-a]", "test_f[1.5-a]", "TestX.test_f", "test_f"):
+            self.assertIn(n, names)
+        self.assertNotIn("test_f[1", names)
+        self.assertNotIn("5-a]", names)
+
+    def test_a_plain_function_keeps_the_names_it_had(self):
+        names = ct.test_names("tests/test_a.py::test_f")
+        self.assertEqual({"tests/test_a.py", "tests/test_a.py::test_f", "test_f"}, names)
+
+    def test_a_parameter_with_a_dot_does_not_change_the_function_name(self):
+        names = ct.test_names("tests/test_a.py::test_f[a.b]")
+        self.assertIn("test_f", names)
+        self.assertNotIn("b]", names)
+
+    def test_ids_of_the_other_adapters_get_no_new_names(self):
+        self.assertEqual(ct.test_names("suite::name [x]"), {"suite::name [x]", "suite", "name [x]", "name [x]"})
+        self.assertEqual(ct.test_names("test/a.test.js > s > t"), {"test/a.test.js > s > t", "test/a.test.js", "t"})
+
+
+class PackageAdapterPaths(unittest.TestCase):
+    def test_classifies_src_tests_and_the_vendored_pin(self):
+        a = ct.PyPackageAdapter()
+        want = {"src/anvil/document.py": (False, True, False), "tests/test_a.py": (True, False, False),
+                "tests/conformance/reader_run.py": (True, False, False), "tests/native_fixtures.py": (True, False, False),
+                "vendor/anvil": (False, True, True), "scripts/fuzz.py": (False, False, False), "bench/harness.py": (False, False, False),
+                "docs/x.md": (False, False, False), "pyproject.toml": (False, False, False), "test/unit/x.c": (False, False, False)}
+        self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
+
+
+class PickPackageAdapter(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="ctdd-pickpkg-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        for sub in ("src", "tests"):
+            os.makedirs(os.path.join(self.d, sub))
+        with open(os.path.join(self.d, "pyproject.toml"), "w") as f:
+            f.write(PYPROJECT)
+
+    def picked(self, changed):
+        try:
+            return ct.pick_adapter(self.d, "auto", changed).name
+        except SystemExit as e:
+            return str(e)
+
+    def test_a_pyproject_repo_with_tests_picks_the_package_adapter(self):
+        for changed in (["src/a.py"], ["tests/t.py"], ["scripts/fuzz.py"], ["scripts/tdd/x.py", ".claude/hooks/h.py"], None):
+            self.assertEqual(self.picked(changed), "pypackage", changed)
+
+    def test_the_node_and_native_choices_do_not_change(self):
+        os.makedirs(os.path.join(self.d, "test", "unit"))
+        os.remove(os.path.join(self.d, "pyproject.toml"))
+        self.assertEqual(ct.pick_adapter(self.d, "auto", ["scripts/x.py"]).name, "python")
+        self.assertEqual(ct.pick_adapter(self.d, "auto", ["src/a.c"]).name, "native")
+        with open(os.path.join(self.d, "package.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(self.d, "pyproject.toml"), "w") as f:
+            f.write(PYPROJECT)
+        self.assertEqual(ct.pick_adapter(self.d, "auto", ["scripts/x.js"]).name, "node")
+
+    def test_a_native_repo_that_also_has_a_pyproject_stays_native(self):
+        os.makedirs(os.path.join(self.d, "test", "unit"))
+        self.assertEqual(ct.pick_adapter(self.d, "auto", ["src/a.c"]).name, "native")
+
+    def test_detection_reads_the_tree_of_the_head_commit(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"pyproject.toml": PYPROJECT, "src/a.py": "", "tests/test_a.py": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["scripts/x.py"], h), "pypackage")
+
+    def test_an_explicit_python_name_is_refused_for_a_package_repo(self):
+        with self.assertRaises(SystemExit) as cm:
+            ct.pick_adapter(self.d, "python", ["scripts/x.py"])
+        self.assertIn("contradicts", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
