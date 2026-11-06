@@ -46,8 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Auto-detect picks it for a `pyproject.toml` repo with `tests/`, no `test/unit` and no `package.json`, whatever
   the range touches (the scripts-only tooling rule is not tried first); anvil, anvil.js and anvil.node keep their adapters.
   - **Per-test outcomes** come from `scripts/tdd/ctdd_pytest_plugin.py` (loaded with `-p`; one JSON line per event, flushed, so a
-    test that kills the process is a `crash`). `assertion` is an `AssertionError` raised by the test body; anything else is `error`
-    (another exception, `pytest.fail`, a `pytest.raises` miss, a fixture or teardown error); a file that cannot be collected is
+    test that kills the process is a `crash`). `assertion` is an `AssertionError` raised by the test body, or pytest's `Failed`
+    (`pytest.fail`, a `pytest.raises` that does not raise: what `assertRaises` and `self.fail` are to the tooling adapter); anything
+    else is `error` (another exception, a fixture or teardown error); a file that cannot be collected is
     one `crash` record named by the file (`--continue-on-collection-errors`).
   - **Names:** ids are `tests/test_x.py::Class.test[params]`, the shape the tooling adapter uses. `[tests: ...]` takes the full id, the
     file, `Class.test[params]`, `test[params]`, or `Class.test` / `test` for all the parameters of a function. A parameter id is not
