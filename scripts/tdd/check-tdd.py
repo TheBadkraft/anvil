@@ -331,7 +331,20 @@ class PyPackageAdapter(Adapter):
     test_inputs = ["vendor/anvil"]
 
     def run(self, work, opts):
-        return {"ran": False, "tests": {}, "note": "stub"}
+        fd, dest = tempfile.mkstemp(prefix="ctdd-pt-")
+        os.close(fd)
+        try:
+            env = dict(os.environ, CTDD_PYTEST_OUT=dest, PYTHONDONTWRITEBYTECODE="1",
+                       PYTHONPATH=os.pathsep.join([HERE] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])))
+            cmd = [opts.python, "-m", "pytest", "-p", "ctdd_pytest_plugin", "-p", "no:cacheprovider", "-q", "--continue-on-collection-errors"]
+            p = run_suite(cmd, cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+            with open(dest) as f:
+                lines = f.read().splitlines()
+        finally:
+            os.unlink(dest)
+        tests = parse_pytest_events(lines, p.returncode)
+        note = "" if tests else "pytest produced no test events (exit %d): %s" % (p.returncode, (p.stderr or p.stdout)[-300:].strip())
+        return {"ran": bool(tests), "tests": tests, "note": note}
 
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
