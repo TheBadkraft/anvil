@@ -16,6 +16,7 @@
  *   Part 5  what stays as it was (characterization)                      *
  * ********************************************************************** */
 
+#include "anvil_builder.h" // ANVIL_BUILDER_MAX_DEPTH: the one nesting limit, shared by the reader and the builder
 #include "anvil_flat.h"
 #include "anvil_types.h"
 #include "errors.h"
@@ -28,7 +29,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 typedef struct {
    const char *name;
@@ -736,6 +739,164 @@ static void test_p8_inherited_references_are_not_copied(void) {
 
 
 /* ---------------------------------------------------------------------- *
+ * BR-2611-anvl-parser-002: the reader refuses nesting deeper than ANVIL_BUILDER_MAX_DEPTH (256) levels with
+ * ANVL_ERR_PARSER_NESTING_TOO_DEEP (4023, category SYNTAX), at the opening bracket of level 257 (1-based line and
+ * column), and does not crash. Level 1 is the outermost array, tuple or object. Depth 256 loads.
+ *   kind 'a' arrays   't' tuples   'o' objects (x := { a := ... })   'b' block-form objects (x { a { ... } })
+ *        'm' a mix of array, tuple and object, in turn
+ * ---------------------------------------------------------------------- */
+#define NEST_CODE 4023
+
+/* Builds a document (or, with fragment, a bare value) nested n levels. *open_off is the byte offset of the opening
+ * bracket of level `at` (1-based). The caller frees the result. */
+static char *nest_build(char kind, size_t n, bool fragment, size_t at, size_t *len, size_t *open_off) {
+   static const char *const mix_open[] = {"[", "(1,", "{ a := "}, *const mix_close[] = {"]", ")", "; }"};
+   size_t cap = n * 12 + 64, w = 0;
+   char *t = malloc(cap);
+   size_t *closer = malloc(n * sizeof *closer); // index into the closer table of each level
+   const char *const close_tab[] = {"]", ")", "; }", " }", "; }"};
+   if (!fragment) {
+      w += (size_t)snprintf(t + w, cap - w, kind == 'b' ? "x " : "x := ");
+   }
+   for (size_t i = 0; i < n; i++) {
+      if (i + 1 == at) {
+         *open_off = w;
+      }
+      const char *o;
+      switch (kind) {
+      case 'a': o = "["; closer[i] = 0; break;
+      case 't': o = "(1,"; closer[i] = 1; break;
+      case 'o': o = "{ a := "; closer[i] = 2; break;
+      case 'b': o = (i + 1 == n) ? "{ b := 1;" : "{ a "; closer[i] = (i + 1 == n) ? 3 : 4; break;
+      default: o = mix_open[i % 3]; closer[i] = i % 3; (void)mix_close; break;
+      }
+      w += (size_t)snprintf(t + w, cap - w, "%s", o);
+   }
+   if (kind != 'b') {
+      w += (size_t)snprintf(t + w, cap - w, "1");
+   }
+   for (size_t i = n; i-- > 0;) {
+      w += (size_t)snprintf(t + w, cap - w, "%s", close_tab[closer[i]]);
+   }
+   if (!fragment) {
+      w += (size_t)snprintf(t + w, cap - w, ";");
+   }
+   free(closer);
+   *len = w;
+   return t;
+}
+
+static anvil_document nest_load(const char *t, size_t len, bool fragment) {
+   return fragment ? anvil_parse_value_fragment(t, len) : anvil_load_buffer(t, len);
+}
+
+static void nest_expect_loads(const char *tag, char kind, size_t n, bool fragment) {
+   size_t len, off = 0;
+   char *t = nest_build(kind, n, fragment, 1, &len, &off);
+   anvil_document doc = nest_load(t, len, fragment);
+   TestBit.is_true(doc && !anvil_has_errors(doc), tag);
+   anvil_dispose(doc);
+   free(t);
+}
+
+static void nest_expect_refused(const char *tag, char kind, size_t n, bool fragment) {
+   size_t len, off = 0;
+   char *t = nest_build(kind, n, fragment, ANVIL_BUILDER_MAX_DEPTH + 1, &len, &off);
+   anvil_document doc = nest_load(t, len, fragment);
+   anvil_error err = doc ? anvil_document_get_error(doc) : NULL;
+   TestBit.is_not_null(err, tag);
+   TestBit.is_equal_int(NEST_CODE, err ? (long long)anvil_error_get_code(err) : -1, tag);
+   TestBit.is_equal_int(ANVIL_ERR_SYNTAX, doc ? (long long)anvil_get_error(doc) : -1, tag);
+   TestBit.is_equal_int(1, err ? (long long)anvil_error_get_line(err) : -1, tag);
+   TestBit.is_equal_int((long long)off + 1, err ? (long long)anvil_error_get_column(err) : -1, tag);
+   anvil_dispose(doc);
+   free(t);
+}
+
+static void test_n_depth_256_loads_257_is_refused(char kind) {
+   nest_expect_loads("N: depth 256 loads", kind, ANVIL_BUILDER_MAX_DEPTH, false);
+   nest_expect_refused("N: depth 257 is refused at level 257", kind, ANVIL_BUILDER_MAX_DEPTH + 1, false);
+   nest_expect_refused("N: depth 300 is refused at level 257", kind, 300, false);
+}
+static void test_n1_arrays(void) { test_n_depth_256_loads_257_is_refused('a'); }
+static void test_n2_tuples(void) { test_n_depth_256_loads_257_is_refused('t'); }
+static void test_n3_objects(void) { test_n_depth_256_loads_257_is_refused('o'); }
+static void test_n4_block_form_objects(void) { test_n_depth_256_loads_257_is_refused('b'); }
+static void test_n5_a_mix_of_constructs(void) { test_n_depth_256_loads_257_is_refused('m'); }
+
+static void test_n6_fragment_arrays_and_tuples(void) {
+   for (const char *k = "at"; *k; k++) {
+      nest_expect_loads("N6: fragment, depth 256 loads", *k, ANVIL_BUILDER_MAX_DEPTH, true);
+      nest_expect_refused("N6: fragment, depth 257 is refused", *k, ANVIL_BUILDER_MAX_DEPTH + 1, true);
+   }
+}
+static void test_n7_fragment_objects_and_a_mix(void) {
+   for (const char *k = "om"; *k; k++) {
+      nest_expect_loads("N7: fragment, depth 256 loads", *k, ANVIL_BUILDER_MAX_DEPTH, true);
+      nest_expect_refused("N7: fragment, depth 257 is refused", *k, ANVIL_BUILDER_MAX_DEPTH + 1, true);
+   }
+}
+
+/* A short hostile document must be refused, not crash. Run in a child so that a crash is an assertion, not the end
+ * of the suite: the child exits 0 only when the load failed with 4023. */
+static void nest_hostile(char kind, bool fragment, const char *tag) {
+   fflush(NULL);
+   pid_t pid = fork();
+   if (pid == 0) {
+      size_t len, off;
+      char *t = nest_build(kind, 50000, fragment, ANVIL_BUILDER_MAX_DEPTH + 1, &len, &off);
+      anvil_document doc = nest_load(t, len, fragment);
+      anvil_error err = doc ? anvil_document_get_error(doc) : NULL;
+      int ok = err && anvil_error_get_code(err) == NEST_CODE;
+      _exit(ok ? 0 : 1);
+   }
+   int status = 0;
+   TestBit.is_true(pid > 0 && waitpid(pid, &status, 0) == pid, tag);
+   TestBit.is_true(WIFEXITED(status) && WEXITSTATUS(status) == 0, tag);
+}
+static void test_n8_hostile_arrays_and_tuples(void) {
+   nest_hostile('a', false, "N8: 50000 arrays are refused, no crash");
+   nest_hostile('t', false, "N8: 50000 tuples are refused, no crash");
+   nest_hostile('a', true, "N8: a fragment of 50000 arrays is refused, no crash");
+}
+static void test_n9_hostile_objects(void) {
+   nest_hostile('o', false, "N9: 50000 objects are refused, no crash");
+   nest_hostile('b', false, "N9: 50000 block-form objects are refused, no crash");
+   nest_hostile('o', true, "N9: a fragment of 50000 objects is refused, no crash");
+}
+static void test_n10_hostile_mix(void) {
+   nest_hostile('m', false, "N10: 50000 mixed levels are refused, no crash");
+}
+
+static void test_n11_code_name_and_message(void) {
+   TestBit.is_equal_int(4023, ANVL_ERR_PARSER_NESTING_TOO_DEEP, "N11: the number");
+   const char *n = anvl_error_code_name(ANVL_ERR_PARSER_NESTING_TOO_DEEP);
+   TestBit.is_equal_str("ANVL_ERR_PARSER_NESTING_TOO_DEEP", n ? n : "", "N11: the name");
+   const char *m = anvl_error_code_message(ANVL_ERR_PARSER_NESTING_TOO_DEEP);
+   TestBit.is_equal_str("Nesting is too deep: arrays, tuples and objects may nest at most 256 levels",
+                        m ? m : "", "N11: the message");
+   TestBit.is_equal_int(256, ANVIL_BUILDER_MAX_DEPTH, "N11: the limit is the builder's");
+}
+
+/* A schema document goes through the same reader. */
+static void test_n12_a_schema_document_over_the_limit(void) {
+   size_t len, off = 0;
+   char *body = nest_build('a', ANVIL_BUILDER_MAX_DEPTH + 1, false, ANVIL_BUILDER_MAX_DEPTH + 1, &len, &off);
+   char *t = malloc(len + 32);
+   size_t head = (size_t)snprintf(t, len + 32, "@[schema]\n");
+   memcpy(t + head, body, len);
+   anvil_document doc = anvil_load_buffer(t, head + len);
+   anvil_error err = doc ? anvil_document_get_error(doc) : NULL;
+   TestBit.is_not_null(err, "N12: the schema document is refused");
+   TestBit.is_equal_int(NEST_CODE, err ? (long long)anvil_error_get_code(err) : -1, "N12: code");
+   TestBit.is_equal_int(2, err ? (long long)anvil_error_get_line(err) : -1, "N12: line");
+   TestBit.is_equal_int((long long)off + 1, err ? (long long)anvil_error_get_column(err) : -1, "N12: column");
+   anvil_dispose(doc);
+   free(t);
+   free(body);
+}
+
+/* ---------------------------------------------------------------------- *
  * FR-2611-anvl-errors-002 (option B): the specific code is stable public ABI. anvil_error_get_code() and
  * anvil_error_get_name() read it from the error handle. Buffer convention as anvil_error_get_message.
  * ---------------------------------------------------------------------- */
@@ -946,5 +1107,17 @@ int main(void) {
    TestBit.run_ex("E8_the_pin_table_is_committed_and_hand_maintained", NULL, test_e8_the_pin_table_is_committed_and_hand_maintained, th);
    TestBit.run_ex("E9_every_code_in_the_public_header_is_pinned", NULL, test_e9_every_code_in_the_public_header_is_pinned, th);
    TestBit.run_ex("E10_the_stale_table_message_protects_the_pinned_codes", NULL, test_e10_the_stale_table_message_protects_the_pinned_codes, th);
+   TestBit.run_ex("N1_arrays_nest_to_256_and_no_further", NULL, test_n1_arrays, th);
+   TestBit.run_ex("N2_tuples_nest_to_256_and_no_further", NULL, test_n2_tuples, th);
+   TestBit.run_ex("N3_objects_nest_to_256_and_no_further", NULL, test_n3_objects, th);
+   TestBit.run_ex("N4_block_form_objects_nest_to_256_and_no_further", NULL, test_n4_block_form_objects, th);
+   TestBit.run_ex("N5_a_mix_of_constructs_nests_to_256_and_no_further", NULL, test_n5_a_mix_of_constructs, th);
+   TestBit.run_ex("N6_fragment_arrays_and_tuples_nest_to_256_and_no_further", NULL, test_n6_fragment_arrays_and_tuples, th);
+   TestBit.run_ex("N7_fragment_objects_and_a_mix_nest_to_256_and_no_further", NULL, test_n7_fragment_objects_and_a_mix, th);
+   TestBit.run_ex("N8_hostile_arrays_and_tuples_are_refused", NULL, test_n8_hostile_arrays_and_tuples, th);
+   TestBit.run_ex("N9_hostile_objects_are_refused", NULL, test_n9_hostile_objects, th);
+   TestBit.run_ex("N10_hostile_mix_is_refused", NULL, test_n10_hostile_mix, th);
+   TestBit.run_ex("N11_code_name_and_message_of_the_nesting_error", NULL, test_n11_code_name_and_message, th);
+   TestBit.run_ex("N12_a_schema_document_over_the_limit_is_refused", NULL, test_n12_a_schema_document_over_the_limit, th);
    return TestBit.report();
 }

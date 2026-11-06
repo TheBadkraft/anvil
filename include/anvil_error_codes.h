@@ -86,6 +86,9 @@ typedef enum {
    // A base (`a : b := { ... };` or `a : b { ... };`) on a statement inside an object, at any depth.
    // Only a top-level statement may have a base.
    ANVL_ERR_PARSER_NESTED_BASE = 4022,
+   // An array, tuple or object nested deeper than ANVIL_BUILDER_MAX_DEPTH (256) levels, refused at the opening
+   // bracket of the first level over the limit. A reader limit, not a grammar rule.
+   ANVL_ERR_PARSER_NESTING_TOO_DEEP = 4023,
 
    // Resolver Errors (405x)
    ANVL_ERR_RESOLVER_CYCLE_DETECTED = 4050,
