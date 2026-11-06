@@ -148,8 +148,34 @@ def parse_node_events(lines, root=""):
 
 
 def parse_pytest_events(lines, exit_code):
-    """STUB."""
-    return {}
+    """JSON lines from ctdd_pytest_plugin.py -> {id: {s, k, m}}.
+
+    Events per test: start, then pass | fail | skip; a teardown failure arrives after the pass. A failure is never
+    hidden by a later pass, and a test that started and has no outcome crashed the process (exit_code says how)."""
+    rank = {"start": 0, "pass": 1, "skip": 1, "fail": 2}
+    last = {}
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        tid, s = ev.get("id"), ev.get("s")
+        if not tid or s not in rank:
+            continue
+        if tid not in last or rank[s] >= rank[last[tid]["s"]]:
+            last[tid] = ev
+    tests = {}
+    for tid, ev in last.items():
+        if ev["s"] == "start":
+            tests[tid] = {"s": "fail", "k": "crash", "m": "no outcome (process ended, exit status %s)" % exit_code}
+        elif ev["s"] == "fail":
+            tests[tid] = {"s": "fail", "k": ev.get("k") or "error", "m": ev.get("m", "")}
+        else:
+            tests[tid] = {"s": ev["s"]}
+    return tests
 
 
 def parse_testbit(text, suite, exit_code, build_ok=True):
