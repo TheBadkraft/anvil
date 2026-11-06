@@ -330,7 +330,22 @@ class PyPackageAdapter(Adapter):
     tests = ["tests/"]
     test_inputs = ["vendor/anvil"]
 
+    def build_native(self, work, opts):
+        """The documented build (anvil.py: `make fuzz-tool`, and the error text of _lib.py): libanvil.so with
+        `make -C vendor/anvil so-release`, which the binding loads from vendor/anvil/lib/release, then anvil-dump (the fuzz
+        tests; they skip without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes
+        seconds, so there is no cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
+        vendor = os.path.join(work, "vendor", "anvil")
+        if not os.path.isfile(os.path.join(vendor, "Makefile")):
+            return
+        p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
+        if p.returncode != 0:
+            raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
+                             % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
+        run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
+
     def run(self, work, opts):
+        self.build_native(work, opts)
         fd, dest = tempfile.mkstemp(prefix="ctdd-pt-")
         os.close(fd)
         try:
