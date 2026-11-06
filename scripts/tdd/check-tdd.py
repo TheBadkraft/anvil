@@ -324,8 +324,11 @@ class NativeAdapter(Adapter):
 
 
 class PyPackageAdapter(Adapter):
-    """STUB."""
+    """A python package repo shaped like anvil.py: product is src/ and the vendored native pin, tests are tests/ (pytest)."""
     name = "pypackage"
+    product = ["src/", "vendor/anvil"]
+    tests = ["tests/"]
+    test_inputs = ["vendor/anvil"]
 
     def run(self, work, opts):
         return {"ran": False, "tests": {}, "note": "stub"}
@@ -337,13 +340,16 @@ ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapte
 def detect_adapter(repo, changed, head=None):
     """The adapter this repo needs for a range: node for a package.json repo, python for a range that only touches
     tooling (scripts/, .claude/hooks/), native for a test/unit repo. With `head`, the tree of that commit is read, so
-    the answer does not depend on what is checked out. None when nothing decides."""
+    the answer does not depend on what is checked out. None when nothing decides.
+    pypackage: a pyproject.toml repo with tests/ (and no test/unit), whatever the range touches."""
     def has(path):
         if head:
             return subprocess.run(["git", "-C", repo, "cat-file", "-e", "%s:%s" % (head, path)], capture_output=True).returncode == 0
         return os.path.exists(os.path.join(repo, path))
     if has("package.json"):
         return "node"
+    if has("pyproject.toml") and has("tests") and not has("test/unit"):
+        return "pypackage"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
