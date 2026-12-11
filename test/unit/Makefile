@@ -229,10 +229,6 @@ test_schema: $(BIN)/test_version $(BIN)/test_schema
 		$(BIN)/test_version; \
 	fi
 
-# test_fixtures is disabled: it depends on the deprecated root/doc APIs that
-# were replaced by the source-hash identity model. Revive after the parser
-# is reintegrated with anvl_source.
-
 $(BIN)/test_version: test_version.c $(ANVIL_SRCS) $(TESTBIT_SRC)
 	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) $^ -o $@
@@ -430,11 +426,6 @@ test_value_fragment: $(BIN)/test_version $(BIN)/test_value_fragment
 	@if [ -z "$(filter build val,$(MAKECMDGOALS))" ]; then \
 		$(BIN)/test_version; \
 	fi
-
-# test_fixtures disabled — see `all` target comment.
-# $(BIN)/test_fixtures: test_fixtures.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER)
-# 	@mkdir -p $(BIN)
-# 	$(CC) $(CFLAGS) $^ -o $@
 
 # Shorthand aliases: make core [val|build] -> make test_module [val|build]
 $(UNIT_CASES): %: test_%
