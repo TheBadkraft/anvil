@@ -1,0 +1,3 @@
+#!aml
+include "include_child.anvl";
+r := $c;

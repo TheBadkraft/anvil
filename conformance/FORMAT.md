@@ -50,6 +50,7 @@ quotes), and independent of the grammar being tested.
 ```
 anvil-dump 2
 mode document|fragment
+limit max-expanded=N              (only when the load had the expansion budget; see "The expansion budget")
 input-bytes N
 status ok|error
 dialect AML|AMP|ASL|ERROR         (document mode, when the root document exists; see below)
@@ -364,6 +365,26 @@ Corpus: `coverage/escapes/` and `grammar/`.
 - No limit on identifier length, string or blob length, number length, statement count or element count has been found
   (`coverage/errors/name_very_long.anvl`, `string_very_long.anvl`, `many_statements.anvl`, `numbers/digits_*`).
 
+## The expansion budget
+
+`anvil_load_options.max_expanded_nodes` (language reference, section 4) is an opt-in limit on the fully expanded size of a document. The
+corpus carries the option in the **file name**: an input of `cases/expansion-budget/` named `<name>.limit-<N>.<ext>` is loaded
+with the budget `N` (decimal, up to 18446744073709551615; `0` is no limit), and one without `.limit-` is loaded as always. `anvil-dump`
+takes it as `--max-expanded N` (document mode only) and, when it is given, prints one record right after `mode`:
+
+```
+limit max-expanded=N
+```
+
+so a dump says which budget it was made with. Nothing else in the format changed, no dump without the option differs, and the version stays 2.
+A port runs each such input with the same limit and compares its dump byte for byte with native's, the `limit` line included. The
+refused documents are `error code=4055 name=ANVL_ERR_RESOLVER_EXPANSION_LIMIT category=5` at the first top-level statement that takes the running
+expanded size over the limit (documents in load order, `source` the document holding the statement). A document that is also cyclic is
+`4054`: the cycle check comes first. The exact counting rule, and why, is in the language reference. The corpus (`expansion-budget/`,
+seeded by `seed/gen_expansion_budget.py`) has the doubling shape at depth 10 to 40 at the exact size and one less, saturation (depths where the size is
+above 2^64 - 1, and the largest size that still fits), inherited fields that multiply, the position and include cases, the cycle order, and the
+no-option and `0` cases.
+
 ## Corpus layout
 
 ```
@@ -381,6 +402,7 @@ conformance/
   is the dialect hint native uses (`.amp` for AMP).
 - An input directly under `cases/` (no group directory) is run with a **bare file name** as its root: the `bare_*.anvl`
   inputs there are the include cycles through a bare root (BR-2610-anvl-004; `seed/gen_bare.py`).
+- `cases/expansion-budget/` inputs named `*.limit-<N>.*` are run with `--max-expanded N` ("The expansion budget").
 - Groups: `handmade` (written before the tool, TDD), `fixtures` (a verbatim copy of `test/fixtures`; the check
   fails if the two differ), `unit` (the inline inputs of the unit tests, extracted), `grammar` (generated
   from tables: numbers, strings and escapes, blobs, attributes, empty and one-element rules, statement
@@ -1056,6 +1078,7 @@ so on) and in `include/internal/module.h`, `keywords` (`word reserved|value`), `
 anvil-dump <file>             a file: includes resolve, the extension is the dialect hint
 anvil-dump -                  stdin, loaded as a buffer
 anvil-dump --fragment <file|->  a standalone value expression
+anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)
 anvil-dump --writer-script <script>   run a writer script ("The writer script", above)
 anvil-dump --writer-output <script>   the same, printing only the output bytes
 anvil-dump --builder-script <script> [--emit-dir <dir>]   run a builder script ("The builder script", above)

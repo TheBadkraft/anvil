@@ -1,0 +1,15 @@
+anvil-dump 2
+mode document
+limit max-expanded=4
+input-bytes 46
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=46
+  stmt kind=ASSIGN name="a" name-span=6-7 base="" base-span=none attrs=0
+    value type=NUMERIC span=11-12 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=14-15 base="" base-span=none attrs=0
+    value type=STRING span=20-21 text="s" decoded="s"
+  stmt kind=ASSIGN name="c" name-span=24-25 base="" base-span=none attrs=0
+    value type=NULL span=29-33 text="null"
+  stmt kind=ASSIGN name="d" name-span=35-36 base="" base-span=none attrs=0
+    value type=BOOL span=40-44 text="true" bool=true

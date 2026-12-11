@@ -1,0 +1,1061 @@
+anvil-dump 2
+mode document
+limit max-expanded=4294967294
+input-bytes 917
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=917
+  stmt kind=ASSIGN name="c0" name-span=6-8 base="" base-span=none attrs=0
+    value type=OBJECT span=12-23 text="{ v := 1; }" count=1
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c1" name-span=25-27 base="c0" base-span=30-32 attrs=0
+    value type=OBJECT span=36-50 text="{ r1 := $c0; }" count=2
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c2" name-span=52-54 base="c1" base-span=57-59 attrs=0
+    value type=OBJECT span=63-77 text="{ r2 := $c1; }" count=3
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c3" name-span=79-81 base="c2" base-span=84-86 attrs=0
+    value type=OBJECT span=90-104 text="{ r3 := $c2; }" count=4
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c4" name-span=106-108 base="c3" base-span=111-113 attrs=0
+    value type=OBJECT span=117-131 text="{ r4 := $c3; }" count=5
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c5" name-span=133-135 base="c4" base-span=138-140 attrs=0
+    value type=OBJECT span=144-158 text="{ r5 := $c4; }" count=6
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c6" name-span=160-162 base="c5" base-span=165-167 attrs=0
+    value type=OBJECT span=171-185 text="{ r6 := $c5; }" count=7
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c7" name-span=187-189 base="c6" base-span=192-194 attrs=0
+    value type=OBJECT span=198-212 text="{ r7 := $c6; }" count=8
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c8" name-span=214-216 base="c7" base-span=219-221 attrs=0
+    value type=OBJECT span=225-239 text="{ r8 := $c7; }" count=9
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c9" name-span=241-243 base="c8" base-span=246-248 attrs=0
+    value type=OBJECT span=252-266 text="{ r9 := $c8; }" count=10
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c10" name-span=268-271 base="c9" base-span=274-276 attrs=0
+    value type=OBJECT span=280-295 text="{ r10 := $c9; }" count=11
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c11" name-span=297-300 base="c10" base-span=303-306 attrs=0
+    value type=OBJECT span=310-326 text="{ r11 := $c10; }" count=12
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c12" name-span=328-331 base="c11" base-span=334-337 attrs=0
+    value type=OBJECT span=341-357 text="{ r12 := $c11; }" count=13
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c13" name-span=359-362 base="c12" base-span=365-368 attrs=0
+    value type=OBJECT span=372-388 text="{ r13 := $c12; }" count=14
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c14" name-span=390-393 base="c13" base-span=396-399 attrs=0
+    value type=OBJECT span=403-419 text="{ r14 := $c13; }" count=15
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c15" name-span=421-424 base="c14" base-span=427-430 attrs=0
+    value type=OBJECT span=434-450 text="{ r15 := $c14; }" count=16
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c16" name-span=452-455 base="c15" base-span=458-461 attrs=0
+    value type=OBJECT span=465-481 text="{ r16 := $c15; }" count=17
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c17" name-span=483-486 base="c16" base-span=489-492 attrs=0
+    value type=OBJECT span=496-512 text="{ r17 := $c16; }" count=18
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c18" name-span=514-517 base="c17" base-span=520-523 attrs=0
+    value type=OBJECT span=527-543 text="{ r18 := $c17; }" count=19
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c19" name-span=545-548 base="c18" base-span=551-554 attrs=0
+    value type=OBJECT span=558-574 text="{ r19 := $c18; }" count=20
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c20" name-span=576-579 base="c19" base-span=582-585 attrs=0
+    value type=OBJECT span=589-605 text="{ r20 := $c19; }" count=21
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c21" name-span=607-610 base="c20" base-span=613-616 attrs=0
+    value type=OBJECT span=620-636 text="{ r21 := $c20; }" count=22
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c22" name-span=638-641 base="c21" base-span=644-647 attrs=0
+    value type=OBJECT span=651-667 text="{ r22 := $c21; }" count=23
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c23" name-span=669-672 base="c22" base-span=675-678 attrs=0
+    value type=OBJECT span=682-698 text="{ r23 := $c22; }" count=24
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c24" name-span=700-703 base="c23" base-span=706-709 attrs=0
+    value type=OBJECT span=713-729 text="{ r24 := $c23; }" count=25
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c25" name-span=731-734 base="c24" base-span=737-740 attrs=0
+    value type=OBJECT span=744-760 text="{ r25 := $c24; }" count=26
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c26" name-span=762-765 base="c25" base-span=768-771 attrs=0
+    value type=OBJECT span=775-791 text="{ r26 := $c25; }" count=27
+      stmt kind=ASSIGN name="r26" name-span=777-780 base="" base-span=none attrs=0
+        value type=VARREF span=784-788 text="$c25" target="c25" public=OBJECT resolved=1 resolved-doc=0 resolved-span=744-760
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c27" name-span=793-796 base="c26" base-span=799-802 attrs=0
+    value type=OBJECT span=806-822 text="{ r27 := $c26; }" count=28
+      stmt kind=ASSIGN name="r27" name-span=808-811 base="" base-span=none attrs=0
+        value type=VARREF span=815-819 text="$c26" target="c26" public=OBJECT resolved=1 resolved-doc=0 resolved-span=775-791
+      stmt kind=ASSIGN name="r26" name-span=777-780 base="" base-span=none attrs=0
+        value type=VARREF span=784-788 text="$c25" target="c25" public=OBJECT resolved=1 resolved-doc=0 resolved-span=744-760
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c28" name-span=824-827 base="c27" base-span=830-833 attrs=0
+    value type=OBJECT span=837-853 text="{ r28 := $c27; }" count=29
+      stmt kind=ASSIGN name="r28" name-span=839-842 base="" base-span=none attrs=0
+        value type=VARREF span=846-850 text="$c27" target="c27" public=OBJECT resolved=1 resolved-doc=0 resolved-span=806-822
+      stmt kind=ASSIGN name="r27" name-span=808-811 base="" base-span=none attrs=0
+        value type=VARREF span=815-819 text="$c26" target="c26" public=OBJECT resolved=1 resolved-doc=0 resolved-span=775-791
+      stmt kind=ASSIGN name="r26" name-span=777-780 base="" base-span=none attrs=0
+        value type=VARREF span=784-788 text="$c25" target="c25" public=OBJECT resolved=1 resolved-doc=0 resolved-span=744-760
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c29" name-span=855-858 base="c28" base-span=861-864 attrs=0
+    value type=OBJECT span=868-884 text="{ r29 := $c28; }" count=30
+      stmt kind=ASSIGN name="r29" name-span=870-873 base="" base-span=none attrs=0
+        value type=VARREF span=877-881 text="$c28" target="c28" public=OBJECT resolved=1 resolved-doc=0 resolved-span=837-853
+      stmt kind=ASSIGN name="r28" name-span=839-842 base="" base-span=none attrs=0
+        value type=VARREF span=846-850 text="$c27" target="c27" public=OBJECT resolved=1 resolved-doc=0 resolved-span=806-822
+      stmt kind=ASSIGN name="r27" name-span=808-811 base="" base-span=none attrs=0
+        value type=VARREF span=815-819 text="$c26" target="c26" public=OBJECT resolved=1 resolved-doc=0 resolved-span=775-791
+      stmt kind=ASSIGN name="r26" name-span=777-780 base="" base-span=none attrs=0
+        value type=VARREF span=784-788 text="$c25" target="c25" public=OBJECT resolved=1 resolved-doc=0 resolved-span=744-760
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c30" name-span=886-889 base="c29" base-span=892-895 attrs=0
+    value type=OBJECT span=899-915 text="{ r30 := $c29; }" count=31
+      stmt kind=ASSIGN name="r30" name-span=901-904 base="" base-span=none attrs=0
+        value type=VARREF span=908-912 text="$c29" target="c29" public=OBJECT resolved=1 resolved-doc=0 resolved-span=868-884
+      stmt kind=ASSIGN name="r29" name-span=870-873 base="" base-span=none attrs=0
+        value type=VARREF span=877-881 text="$c28" target="c28" public=OBJECT resolved=1 resolved-doc=0 resolved-span=837-853
+      stmt kind=ASSIGN name="r28" name-span=839-842 base="" base-span=none attrs=0
+        value type=VARREF span=846-850 text="$c27" target="c27" public=OBJECT resolved=1 resolved-doc=0 resolved-span=806-822
+      stmt kind=ASSIGN name="r27" name-span=808-811 base="" base-span=none attrs=0
+        value type=VARREF span=815-819 text="$c26" target="c26" public=OBJECT resolved=1 resolved-doc=0 resolved-span=775-791
+      stmt kind=ASSIGN name="r26" name-span=777-780 base="" base-span=none attrs=0
+        value type=VARREF span=784-788 text="$c25" target="c25" public=OBJECT resolved=1 resolved-doc=0 resolved-span=744-760
+      stmt kind=ASSIGN name="r25" name-span=746-749 base="" base-span=none attrs=0
+        value type=VARREF span=753-757 text="$c24" target="c24" public=OBJECT resolved=1 resolved-doc=0 resolved-span=713-729
+      stmt kind=ASSIGN name="r24" name-span=715-718 base="" base-span=none attrs=0
+        value type=VARREF span=722-726 text="$c23" target="c23" public=OBJECT resolved=1 resolved-doc=0 resolved-span=682-698
+      stmt kind=ASSIGN name="r23" name-span=684-687 base="" base-span=none attrs=0
+        value type=VARREF span=691-695 text="$c22" target="c22" public=OBJECT resolved=1 resolved-doc=0 resolved-span=651-667
+      stmt kind=ASSIGN name="r22" name-span=653-656 base="" base-span=none attrs=0
+        value type=VARREF span=660-664 text="$c21" target="c21" public=OBJECT resolved=1 resolved-doc=0 resolved-span=620-636
+      stmt kind=ASSIGN name="r21" name-span=622-625 base="" base-span=none attrs=0
+        value type=VARREF span=629-633 text="$c20" target="c20" public=OBJECT resolved=1 resolved-doc=0 resolved-span=589-605
+      stmt kind=ASSIGN name="r20" name-span=591-594 base="" base-span=none attrs=0
+        value type=VARREF span=598-602 text="$c19" target="c19" public=OBJECT resolved=1 resolved-doc=0 resolved-span=558-574
+      stmt kind=ASSIGN name="r19" name-span=560-563 base="" base-span=none attrs=0
+        value type=VARREF span=567-571 text="$c18" target="c18" public=OBJECT resolved=1 resolved-doc=0 resolved-span=527-543
+      stmt kind=ASSIGN name="r18" name-span=529-532 base="" base-span=none attrs=0
+        value type=VARREF span=536-540 text="$c17" target="c17" public=OBJECT resolved=1 resolved-doc=0 resolved-span=496-512
+      stmt kind=ASSIGN name="r17" name-span=498-501 base="" base-span=none attrs=0
+        value type=VARREF span=505-509 text="$c16" target="c16" public=OBJECT resolved=1 resolved-doc=0 resolved-span=465-481
+      stmt kind=ASSIGN name="r16" name-span=467-470 base="" base-span=none attrs=0
+        value type=VARREF span=474-478 text="$c15" target="c15" public=OBJECT resolved=1 resolved-doc=0 resolved-span=434-450
+      stmt kind=ASSIGN name="r15" name-span=436-439 base="" base-span=none attrs=0
+        value type=VARREF span=443-447 text="$c14" target="c14" public=OBJECT resolved=1 resolved-doc=0 resolved-span=403-419
+      stmt kind=ASSIGN name="r14" name-span=405-408 base="" base-span=none attrs=0
+        value type=VARREF span=412-416 text="$c13" target="c13" public=OBJECT resolved=1 resolved-doc=0 resolved-span=372-388
+      stmt kind=ASSIGN name="r13" name-span=374-377 base="" base-span=none attrs=0
+        value type=VARREF span=381-385 text="$c12" target="c12" public=OBJECT resolved=1 resolved-doc=0 resolved-span=341-357
+      stmt kind=ASSIGN name="r12" name-span=343-346 base="" base-span=none attrs=0
+        value type=VARREF span=350-354 text="$c11" target="c11" public=OBJECT resolved=1 resolved-doc=0 resolved-span=310-326
+      stmt kind=ASSIGN name="r11" name-span=312-315 base="" base-span=none attrs=0
+        value type=VARREF span=319-323 text="$c10" target="c10" public=OBJECT resolved=1 resolved-doc=0 resolved-span=280-295
+      stmt kind=ASSIGN name="r10" name-span=282-285 base="" base-span=none attrs=0
+        value type=VARREF span=289-292 text="$c9" target="c9" public=OBJECT resolved=1 resolved-doc=0 resolved-span=252-266
+      stmt kind=ASSIGN name="r9" name-span=254-256 base="" base-span=none attrs=0
+        value type=VARREF span=260-263 text="$c8" target="c8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=225-239
+      stmt kind=ASSIGN name="r8" name-span=227-229 base="" base-span=none attrs=0
+        value type=VARREF span=233-236 text="$c7" target="c7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=198-212
+      stmt kind=ASSIGN name="r7" name-span=200-202 base="" base-span=none attrs=0
+        value type=VARREF span=206-209 text="$c6" target="c6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=171-185
+      stmt kind=ASSIGN name="r6" name-span=173-175 base="" base-span=none attrs=0
+        value type=VARREF span=179-182 text="$c5" target="c5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=144-158
+      stmt kind=ASSIGN name="r5" name-span=146-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-155 text="$c4" target="c4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=117-131
+      stmt kind=ASSIGN name="r4" name-span=119-121 base="" base-span=none attrs=0
+        value type=VARREF span=125-128 text="$c3" target="c3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=90-104
+      stmt kind=ASSIGN name="r3" name-span=92-94 base="" base-span=none attrs=0
+        value type=VARREF span=98-101 text="$c2" target="c2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=63-77
+      stmt kind=ASSIGN name="r2" name-span=65-67 base="" base-span=none attrs=0
+        value type=VARREF span=71-74 text="$c1" target="c1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=36-50
+      stmt kind=ASSIGN name="r1" name-span=38-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-47 text="$c0" target="c0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=12-23
+      stmt kind=ASSIGN name="v" name-span=14-15 base="" base-span=none attrs=0
+        value type=NUMERIC span=19-20 text="1" kind=integer overflow=0 i64=1
