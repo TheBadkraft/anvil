@@ -214,6 +214,17 @@ anvil_document anvil_load_buffer(const char *source, size_t length) {
    return load_common(ANVL_SOURCE_FROM_BUFFER, source, length, "<buffer>");
 }
 
+// STUB (RED): the options are not honoured yet.
+anvil_document anvil_load_ex(const char *filepath, const anvil_load_options *opts) {
+   (void)opts;
+   return anvil_load(filepath);
+}
+
+anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anvil_load_options *opts) {
+   (void)opts;
+   return anvil_load_buffer(source, length);
+}
+
 anvil_document anvil_parse_value_fragment(const char *text, size_t length) {
    anvl_err_code err_code = ANVL_ERR_NONE;
 

@@ -979,6 +979,8 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
    return ANVL_RES_ERR;
 }
 
+_Thread_local usize anvl_expansion_last_work; // STUB (RED)
+
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
    if (out_err_code) {
