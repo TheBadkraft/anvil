@@ -47,14 +47,15 @@ typedef struct anvl_source_registry_i {
     */
    anvl_result (*add)(module_context ctx, module_document doc, anvl_err_code *out_err_code);
    /**
-    * @brief Unregister the document under `hash` in `ctx` and clear its source's owner.
-    * @details Silently no-ops if the hash is not present.
+    * @brief Unregister `doc` from `ctx` and clear its source's owner.
+    * @details Silently no-ops if `doc` is not the document registered under its identity.
     */
-   void (*remove)(module_context ctx, uint64_t hash);
+   void (*remove)(module_context ctx, module_document doc);
    /**
-    * @brief Look up a document of `ctx` by source hash. NULL if not found.
+    * @brief Look up the document of `ctx` that was read from the file (st_dev, st_ino). NULL if none, or if
+    * `ino` is 0 (no file identity).
     */
-   module_document (*find)(module_context ctx, uint64_t hash);
+   module_document (*find)(module_context ctx, uint64_t dev, uint64_t ino);
    /**
     * @brief The number of documents registered in `ctx`.
     */
@@ -71,4 +72,5 @@ typedef struct anvl_source_registry_i {
    bool (*init)(module_context ctx);
    void (*release)(module_context ctx);
 } anvl_source_registry_i;
+module_document registry_find_by_hash(module_context ctx, uint64_t hash); // STUB (RED): goes away
 extern const anvl_source_registry_i Registry;

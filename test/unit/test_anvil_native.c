@@ -2726,8 +2726,8 @@ static void test_anv94_identical_files_are_no_cycle_but_a_link_to_an_ancestor_is
    snprintf(q, sizeof q, "%s/d2", dir);
    TestBit.is_equal_int(0, mkdir(p, 0755), "ANV94: d1");
    TestBit.is_equal_int(0, mkdir(q, 0755), "ANV94: d2");
-   put_at(dir, "d1/a.anvl", "include \"x.anvl\";\na := 1;\n");
-   put_at(dir, "d2/a.anvl", "include \"x.anvl\";\na := 1;\n"); // the same bytes, another file
+   put_at(dir, "d1/a.anvl", "include \"x.anvl\";\n");
+   put_at(dir, "d2/a.anvl", "include \"x.anvl\";\n"); // the same bytes, another file
    put_at(dir, "d1/x.anvl", "p := 1;\n");
    put_at(dir, "d2/x.anvl", "q := 2;\n");
    put_at(dir, "root.anvl", "include \"d1/a.anvl\";\ninclude \"d2/a.anvl\";\nr := 1;\n");
@@ -2820,6 +2820,290 @@ static void test_anv97_failed_read_leaves_no_stale_identity(void) {
    TestBit.is_false(load_outcome(text).errored, "ANV97: a clean include after the failures");
    const char *names[] = {"f.anvl", "r.anvl", "g.anvl", NULL};
    rm_all(dir, names);
+}
+
+/* ---------------------------------------------------------------------- *
+ * ANV98-ANV103 (BR-2611-anvl-include-002) - a resolved document is shared only when it is the same
+ * file (or the same buffer); identical bytes are not identity. Statement handles are the nodes
+ * themselves, so two includes that reach one document yield the same statement pointer.
+ * ---------------------------------------------------------------------- */
+static anvil_statement stmt_named(anvil_document d, const char *want) {
+   anvil_statement_iterator it = anvil_document_get_statements(d);
+   anvil_statement st = NULL, found = NULL;
+   while (it && !found && anvil_statement_iterator_next(it, &st)) {
+      char name[32] = "";
+      anvil_statement_get_name(st, name, sizeof name);
+      if (strcmp(name, want) == 0) {
+         found = st;
+      }
+   }
+   if (it) {
+      anvil_statement_iterator_dispose(it);
+   }
+   return found;
+}
+
+static anvil_statement first_stmt(anvil_document d) {
+   anvil_statement_iterator it = anvil_document_get_statements(d);
+   anvil_statement st = NULL;
+   if (it) {
+      if (!anvil_statement_iterator_next(it, &st)) {
+         st = NULL;
+      }
+      anvil_statement_iterator_dispose(it);
+   }
+   return st;
+}
+
+// The n-th direct include of `d` as a handle the caller disposes; NULL when there is none.
+static anvil_document nth_include(anvil_document d, size_t n) {
+   anvil_document_iterator it = anvil_document_get_includes(d);
+   anvil_document inc = NULL;
+   for (size_t i = 0; it && i <= n; i++) {
+      if (i > 0 && inc) {
+         anvil_dispose(inc);
+      }
+      inc = NULL;
+      if (!anvil_document_iterator_next(it, &inc)) {
+         inc = NULL;
+         break;
+      }
+   }
+   if (it) {
+      anvil_document_iterator_dispose(it);
+   }
+   return inc;
+}
+
+// Does `d` declare `want` itself, or through includes at most `depth` levels down?
+static bool reaches(anvil_document d, const char *want, int depth) {
+   if (stmt_named(d, want)) {
+      return true;
+   }
+   for (size_t i = 0; depth > 0; i++) {
+      anvil_document inc = nth_include(d, i);
+      if (!inc) {
+         break;
+      }
+      bool hit = reaches(inc, want, depth - 1);
+      anvil_dispose(inc);
+      if (hit) {
+         return true;
+      }
+   }
+   return false;
+}
+
+static void make_dirs(const char *dir, const char *const *subs) {
+   char p[800];
+   for (; *subs; subs++) {
+      snprintf(p, sizeof p, "%s/%s", dir, *subs);
+      (void)mkdir(p, 0755);
+   }
+}
+
+// Removes `names` (files or links), then `subs` (deepest first), then sub/ and the directory.
+static void cleanup(const char *dir, const char *const *names, const char *const *subs) {
+   char p[800];
+   for (; *names; names++) {
+      snprintf(p, sizeof p, "%s/%s", dir, *names);
+      unlink(p);
+   }
+   for (; *subs; subs++) {
+      snprintf(p, sizeof p, "%s/%s", dir, *subs);
+      rmdir(p);
+   }
+   snprintf(p, sizeof p, "%s/sub", dir);
+   rmdir(p);
+   rmdir(dir);
+}
+
+static void dispose_all(anvil_document *docs, size_t n) {
+   for (size_t i = 0; i < n; i++) {
+      if (docs[i]) {
+         anvil_dispose(docs[i]);
+      }
+   }
+}
+
+static void test_anv98_identical_files_resolve_their_own_includes(void) {
+   char dir[600], root[700];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV98: dir");
+   const char *subs[] = {"d1", "d2", NULL};
+   make_dirs(dir, subs);
+   put_at(dir, "d1/a.anvl", "include \"x.anvl\";\n");
+   put_at(dir, "d2/a.anvl", "include \"x.anvl\";\n"); // the same bytes, another file
+   put_at(dir, "d1/x.anvl", "p := 1;\n");
+   put_at(dir, "d2/x.anvl", "q := 2;\n");
+   put_at(dir, "root.anvl", "include \"d1/a.anvl\";\ninclude \"d2/a.anvl\";\nr := 1;\n");
+   snprintf(root, sizeof root, "%s/root.anvl", dir);
+   anvil_document d = anvil_load(root);
+   TestBit.is_true(d && !anvil_has_errors(d), "ANV98: the graph loads clean");
+   if (d) {
+      anvil_document h[4] = {nth_include(d, 0), nth_include(d, 1), NULL, NULL};
+      h[2] = h[0] ? nth_include(h[0], 0) : NULL;
+      h[3] = h[1] ? nth_include(h[1], 0) : NULL;
+      TestBit.is_true(h[2] && stmt_named(h[2], "p") && !stmt_named(h[2], "q"),
+                      "ANV98: d1/a.anvl includes d1/x.anvl");
+      TestBit.is_true(h[3] != NULL, "ANV98: d2/a.anvl resolved its include");
+      TestBit.is_true(h[3] && stmt_named(h[3], "q") && !stmt_named(h[3], "p"),
+                      "ANV98: d2/a.anvl includes d2/x.anvl, not d1/x.anvl");
+      dispose_all(h, 4);
+      anvil_dispose(d);
+   }
+   const char *names[] = {"root.anvl", "d1/a.anvl", "d2/a.anvl", "d1/x.anvl", "d2/x.anvl", NULL};
+   const char *dsubs[] = {"d1", "d2", NULL};
+   cleanup(dir, names, dsubs);
+}
+
+static void test_anv99_a_tree_does_not_contain_itself(void) {
+   char dir[600], root[700];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV99: dir");
+   const char *subs[] = {"s", "s/s", NULL};
+   make_dirs(dir, subs);
+   put_at(dir, "a.anvl", "include \"s/a.anvl\";\n");
+   put_at(dir, "s/a.anvl", "include \"s/a.anvl\";\n"); // an identical copy, in its own directory
+   put_at(dir, "s/s/a.anvl", "z := 1;\n");
+   snprintf(root, sizeof root, "%s/a.anvl", dir);
+   anvil_document d = anvil_load(root);
+   TestBit.is_true(d && !anvil_has_errors(d), "ANV99: loads clean");
+   if (d) {
+      TestBit.is_false(reaches(d, "z", 1), "ANV99: z is not one level down");
+      TestBit.is_true(reaches(d, "z", 2), "ANV99: z is two levels down: s/s/a.anvl is its own document");
+      anvil_document one = nth_include(d, 0);
+      anvil_document two = one ? nth_include(one, 0) : NULL;
+      TestBit.is_true(two && stmt_named(two, "z"), "ANV99: the root's include's include is s/s/a.anvl");
+      anvil_document h[2] = {one, two};
+      dispose_all(h, 2);
+      anvil_dispose(d);
+   }
+   const char *names[] = {"a.anvl", "s/a.anvl", "s/s/a.anvl", NULL};
+   const char *dsubs[] = {"s/s", "s", NULL};
+   cleanup(dir, names, dsubs);
+}
+
+// One file reached through five spellings (relative, ./sub/../, absolute, a symbolic link, a hard link)
+// is one document: every include yields the same statement node.
+static void test_anv100_one_file_by_many_spellings_is_shared(void) {
+   char dir[600], root[700], text[900], p[800], q[800];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV100: dir");
+   put_at(dir, "b.anvl", "b := 1;\n");
+   snprintf(p, sizeof p, "%s/link.anvl", dir);
+   snprintf(q, sizeof q, "%s/hard.anvl", dir);
+   char target[800];
+   snprintf(target, sizeof target, "%s/b.anvl", dir);
+   TestBit.is_equal_int(0, symlink("b.anvl", p), "ANV100: symbolic link");
+   TestBit.is_equal_int(0, link(target, q), "ANV100: hard link");
+   snprintf(text, sizeof text,
+            "include \"b.anvl\";\ninclude \"./sub/../b.anvl\";\ninclude \"%s/b.anvl\";\n"
+            "include \"link.anvl\";\ninclude \"hard.anvl\";\nr := 1;\n",
+            dir);
+   put_at(dir, "root.anvl", text);
+   snprintf(root, sizeof root, "%s/root.anvl", dir);
+   anvil_document d = anvil_load(root);
+   TestBit.is_true(d && !anvil_has_errors(d), "ANV100: loads clean, with no duplicate declaration");
+   if (d) {
+      anvil_statement first = NULL;
+      for (size_t i = 0; i < 5; i++) {
+         anvil_document inc = nth_include(d, i);
+         anvil_statement st = inc ? first_stmt(inc) : NULL;
+         TestBit.is_true(st != NULL, "ANV100: the include resolved");
+         if (i == 0) {
+            first = st;
+         } else {
+            TestBit.is_true(st == first, "ANV100: this spelling reaches the same document");
+         }
+         if (inc) {
+            anvil_dispose(inc);
+         }
+      }
+      anvil_dispose(d);
+   }
+   const char *names[] = {"root.anvl", "b.anvl", "link.anvl", "hard.anvl", NULL};
+   const char *dsubs[] = {NULL};
+   cleanup(dir, names, dsubs);
+}
+
+// A root buffer and a file with the same bytes are two documents: the file is read, not mistaken for the root.
+static void test_anv101_a_file_with_the_bytes_of_the_root_buffer_is_its_own_document(void) {
+   char dir[600], cwd[512];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV101: dir");
+   const char *subs[] = {"r", "r/r", NULL};
+   make_dirs(dir, subs);
+   const char *text = "include \"r/t.anvl\";\n";
+   put_at(dir, "r/t.anvl", text); // the bytes of the buffer, in a file
+   put_at(dir, "r/r/t.anvl", "z := 1;\n");
+   TestBit.is_true(getcwd(cwd, sizeof cwd) != NULL, "ANV101: cwd");
+   TestBit.is_equal_int(0, chdir(dir), "ANV101: chdir");
+   anvil_document d = anvil_load_buffer(text, strlen(text));
+   (void)chdir(cwd);
+   TestBit.is_true(d && !anvil_has_errors(d), "ANV101: loads clean");
+   if (d) {
+      TestBit.is_true(reaches(d, "z", 2), "ANV101: the file's own include is reached, two levels down");
+      anvil_dispose(d);
+   }
+   const char *names[] = {"r/t.anvl", "r/r/t.anvl", NULL};
+   const char *dsubs[] = {"r/r", "r", NULL};
+   cleanup(dir, names, dsubs);
+}
+
+// Identical files in sibling directories: what they reach by ../ is shared (one file), what they reach
+// by a plain name is not (two files).
+static void test_anv102_identical_siblings_share_what_is_one_file_only(void) {
+   char dir[600], root[700];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV102: dir");
+   const char *subs[] = {"d1", "d2", NULL};
+   make_dirs(dir, subs);
+   const char *same = "include \"../shared.anvl\";\ninclude \"x.anvl\";\n";
+   put_at(dir, "d1/a.anvl", same);
+   put_at(dir, "d2/a.anvl", same);
+   put_at(dir, "shared.anvl", "s := 1;\n");
+   put_at(dir, "d1/x.anvl", "p := 1;\n");
+   put_at(dir, "d2/x.anvl", "q := 2;\n");
+   put_at(dir, "root.anvl", "include \"d1/a.anvl\";\ninclude \"d2/a.anvl\";\n");
+   snprintf(root, sizeof root, "%s/root.anvl", dir);
+   anvil_document d = anvil_load(root);
+   TestBit.is_true(d && !anvil_has_errors(d), "ANV102: loads clean");
+   if (d) {
+      anvil_document h[6] = {nth_include(d, 0), nth_include(d, 1), NULL, NULL, NULL, NULL};
+      for (size_t i = 0; i < 2; i++) {
+         h[2 + i] = h[i] ? nth_include(h[i], 0) : NULL;     // shared.anvl
+         h[4 + i] = h[i] ? nth_include(h[i], 1) : NULL;     // x.anvl
+      }
+      anvil_statement s1 = h[2] ? first_stmt(h[2]) : NULL, s2 = h[3] ? first_stmt(h[3]) : NULL;
+      TestBit.is_true(s1 != NULL && s1 == s2, "ANV102: ../shared.anvl is one file, one document");
+      TestBit.is_true(h[4] && stmt_named(h[4], "p"), "ANV102: d1/a.anvl includes d1/x.anvl");
+      TestBit.is_true(h[5] && stmt_named(h[5], "q"), "ANV102: d2/a.anvl includes d2/x.anvl");
+      dispose_all(h, 6);
+      anvil_dispose(d);
+   }
+   const char *names[] = {"root.anvl", "d1/a.anvl", "d2/a.anvl", "shared.anvl", "d1/x.anvl", "d2/x.anvl", NULL};
+   const char *dsubs[] = {"d1", "d2", NULL};
+   cleanup(dir, names, dsubs);
+}
+
+// Two files that both declare `a` are two declarations of `a`, whatever their bytes: the first repro
+// of BR-2611-anvl-include-002, verbatim, reports the duplicate (it used to read one file and hide the other).
+static void test_anv103_identical_files_declaring_a_name_collide_like_any_two_files(void) {
+   char dir[600], root[700];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV103: dir");
+   const char *subs[] = {"d1", "d2", NULL};
+   make_dirs(dir, subs);
+   put_at(dir, "d1/a.anvl", "include \"x.anvl\";\na := 1;\n");
+   put_at(dir, "d2/a.anvl", "include \"x.anvl\";\na := 1;\n");
+   put_at(dir, "d1/x.anvl", "p := 1;\n");
+   put_at(dir, "d2/x.anvl", "q := 2;\n");
+   put_at(dir, "root.anvl", "include \"d1/a.anvl\";\ninclude \"d2/a.anvl\";\nr := 1;\n");
+   snprintf(root, sizeof root, "%s/root.anvl", dir);
+   anvil_document d = anvil_load(root);
+   TestBit.is_true(d != NULL, "ANV103: a handle");
+   if (d) {
+      TestBit.is_equal_int(ANVIL_ERR_RESOLVE, anvil_get_error(d), "ANV103: the second a is a duplicate identifier");
+      anvil_dispose(d);
+   }
+   const char *names[] = {"root.anvl", "d1/a.anvl", "d2/a.anvl", "d1/x.anvl", "d2/x.anvl", NULL};
+   const char *dsubs[] = {"d1", "d2", NULL};
+   cleanup(dir, names, dsubs);
 }
 
 int main(void) {
@@ -2977,5 +3261,16 @@ int main(void) {
    TestBit.run_ex("ANV96_hard_link_self_include_is_a_cycle", NULL, test_anv96_hard_link_self_include_is_a_cycle, th);
    TestBit.run_ex("ANV97_failed_read_leaves_no_stale_identity", NULL,
                   test_anv97_failed_read_leaves_no_stale_identity, th);
+   TestBit.run_ex("ANV98_identical_files_resolve_their_own_includes", NULL,
+                  test_anv98_identical_files_resolve_their_own_includes, th);
+   TestBit.run_ex("ANV99_a_tree_does_not_contain_itself", NULL, test_anv99_a_tree_does_not_contain_itself, th);
+   TestBit.run_ex("ANV100_one_file_by_many_spellings_is_shared", NULL,
+                  test_anv100_one_file_by_many_spellings_is_shared, th);
+   TestBit.run_ex("ANV101_a_file_with_the_bytes_of_the_root_buffer_is_its_own_document", NULL,
+                  test_anv101_a_file_with_the_bytes_of_the_root_buffer_is_its_own_document, th);
+   TestBit.run_ex("ANV102_identical_siblings_share_what_is_one_file_only", NULL,
+                  test_anv102_identical_siblings_share_what_is_one_file_only, th);
+   TestBit.run_ex("ANV103_identical_files_declaring_a_name_collide_like_any_two_files", NULL,
+                  test_anv103_identical_files_declaring_a_name_collide_like_any_two_files, th);
    return TestBit.report();
 }

@@ -22,6 +22,7 @@
 #include "types.h"
 #include "constants.h"
 #include "errors.h"
+#include "internal/files.h"
 // ----------------
 #include <sigma.core/allocator.h>
 #include <sigma/farray.h>
@@ -214,6 +215,7 @@ struct anvl_mod_doc_t {
    anvl_source source;               // source for the document
    module_context context;           // owning context, set on registration
    string filepath;                  // normalized path to the loaded module
+   struct anvl_file_id file;         // (st_dev, st_ino) of the file it was read from; ino 0: a buffer
    struct anvl_doc_header_t *header; // parsed header metadata
    farray body; // frozen array of anvl_statement pointers (this document's own top-level
                 // statements only, in parse order); NULL until Source.finish_body runs at the

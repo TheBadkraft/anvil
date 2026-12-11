@@ -52,7 +52,7 @@ static void test_reg00_registry_starts_empty(void) {
    Debug.dispose_ctx(ctx);
 }
 
-/* REG01 - add a document and find it by hash; its source points back at it */
+/* REG01 - add a document; its source points back at it */
 static void test_reg01_add_and_find(void) {
    module_context ctx = make_ctx();
    module_document doc = make_doc("name := test\n");
@@ -63,25 +63,25 @@ static void test_reg01_add_and_find(void) {
    anvl_err_code err_code = ANVL_ERR_NONE;
    TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, doc, &err_code), "REG01: add returns OK");
    TestBit.is_equal_int(1, (long long)Registry.count(ctx), "REG01: count is 1 after add");
-   TestBit.is_true(Registry.find(ctx, hash) == doc, "REG01: found by hash");
    TestBit.is_true(doc->source->owner == doc, "REG01: the source's owner is its document");
 
-   Registry.remove(ctx, hash);
+   Registry.remove(ctx, doc);
    Debug.dispose_doc(doc);
    Debug.dispose_ctx(ctx);
 }
 
-/* REG02 - find on an unknown hash, or with no context, returns NULL */
+/* REG02 - find on an unknown file identity, or with no context, returns NULL */
 static void test_reg02_find_unknown_returns_null(void) {
    module_context ctx = make_ctx();
-   TestBit.is_null(Registry.find(ctx, UINT64_MAX), "REG02: unknown hash returns NULL");
-   TestBit.is_null(Registry.find(ctx, 0), "REG02: hash 0 returns NULL");
-   TestBit.is_null(Registry.find(NULL, 1), "REG02: no context returns NULL");
+   TestBit.is_null(Registry.find(ctx, UINT64_MAX, UINT64_MAX), "REG02: unknown identity returns NULL");
+   TestBit.is_null(Registry.find(ctx, 5, 0), "REG02: inode 0 (no file identity) returns NULL");
+   TestBit.is_null(Registry.find(NULL, 1, 1), "REG02: no context returns NULL");
    Debug.dispose_ctx(ctx);
 }
 
-/* REG03 - a duplicate hash in the SAME context fails with the dedicated code */
-static void test_reg03_duplicate_hash_fails(void) {
+/* REG03 - identical content is NOT identity: two distinct documents (two buffers) both register, and
+ * each keeps its own source owner (BR-2611-anvl-include-002) */
+static void test_reg03_identical_content_registers_both(void) {
    module_context ctx = make_ctx();
    module_document doc1 = make_doc("name := test\n");
    module_document doc2 = make_doc("name := test\n");
@@ -89,13 +89,15 @@ static void test_reg03_duplicate_hash_fails(void) {
                         "REG03: identical buffers have identical hashes");
    anvl_err_code err_code = ANVL_ERR_NONE;
    TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, doc1, &err_code), "REG03: first add succeeds");
-   TestBit.is_equal_int(ANVL_RES_ERR, Registry.add(ctx, doc2, &err_code),
-                        "REG03: duplicate add to the same context fails");
-   TestBit.is_equal_int(ANVL_ERR_SOURCE_ALREADY_LOADED, err_code,
-                        "REG03: with its own specific code, not a parser code");
-   TestBit.is_true(doc2->source->owner == NULL && doc1->source->owner == doc1,
-                   "REG03: the loser has no owner and the winner keeps its own");
-   Registry.remove(ctx, Source.hash(doc1->source));
+   TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, doc2, &err_code),
+                        "REG03: the second, with the same bytes, registers too");
+   TestBit.is_true(doc2->source->owner == doc2 && doc1->source->owner == doc1,
+                   "REG03: each source points at its own document");
+   TestBit.is_equal_int(2, (long long)Registry.count(ctx), "REG03: two registrations");
+   Registry.remove(ctx, doc1);
+   TestBit.is_true(doc2->source->owner == doc2 && Registry.count(ctx) == 1,
+                   "REG03: removing one leaves the other registered");
+   Registry.remove(ctx, doc2);
    Debug.dispose_doc(doc1);
    Debug.dispose_doc(doc2);
    Debug.dispose_ctx(ctx);
@@ -106,40 +108,37 @@ static void test_reg04_contexts_are_independent(void) {
    module_context a = make_ctx(), b = make_ctx();
    module_document da = make_doc("name := test\n");
    module_document db = make_doc("name := test\n");
-   uint64_t hash = Source.hash(da->source);
    anvl_err_code err_code = ANVL_ERR_NONE;
    TestBit.is_equal_int(ANVL_RES_OK, Registry.add(a, da, &err_code), "REG04: add to context A");
    TestBit.is_equal_int(ANVL_RES_OK, Registry.add(b, db, &err_code),
                         "REG04: identical content added to context B succeeds");
-   TestBit.is_true(Registry.find(a, hash) == da && Registry.find(b, hash) == db,
-                   "REG04: each context finds its own document");
+   TestBit.is_true(Registry.count(a) == 1 && Registry.count(b) == 1, "REG04: each context counts its own");
    TestBit.is_true(da->source->owner == da && db->source->owner == db,
                    "REG04: each source points at its own document");
-   Registry.remove(a, hash);
-   TestBit.is_null(Registry.find(a, hash), "REG04: removing from A unregisters it there");
-   TestBit.is_true(Registry.find(b, hash) == db && db->source->owner == db,
+   Registry.remove(a, da);
+   TestBit.is_true(Registry.count(a) == 0, "REG04: removing from A unregisters it there");
+   TestBit.is_true(Registry.count(b) == 1 && db->source->owner == db,
                    "REG04: and leaves B's registration untouched");
-   Registry.remove(b, hash);
+   Registry.remove(b, db);
    Debug.dispose_doc(da);
    Debug.dispose_doc(db);
    Debug.dispose_ctx(a);
    Debug.dispose_ctx(b);
 }
 
-/* REG05 - remove by hash unregisters the document and clears its source's owner */
+/* REG05 - remove unregisters the document and clears its source's owner */
 static void test_reg05_remove_unregisters(void) {
    module_context ctx = make_ctx();
    module_document doc = make_doc("name := test\n");
-   uint64_t hash = Source.hash(doc->source);
    anvl_err_code err_code = ANVL_ERR_NONE;
    Registry.add(ctx, doc, &err_code);
    TestBit.is_equal_int(1, (long long)Registry.count(ctx), "REG05: count is 1 before remove");
-   Registry.remove(ctx, hash);
+   Registry.remove(ctx, doc);
    TestBit.is_equal_int(0, (long long)Registry.count(ctx), "REG05: count is 0 after remove");
-   TestBit.is_null(Registry.find(ctx, hash), "REG05: removed document not found");
    TestBit.is_null(doc->source->owner, "REG05: and its source has no owner any more");
-   Registry.remove(ctx, hash); // removing something absent is a no-op
-   Registry.remove(NULL, hash);
+   Registry.remove(ctx, doc); // removing something absent is a no-op
+   Registry.remove(NULL, doc);
+   Registry.remove(ctx, NULL);
    Debug.dispose_doc(doc);
    Debug.dispose_ctx(ctx);
 }
@@ -205,7 +204,7 @@ static void test_reg09_ownerless_source_is_handled_cleanly(void) {
    TestBit.is_true(Source.has_errors(doc->source), "REG09: has_errors while registered");
 
    // Unregistered with the source still alive: the same calls fail cleanly.
-   Registry.remove(ctx, Source.hash(doc->source));
+   Registry.remove(ctx, doc);
    err_code = ANVL_ERR_NONE;
    TestBit.is_false(Source.has_errors(doc->source), "REG09: has_errors is false without an owner");
    TestBit.is_equal_int(ANVL_RES_ERR,
@@ -355,11 +354,72 @@ static void test_reg17_errors_h_does_not_define_the_enum(void) {
    TestBit.is_true(!errors_h_defines_the_enum(), "REG17: errors.h has no second definition of anvl_err_code");
 }
 
+/* REG18 - a file is found by its (st_dev, st_ino); the content plays no part */
+static void test_reg18_file_identity_is_found(void) {
+   module_context ctx = make_ctx();
+   module_document doc = make_doc("name := test\n");
+   doc->file.dev = 7;
+   doc->file.ino = 42;
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, doc, &err_code), "REG18: add a file document");
+   TestBit.is_true(Registry.find(ctx, 7, 42) == doc, "REG18: found by (dev, ino)");
+   TestBit.is_null(Registry.find(ctx, 7, 43), "REG18: another inode is another file");
+   TestBit.is_null(Registry.find(ctx, 8, 42), "REG18: another device is another file");
+   Registry.remove(ctx, doc);
+   TestBit.is_null(Registry.find(ctx, 7, 42), "REG18: gone after remove");
+   Debug.dispose_doc(doc);
+   Debug.dispose_ctx(ctx);
+}
+
+/* REG19 - two files with identical bytes are two documents; one file twice is refused */
+static void test_reg19_same_file_refused_identical_bytes_not(void) {
+   module_context ctx = make_ctx();
+   module_document d1 = make_doc("name := test\n");
+   module_document d2 = make_doc("name := test\n");
+   module_document again = make_doc("other := 1;\n"); // other bytes, but the same file as d1
+   d1->file.dev = d2->file.dev = again->file.dev = 7;
+   d1->file.ino = 42;
+   d2->file.ino = 43;
+   again->file.ino = 42;
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, d1, &err_code), "REG19: first file");
+   TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, d2, &err_code),
+                        "REG19: a second file with identical bytes registers");
+   TestBit.is_true(Registry.find(ctx, 7, 42) == d1 && Registry.find(ctx, 7, 43) == d2,
+                   "REG19: each file finds its own document");
+   TestBit.is_equal_int(ANVL_RES_ERR, Registry.add(ctx, again, &err_code),
+                        "REG19: the same file again is refused");
+   TestBit.is_equal_int(ANVL_ERR_SOURCE_ALREADY_LOADED, err_code, "REG19: with the already-loaded code");
+   TestBit.is_true(again->source->owner == NULL && d1->source->owner == d1, "REG19: the owner stays");
+   Registry.remove(ctx, again); // not the registered document: must not unregister d1
+   TestBit.is_true(Registry.find(ctx, 7, 42) == d1, "REG19: removing the loser leaves the winner");
+   Registry.remove(ctx, d1);
+   Registry.remove(ctx, d2);
+   Debug.dispose_doc(d1);
+   Debug.dispose_doc(d2);
+   Debug.dispose_doc(again);
+   Debug.dispose_ctx(ctx);
+}
+
+/* REG20 - the same buffer (one document) registered twice is refused */
+static void test_reg20_same_document_twice_refused(void) {
+   module_context ctx = make_ctx();
+   module_document doc = make_doc("name := test\n");
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, Registry.add(ctx, doc, &err_code), "REG20: first add");
+   TestBit.is_equal_int(ANVL_RES_ERR, Registry.add(ctx, doc, &err_code), "REG20: the same document again fails");
+   TestBit.is_equal_int(ANVL_ERR_SOURCE_ALREADY_LOADED, err_code, "REG20: with the already-loaded code");
+   TestBit.is_equal_int(1, (long long)Registry.count(ctx), "REG20: still one registration");
+   Registry.remove(ctx, doc);
+   Debug.dispose_doc(doc);
+   Debug.dispose_ctx(ctx);
+}
+
 int main(void) {
    TestBit.run_ex("REG00_registry_starts_empty", NULL, test_reg00_registry_starts_empty, NULL);
    TestBit.run_ex("REG01_add_and_find", NULL, test_reg01_add_and_find, NULL);
    TestBit.run_ex("REG02_find_unknown_returns_null", NULL, test_reg02_find_unknown_returns_null, NULL);
-   TestBit.run_ex("REG03_duplicate_hash_fails", NULL, test_reg03_duplicate_hash_fails, NULL);
+   TestBit.run_ex("REG03_identical_content_registers_both", NULL, test_reg03_identical_content_registers_both, NULL);
    TestBit.run_ex("REG04_contexts_are_independent", NULL, test_reg04_contexts_are_independent, NULL);
    TestBit.run_ex("REG05_remove_unregisters", NULL, test_reg05_remove_unregisters, NULL);
    TestBit.run_ex("REG06_add_rejects_invalid", NULL, test_reg06_add_rejects_invalid, NULL);
@@ -381,6 +441,10 @@ int main(void) {
                   test_reg15_public_header_has_the_lexer_and_generic_codes, NULL);
    TestBit.run_ex("REG16_public_header_declares_the_type", NULL, test_reg16_public_header_declares_the_type, NULL);
    TestBit.run_ex("REG17_errors_h_does_not_define_the_enum", NULL, test_reg17_errors_h_does_not_define_the_enum, NULL);
+   TestBit.run_ex("REG18_file_identity_is_found", NULL, test_reg18_file_identity_is_found, NULL);
+   TestBit.run_ex("REG19_same_file_refused_identical_bytes_not", NULL,
+                  test_reg19_same_file_refused_identical_bytes_not, NULL);
+   TestBit.run_ex("REG20_same_document_twice_refused", NULL, test_reg20_same_document_twice_refused, NULL);
 
    return TestBit.report();
 }

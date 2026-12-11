@@ -41,7 +41,7 @@ static bool registry_init(module_context ctx) {
    return ctx->sources != NULL;
 }
 
-static module_document registry_find(module_context ctx, uint64_t hash) {
+module_document registry_find_by_hash(module_context ctx, uint64_t hash) {
    if (!ctx || !ctx->sources || hash == 0) {
       return NULL;
    }
@@ -97,9 +97,20 @@ error:
    return ANVL_RES_ERR;
 }
 
-static void registry_remove(module_context ctx, uint64_t hash) {
-   module_document doc = registry_find(ctx, hash);
-   if (!doc) {
+// STUB (RED): file identity is not recorded yet.
+static module_document registry_find(module_context ctx, uint64_t dev, uint64_t ino) {
+   (void)ctx;
+   (void)dev;
+   (void)ino;
+   return NULL;
+}
+
+static void registry_remove(module_context ctx, module_document doc) {
+   if (!doc || !doc->source) {
+      return;
+   }
+   uint64_t hash = doc->source->hash;
+   if (registry_find_by_hash(ctx, hash) != doc) {
       return;
    }
    Map.remove(ctx->sources, (const char *)&hash, sizeof(hash));

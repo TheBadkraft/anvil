@@ -418,7 +418,7 @@ anvl_result mod_ctx_register_doc(module_context ctx, module_document doc, const 
       goto error;
    }
 
-   if (Registry.find(ctx, Source.hash(doc->source)) != NULL) {
+   if (registry_find_by_hash(ctx, Source.hash(doc->source)) != NULL) {
       err_code = ANVL_ERR_SOURCE_ALREADY_LOADED;
       goto error;
    }
@@ -787,7 +787,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    res = mod_ctx_register_doc(ctx, child, resolved, &err_code);
    if (res != ANVL_RES_OK) {
       if (err_code == ANVL_ERR_SOURCE_ALREADY_LOADED) {
-         module_document existing = Registry.find(ctx, Source.hash(child->source));
+         module_document existing = registry_find_by_hash(ctx, Source.hash(child->source));
          if (existing) {
             inc->resolved = existing;
             doc_dispose(child);

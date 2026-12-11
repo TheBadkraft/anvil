@@ -35,7 +35,7 @@ void dispose_doc_manual(module_document doc) {
 
    if (doc->source) {
       if (doc->context) {
-         Registry.remove(doc->context, Source.hash(doc->source));
+         Registry.remove(doc->context, doc);
       }
       Source.dispose(doc->source);
       doc->source = NULL;

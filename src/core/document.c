@@ -95,9 +95,8 @@ void doc_dispose(module_document doc) {
       // include_load_child's ANVL_ERR_SOURCE_ALREADY_LOADED
       // handling) shares its content hash with a different, still-alive
       // document; disposing it must not evict that document's entry.
-      uint64_t hash = Source.hash(doc->source);
-      if (doc->context && Registry.find(doc->context, hash) == doc) {
-         Registry.remove(doc->context, hash);
+      if (doc->context) {
+         Registry.remove(doc->context, doc);
       }
       Source.dispose(doc->source);
       doc->source = NULL;
@@ -616,7 +615,7 @@ void doc_unload_source(module_document doc) {
       return;
    }
    if (doc->context) {
-      Registry.remove(doc->context, Source.hash(doc->source)); // the old content's identity
+      Registry.remove(doc->context, doc); // the old content's identity
    }
    Source.dispose(doc->source);
    anvl_err_code err_code = ANVL_ERR_NONE;
