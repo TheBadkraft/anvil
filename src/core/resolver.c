@@ -979,6 +979,277 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
    return ANVL_RES_ERR;
 }
 
+/* ---------------------------------------------------------------------- *
+ * The expansion budget (FR-2611-anvl-js-v014-002 part c)
+ *
+ * Only a load with anvil_load_options.max_expanded_nodes set gets here; without it none of this runs. The expanded
+ * size is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
+ * refers to (a reference counts as its target, not as itself; an unresolved one is a leaf of 1) and every derived
+ * statement holds a copy of the fields it inherits (the merged member list). It is counted, never walked: the
+ * vertices are the top-level statements, a vertex's own count is the nodes of its subtree up to its references, and
+ * its edges are those references, so a vertex's total is its own count plus the totals of its targets, each computed
+ * once. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
+ * and saturating 64-bit sums, fills the totals.
+ * ---------------------------------------------------------------------- */
+_Thread_local usize anvl_expansion_last_work;
+
+typedef struct {
+   anvl_value value;
+   const char *at; // where its statement starts, for the error
+   uint64_t own, total;
+   uint32_t first, end, cursor; // this vertex's edges: ex_graph.edges[first .. end)
+   uint8_t state;               // 0 not scanned, 1 on the stack, 2 total known
+   bool derived;                // a statement with a base: each member is a vertex of its own, counted once for all who inherit it
+} ex_vertex;
+
+typedef struct {
+   ex_vertex *v;
+   uint32_t n;
+   uint32_t *edges; // target vertex of each reference
+   usize edge_count, edge_cap;
+   uint32_t *table; // open addressing: a statement's concrete value -> its vertex + 1, 0 for a free slot
+   usize table_cap;
+   anvl_value *scan; // scratch stack of the subtree walk
+   usize scan_cap;
+   usize work;
+} ex_graph;
+
+static uint64_t ex_add(uint64_t a, uint64_t b) {
+   return b > UINT64_MAX - a ? UINT64_MAX : a + b;
+}
+
+static void ex_insert(ex_graph *g, uint32_t id) {
+   usize at = rc_hash(g->v[id].value, g->table_cap);
+   while (g->table[at]) {
+      at = (at + 1) & (g->table_cap - 1);
+   }
+   g->table[at] = id + 1;
+}
+
+static uint32_t ex_lookup(const ex_graph *g, const void *value) {
+   for (usize at = rc_hash(value, g->table_cap); g->table[at]; at = (at + 1) & (g->table_cap - 1)) {
+      if (g->v[g->table[at] - 1].value == value) {
+         return g->table[at] - 1;
+      }
+   }
+   return RC_NONE;
+}
+
+static bool ex_edge(ex_graph *g, uint32_t t);
+
+// A reference counts as its target: an edge when it resolves, a leaf of 1 when it does not. False means out of memory.
+static bool ex_ref(ex_graph *g, ex_vertex *x, anvl_value ref) {
+   uint32_t t = ref->varref.resolved ? ex_lookup(g, ref->varref.resolved) : RC_NONE;
+   if (t == RC_NONE) {
+      x->own++;
+      return true;
+   }
+   return ex_edge(g, t);
+}
+
+static bool ex_edge(ex_graph *g, uint32_t t) {
+   if (g->edge_count >= UINT32_MAX - 1) {
+      return false;
+   }
+   if (g->edge_count == g->edge_cap) {
+      usize cap = g->edge_cap ? g->edge_cap * 2 : 64;
+      uint32_t *bigger = realloc(g->edges, cap * sizeof *bigger);
+      if (!bigger) {
+         return false;
+      }
+      g->edges = bigger;
+      g->edge_cap = cap;
+   }
+   g->edges[g->edge_count++] = t;
+   return true;
+}
+
+// The vertex of an aliased field value of a derived statement, made once however many statements inherit it. The room
+// for all of them was reserved up front: one vertex per member of a derived statement, at most.
+static uint32_t ex_field(ex_graph *g, anvl_value value) {
+   uint32_t id = ex_lookup(g, value);
+   if (id == RC_NONE) {
+      g->v[g->n].value = value;
+      ex_insert(g, g->n);
+      id = g->n++;
+   }
+   return id;
+}
+
+// Walks the subtree of vertex u (members and elements at any depth; not through a reference) and fills its own count
+// and its edges. A derived statement is itself and an edge to the vertex of each member. False means out of memory.
+static bool ex_scan(ex_graph *g, uint32_t u) {
+   ex_vertex *x = &g->v[u];
+   usize top = 0;
+   x->first = (uint32_t)g->edge_count;
+   if (x->derived) {
+      list fields = x->value->object.statements;
+      x->own = 1;
+      for (usize k = 0, count = List.size(fields); k < count; k++) {
+         anvl_statement f = NULL;
+         List.get(fields, k, (object *)&f);
+         if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
+            return false;
+         }
+      }
+   } else {
+      g->scan[top++] = x->value;
+   }
+   while (top > 0) {
+      anvl_value val = g->scan[--top];
+      list items = NULL;
+      bool is_object = false;
+      g->work++;
+      if (val->type == ANVL_VALUE_VARREF) {
+         if (!ex_ref(g, x, val)) {
+            return false;
+         }
+         continue;
+      }
+      x->own++;
+      if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
+         items = val->collection.items;
+      } else if (val->type == ANVL_VALUE_OBJECT) {
+         items = val->object.statements;
+         is_object = true;
+      }
+      usize count = items ? List.size(items) : 0;
+      if (top + count > g->scan_cap) {
+         usize grown = (top + count) * 2;
+         anvl_value *bigger = realloc(g->scan, grown * sizeof *bigger);
+         if (!bigger) {
+            return false;
+         }
+         g->scan = bigger;
+         g->scan_cap = grown;
+      }
+      for (usize k = 0; k < count; k++) {
+         object item = NULL;
+         List.get(items, k, (object *)&item);
+         anvl_value child = !item ? NULL : is_object ? ((anvl_statement)item)->value : (anvl_value)item;
+         if (child) {
+            g->scan[top++] = child;
+         }
+      }
+   }
+   x->end = (uint32_t)g->edge_count;
+   return true;
+}
+
+// The expanded size of vertex root, the vertices below it computed on the way (postorder, an explicit stack).
+// False means out of memory. A vertex reached while it is still on the stack would be a cycle: the cycle check
+// refuses those first, so it counts as a saturated size here rather than looping.
+static bool ex_eval(ex_graph *g, uint32_t root, uint32_t *stack) {
+   usize sp = 0;
+   stack[sp++] = root;
+   while (sp > 0) {
+      ex_vertex *x = &g->v[stack[sp - 1]];
+      if (x->state == 0) {
+         if (!ex_scan(g, stack[sp - 1])) {
+            return false;
+         }
+         x->state = 1;
+         x->cursor = x->first;
+         g->work += x->end - x->first;
+      }
+      if (x->cursor < x->end) {
+         uint32_t t = g->edges[x->cursor++];
+         if (g->v[t].state == 0) {
+            stack[sp++] = t;
+         }
+         continue;
+      }
+      x->total = x->own;
+      for (uint32_t e = x->first; e < x->end; e++) {
+         x->total = ex_add(x->total, g->v[g->edges[e]].state == 2 ? g->v[g->edges[e]].total : UINT64_MAX);
+      }
+      x->state = 2;
+      sp--;
+   }
+   return true;
+}
+
+static bool ex_derived(anvl_statement stmt) {
+   return stmt->value && stmt->value->type == ANVL_VALUE_OBJECT && stmt->value->object.statements && Source.slice_length(stmt->base) != 0;
+}
+
+// ANVL_RES_ERR with ANVL_ERR_RESOLVER_EXPANSION_LIMIT recorded when the document's expanded size is over
+// ctx->max_expanded, or with out of memory.
+static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_err_code) {
+   ex_graph g = {0};
+   usize capacity = 0, doc_count = List.size(ctx->docs);
+   for (usize d = 0; d < doc_count; d++) {
+      module_document doc = NULL;
+      List.get(ctx->docs, d, (object *)&doc);
+      capacity += doc && doc->body ? (usize)FArray.capacity(doc->body, sizeof(anvl_statement)) : 0;
+   }
+   for (usize d = 0; d < doc_count; d++) { // room for a vertex per member of a derived statement
+      module_document doc = NULL;
+      List.get(ctx->docs, d, (object *)&doc);
+      for (usize i = 0; doc && doc->body && i < (usize)FArray.capacity(doc->body, sizeof(anvl_statement)); i++) {
+         anvl_statement stmt = NULL;
+         FArray.get(doc->body, (int)i, sizeof(anvl_statement), (object *)&stmt);
+         capacity += stmt && ex_derived(stmt) ? List.size(stmt->value->object.statements) : 0;
+      }
+   }
+   for (g.table_cap = 16; g.table_cap < capacity * 2;) {
+      g.table_cap *= 2;
+   }
+   g.v = calloc(capacity ? capacity : 1, sizeof *g.v);
+   g.table = calloc(g.table_cap, sizeof *g.table);
+   g.scan_cap = 64;
+   g.scan = malloc(g.scan_cap * sizeof *g.scan);
+   uint32_t *stack = malloc((capacity ? capacity : 1) * sizeof *stack);
+   bool ok = g.v && g.table && g.scan && stack;
+   for (usize d = 0; ok && d < doc_count; d++) {
+      module_document doc = NULL;
+      List.get(ctx->docs, d, (object *)&doc);
+      for (usize i = 0; doc && doc->body && i < (usize)FArray.capacity(doc->body, sizeof(anvl_statement)); i++) {
+         anvl_statement stmt = NULL;
+         FArray.get(doc->body, (int)i, sizeof(anvl_statement), (object *)&stmt);
+         if (!stmt || !stmt->value) {
+            continue;
+         }
+         g.v[g.n].value = stmt->value;
+         g.v[g.n].at = stmt->name.start;
+         g.v[g.n].derived = ex_derived(stmt);
+         if (stmt->value->type != ANVL_VALUE_VARREF) { // a reference resolves to a concrete value, never to a reference
+            usize at = rc_hash(stmt->value, g.table_cap);
+            while (g.table[at]) {
+               at = (at + 1) & (g.table_cap - 1);
+            }
+            g.table[at] = g.n + 1;
+         }
+         g.n++;
+      }
+   }
+   uint32_t statements = g.n; // the vertices after them are inherited fields, made while counting
+   uint64_t running = 0;
+   uint32_t over = RC_NONE;
+   for (uint32_t i = 0; ok && over == RC_NONE && i < statements; i++) {
+      ok = ex_eval(&g, i, stack);
+      running = ex_add(running, g.v[i].total);
+      over = ok && (running == UINT64_MAX || running > ctx->max_expanded) ? i : RC_NONE; // saturated is over every limit
+   }
+   anvl_expansion_last_work = g.work + g.n;
+   usize line = 0, col = 0;
+   const char *file = NULL;
+   if (ok && over != RC_NONE) { // at the statement that takes the running total over the limit
+      (void)locate_in_sources(ctx, g.v[over].at, &line, &col, &file);
+   }
+   free(g.v);
+   free(g.table);
+   free(g.scan);
+   free(g.edges);
+   free(stack);
+   if (!ok || over != RC_NONE) {
+      *out_err_code = ok ? ANVL_ERR_RESOLVER_EXPANSION_LIMIT : ANVL_ERR_MEMORY_ALLOC_FAILED;
+      anvl_error_set(ctx->errors, *out_err_code, line, col, file, NULL);
+      return ANVL_RES_ERR;
+   }
+   return ANVL_RES_OK;
+}
+
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
    if (out_err_code) {
@@ -1016,6 +1287,14 @@ anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code)
    // A reference that leads back to a container holding it is an error. With no resolved reference there is
    // nothing to follow, so the check is skipped.
    if (resolve_varrefs(ctx) > 0 && ANVL_RES_OK != check_reference_cycles(ctx, &err_code)) {
+      if (out_err_code) {
+         *out_err_code = err_code;
+      }
+      return ANVL_RES_ERR;
+   }
+
+   // The opt-in expansion budget. After the cycle check: an expansion with a cycle has no size, and 4054 names the cause.
+   if (ctx->max_expanded && ANVL_RES_OK != check_expansion_limit(ctx, &err_code)) {
       if (out_err_code) {
          *out_err_code = err_code;
       }

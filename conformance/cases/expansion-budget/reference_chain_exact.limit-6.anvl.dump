@@ -1,0 +1,15 @@
+anvil-dump 2
+mode document
+limit max-expanded=6
+input-bytes 42
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=42
+  stmt kind=ASSIGN name="a" name-span=6-7 base="" base-span=none attrs=0
+    value type=OBJECT span=11-22 text="{ x := 1; }" count=1
+      stmt kind=ASSIGN name="x" name-span=13-14 base="" base-span=none attrs=0
+        value type=NUMERIC span=18-19 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=24-25 base="" base-span=none attrs=0
+    value type=VARREF span=29-31 text="$a" target="a" public=OBJECT resolved=1 resolved-doc=0 resolved-span=11-22
+  stmt kind=ASSIGN name="c" name-span=33-34 base="" base-span=none attrs=0
+    value type=VARREF span=38-40 text="$b" target="b" public=OBJECT resolved=1 resolved-doc=0 resolved-span=11-22

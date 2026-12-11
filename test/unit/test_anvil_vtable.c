@@ -244,6 +244,8 @@ static void test_vt11_vtables_cover_every_flat_function(void) {
 const struct vt_entry VT_TABLE[] = { // automatic: vtable members are not constant expressions
    VT_MEMBER(anvil_load, Anvil.load),
    VT_MEMBER(anvil_load_buffer, Anvil.load_buffer),
+   VT_MEMBER(anvil_load_ex, Anvil.load_ex),
+   VT_MEMBER(anvil_load_buffer_ex, Anvil.load_buffer_ex),
    VT_MEMBER(anvil_parse_value_fragment, Anvil.parse_value_fragment),
    VT_MEMBER(anvil_dispose, Anvil.dispose),
    VT_MEMBER(anvil_has_errors, Anvil.has_errors),

@@ -18,6 +18,7 @@
  * ********************************************************************** */
 #pragma once
 
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -133,6 +134,19 @@ typedef enum {
    ANVIL_VALUE_TUPLE,
    ANVIL_VALUE_OBJECT,
 } anvil_value_type;
+
+/**
+ * @brief Options for anvil_load_ex and anvil_load_buffer_ex. A zero-initialised struct (with `size` set) loads exactly as
+ * anvil_load does. `size` is the caller's sizeof, so the struct can grow at the end without breaking compiled callers:
+ * members beyond `size` read as their defaults.
+ */
+typedef struct anvil_load_options {
+   size_t size; // sizeof(anvil_load_options) as the caller compiled it
+   // The most value nodes the fully expanded document may have; 0 means no limit. A `$` reference counts as the value it
+   // refers to and a derived statement counts the fields it inherits, as a walker that copied them would visit. A
+   // document over the limit fails to resolve with ANVL_ERR_RESOLVER_EXPANSION_LIMIT (4055). See docs/language-reference.md.
+   uint64_t max_expanded_nodes;
+} anvil_load_options;
 
 /**
  * @brief A NUMERIC value read as a machine number - see anvil_value_get_numeric.

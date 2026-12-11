@@ -60,6 +60,23 @@ anvil_document anvil_load(const char *filepath);
 anvil_document anvil_load_buffer(const char *source, size_t length);
 
 /**
+ * @brief anvil_load with options.
+ * @param filepath Path to the root source file.
+ * @param opts Options, or NULL for the defaults (exactly anvil_load).
+ * @return Same contract as anvil_load.
+ */
+anvil_document anvil_load_ex(const char *filepath, const anvil_load_options *opts);
+
+/**
+ * @brief anvil_load_buffer with options.
+ * @param source The source text; exactly `length` bytes are read.
+ * @param length Length of `source` in bytes.
+ * @param opts Options, or NULL for the defaults (exactly anvil_load_buffer).
+ * @return Same contract as anvil_load_buffer.
+ */
+anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anvil_load_options *opts);
+
+/**
  * @brief Parse a single, standalone value expression (a "Value Fragment")
  * with no enclosing document/statement context — no header, no includes, no
  * top-level statements. Unlike anvil_load/anvil_load_buffer, a '$identifier'

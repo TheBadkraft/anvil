@@ -1,0 +1,3 @@
+#!aml
+include "include_child.anvl";
+r := [1, 2, 3, 4, 5];

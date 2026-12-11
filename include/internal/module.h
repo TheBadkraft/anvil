@@ -57,6 +57,7 @@ struct anvl_mod_ctx_t {
                          // statements). Shared by '$identifier' VarRef and 'base'/inheritance
                          // lookup alike. NULL until mod_resolve_context runs. See
                          // notes/resolution-phase.md.
+   uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
 };
 
 typedef enum {
@@ -356,6 +357,8 @@ usize mod_ctx_arena_size_hint(usize summed_source_length);
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code);
 /// Test hook: how many edges the reference-cycle pass of this thread's last load built (0 when the pass was skipped).
 extern _Thread_local usize anvl_resolver_last_edges;
+// Test probe: the vertices and edges the expansion count handled in this thread's last resolve; 0 when the load had no limit.
+extern _Thread_local usize anvl_expansion_last_work;
 /**
  * @brief Clear all documents from the module context.
  * @param docs List of documents to clear.

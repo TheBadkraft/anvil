@@ -1,0 +1,13 @@
+anvil-dump 2
+mode document
+limit max-expanded=4
+input-bytes 44
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=44
+  stmt kind=ASSIGN name="b" name-span=6-7 base="" base-span=none attrs=0
+    value type=VARREF span=11-19 text="$missing" target="missing" public=NULL resolved=0
+  stmt kind=ASSIGN name="a" name-span=21-22 base="" base-span=none attrs=0
+    value type=ARRAY span=26-42 text="[ $nope, $nope ]" count=2
+      value type=VARREF span=28-33 text="$nope" target="nope" public=NULL resolved=0
+      value type=VARREF span=35-40 text="$nope" target="nope" public=NULL resolved=0

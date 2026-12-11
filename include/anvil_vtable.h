@@ -53,6 +53,8 @@ typedef struct anvil_i {
    const char *(*get_version)(void);
    anvil_document (*parse_value_fragment)(const char *text, size_t length);
    bool (*is_script_enabled)(void);
+   anvil_document (*load_ex)(const char *filepath, const anvil_load_options *opts);                       // appended: existing offsets unchanged
+   anvil_document (*load_buffer_ex)(const char *source, size_t length, const anvil_load_options *opts); // appended: existing offsets unchanged
 } anvil_i;
 extern const anvil_i Anvil;
 

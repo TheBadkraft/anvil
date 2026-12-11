@@ -139,7 +139,7 @@ endef
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_types test_schema $(UNIT_CASES)
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_types test_schema test_expansion_budget $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -159,6 +159,7 @@ all: $(BIN)/test_version \
 	$(BIN)/test_value_fragment \
 	$(BIN)/test_types \
 	$(BIN)/test_schema \
+	$(BIN)/test_expansion_budget \
 	$(BIN)/test_writer \
 	$(BIN)/test_writer_roundtrip \
 	$(BIN)/test_builder \
@@ -225,6 +226,19 @@ build_test_schema: $(BIN)/test_schema
 
 test_schema: $(BIN)/test_version $(BIN)/test_schema
 	$(call run_test_bin,test_schema)
+	@if [ -z "$(filter build val,$(MAKECMDGOALS))" ]; then \
+		$(BIN)/test_version; \
+	fi
+
+# test_expansion_budget loads a schema document too, so it links SCHEMA_LIB.
+$(BIN)/test_expansion_budget: test_expansion_budget.c $(SCHEMA_LIB) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -o $@
+
+build_test_expansion_budget: $(BIN)/test_expansion_budget
+
+test_expansion_budget: $(BIN)/test_version $(BIN)/test_expansion_budget
+	$(call run_test_bin,test_expansion_budget)
 	@if [ -z "$(filter build val,$(MAKECMDGOALS))" ]; then \
 		$(BIN)/test_version; \
 	fi

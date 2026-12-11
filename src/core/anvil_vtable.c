@@ -28,6 +28,8 @@ const anvil_i Anvil = {
    .get_version = anvil_get_version,
    .parse_value_fragment = anvil_parse_value_fragment,
    .is_script_enabled = anvil_is_script_enabled,
+   .load_ex = anvil_load_ex,
+   .load_buffer_ex = anvil_load_buffer_ex,
 };
 
 const anvil_statement_i Statement = {

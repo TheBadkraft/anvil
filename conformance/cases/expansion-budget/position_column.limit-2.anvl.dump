@@ -1,0 +1,7 @@
+anvil-dump 2
+mode document
+limit max-expanded=2
+input-bytes 35
+status error
+dialect AML
+error code=4055 name=ANVL_ERR_RESOLVER_EXPANSION_LIMIT category=5 category-name=ANVIL_ERR_RESOLVE line=3 column=3 source="" message="The document expands to more values than the load option allows"

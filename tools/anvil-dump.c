@@ -3,12 +3,14 @@
  * Anvil Native parsed. The output format is the contract in               *
  * conformance/FORMAT.md (version 1).                                      *
  *                                                                         *
- *   anvil-dump [--fragment] <file | ->                                    *
+ *   anvil-dump [--fragment] [--max-expanded N] <file | ->                 *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
  * A file is loaded with anvil_load (so includes resolve, and the file     *
  * extension is a dialect hint); "-" reads stdin and loads it as a buffer. *
  * --fragment parses the input as a standalone value expression.           *
+ * --max-expanded N loads a document with the expansion budget N           *
+ * (anvil_load_options.max_expanded_nodes) and prints a `limit` record.     *
  * --writer-script runs a writer script through the native writer and      *
  * prints the run; --writer-output prints only the output bytes            *
  * (tools/writer-script.c; FORMAT.md, "The writer script").                *
@@ -35,6 +37,7 @@
 #include <sigma/query.h>
 // ----------------
 #include <inttypes.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -523,6 +526,10 @@ static char *read_all(FILE *f, size_t *len) {
    return buf;
 }
 
+// The load option (--max-expanded N): anvil_load_options.max_expanded_nodes. When given, a `limit` record announces it.
+static bool g_limit_set;
+static uint64_t g_max_expanded;
+
 // Dumps one input. Returns 0, or 2 when the input cannot even be read for a fragment (a tool error).
 static int dump_one(const char *path, bool fragment) {
    bool from_stdin = strcmp(path, "-") == 0;
@@ -545,6 +552,9 @@ static int dump_one(const char *path, bool fragment) {
    anvil_document doc;
    if (fragment) {
       doc = anvil_parse_value_fragment(bytes, len);
+   } else if (g_limit_set) {
+      anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_max_expanded};
+      doc = from_stdin ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(path, &opts);
    } else if (from_stdin) {
       doc = anvil_load_buffer(bytes, len);
    } else {
@@ -562,6 +572,9 @@ static int dump_one(const char *path, bool fragment) {
 
    printf("anvil-dump %d\n", DUMP_FORMAT_VERSION);
    printf("mode %s\n", fragment ? "fragment" : "document");
+   if (g_limit_set) {
+      printf("limit max-expanded=%llu\n", (unsigned long long)g_max_expanded);
+   }
    printf("input-bytes %zu\n", len);
    printf("status %s\n", failed ? "error" : "ok");
    if (!fragment && root && root->source) {
@@ -606,6 +619,16 @@ int main(int argc, char **argv) {
          builder_script = true;
       } else if (strcmp(argv[i], "--schema-script") == 0) {
          schema_script = true;
+      } else if (strcmp(argv[i], "--max-expanded") == 0 && i + 1 < argc && !g_limit_set) {
+         char *end = NULL;
+         const char *text = argv[++i];
+         errno = 0;
+         g_max_expanded = strtoull(text, &end, 10);
+         g_limit_set = *text >= '0' && *text <= '9' && end && !*end && errno == 0; // decimal digits only, at most 2^64 - 1
+         if (!g_limit_set) {
+            fputs("anvil-dump: --max-expanded needs a decimal number up to 18446744073709551615\n", stderr);
+            return 2;
+         }
       } else if (strcmp(argv[i], "--emit-dir") == 0 && i + 1 < argc && !emit_dir) {
          emit_dir = argv[++i];
       } else if (strcmp(argv[i], "--batch") == 0) {
@@ -643,9 +666,13 @@ int main(int argc, char **argv) {
       free(line);
       return rc;
    }
+   if (g_limit_set && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
+      fputs("anvil-dump: --max-expanded applies to a document load only\n", stderr);
+      return 2;
+   }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--max-expanded N] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
             "       anvil-dump --schema-script <script>\n", stderr);

@@ -108,13 +108,17 @@ static anvil_error make_error_detail(module_context ctx, anvil_err_code category
 // document (the real filepath for a file load; a fixed placeholder for a buffer load, which
 // has no real path of its own).
 static anvil_document load_common(anvl_source_origin origin, const char *source, size_t length,
-                                  const char *register_label) {
+                                  const char *register_label, const anvil_load_options *opts) {
    anvl_err_code err_code = ANVL_ERR_NONE;
 
    module_context ctx = NULL;
    if (ANVL_RES_OK != mod_ctx_initialize(NULL, &ctx, &err_code) || !ctx) {
       return NULL; // truly foundational failure - nothing to hand back
    }
+   // An options struct from an older caller ends before the member: it reads as its default, no limit.
+   ctx->max_expanded = opts && opts->size >= offsetof(anvil_load_options, max_expanded_nodes) + sizeof opts->max_expanded_nodes
+                          ? opts->max_expanded_nodes
+                          : 0;
 
    module_document doc = NULL;
    if (ANVL_RES_OK != doc_initialize(&doc, &err_code) || !doc) {
@@ -207,11 +211,19 @@ static anvil_document load_common(anvl_source_origin origin, const char *source,
 }
 
 anvil_document anvil_load(const char *filepath) {
-   return load_common(ANVL_SOURCE_FROM_FILE, filepath, 0, filepath);
+   return load_common(ANVL_SOURCE_FROM_FILE, filepath, 0, filepath, NULL);
 }
 
 anvil_document anvil_load_buffer(const char *source, size_t length) {
-   return load_common(ANVL_SOURCE_FROM_BUFFER, source, length, "<buffer>");
+   return load_common(ANVL_SOURCE_FROM_BUFFER, source, length, "<buffer>", NULL);
+}
+
+anvil_document anvil_load_ex(const char *filepath, const anvil_load_options *opts) {
+   return load_common(ANVL_SOURCE_FROM_FILE, filepath, 0, filepath, opts);
+}
+
+anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anvil_load_options *opts) {
+   return load_common(ANVL_SOURCE_FROM_BUFFER, source, length, "<buffer>", opts);
 }
 
 anvil_document anvil_parse_value_fragment(const char *text, size_t length) {

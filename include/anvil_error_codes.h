@@ -103,6 +103,11 @@ typedef enum {
    // first reference on a cycle in source order (documents in load order). A plain chain cycle
    // (`a := $b; b := $a;`) is not this error: it stays unresolved.
    ANVL_ERR_RESOLVER_REFERENCE_CYCLE = 4054,
+   // The document, fully expanded, has more value nodes than the caller's load option `max_expanded_nodes` allows
+   // (anvil_load_options). Only a load that sets the option can fail with it. A document that is also cyclic
+   // reports 4054 instead. Reported at the first top-level statement, in load order, whose expanded size takes the
+   // running total over the limit.
+   ANVL_ERR_RESOLVER_EXPANSION_LIMIT = 4055,
 
    // Vars Errors (41xx)
    ANVL_ERR_VARS_BLOCK_ALREADY_DEFINED = 4101,

@@ -1,0 +1,12 @@
+anvil-dump 2
+mode document
+limit max-expanded=4
+input-bytes 25
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=25
+  stmt kind=ASSIGN name="b" name-span=6-7 base="" base-span=none attrs=0
+    value type=VARREF span=11-13 text="$a" target="a" public=ARRAY resolved=1 resolved-doc=0 resolved-span=20-23
+  stmt kind=ASSIGN name="a" name-span=15-16 base="" base-span=none attrs=0
+    value type=ARRAY span=20-23 text="[1]" count=1
+      value type=NUMERIC span=21-22 text="1" kind=integer overflow=0 i64=1
