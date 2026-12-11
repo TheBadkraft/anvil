@@ -88,4 +88,6 @@ const anvil_value_i Value = {
    .get_numeric = anvil_value_get_numeric,
    .get_bytes = anvil_value_get_bytes,
    .get_blob_tag = anvil_value_get_blob_tag,
+   .same_as = anvil_value_same_as,
+   .get_id = anvil_value_get_id,
 };

@@ -794,6 +794,18 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index) {
    return (anvil_statement)stmt;
 }
 
+bool anvil_value_same_as(anvil_value a, anvil_value b) {
+   (void)a;
+   (void)b;
+   return false; // RED stub
+}
+
+bool anvil_value_get_id(anvil_value val, uint64_t *out) {
+   (void)val;
+   (void)out;
+   return false; // RED stub
+}
+
 anvil_statement anvil_value_find_statement(anvil_value val, const char *key) {
    anvl_value v = deref_varref((anvl_value)val);
    if (!v || v->type != ANVL_VALUE_OBJECT || !key) {
