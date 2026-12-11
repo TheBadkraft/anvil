@@ -38,6 +38,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same labels: parse floats 1.006x, ints 1.008x, mixed 0.995x, validate floats 0.991x, validate small 0.989x, reference chain of 100k
   1.001x, ladder 0.996x, hub 0.986x, base inherited by 20k statements 0.971x, wide array 0.998x, wide object 1.000x, inherited
   references 1.001x, mixed rows with a reference 1.001x, ring of 100k 1.004x.
+- **BR-2611-anvl-include-002 (an included document is shared only when it is the same file).** The source registry identified
+  documents by a hash of their bytes, so a second include of a *different* file with identical bytes was taken for a diamond and
+  reused the first file's resolved document. Two files `d1/a.anvl` and `d2/a.anvl` that both say `include "x.anvl";` resolved
+  `x.anvl` from `d1/` only: `d2/x.anvl` was never read and what it declares was missing. A copy that included its own `s/` copy
+  could resolve to the root itself, so the load had status ok and a tree that contained itself (a walker never ended). The
+  registry now keys a document by the file it was read from, (st_dev, st_ino), recorded by `doc_load_source` from the `fstat` the
+  loader already makes, or, for a buffer, by the document itself; `include_load_child` shares a document only when it is the same
+  file, however the path is spelled (symbolic link, hard link, `./`, `../`, absolute, `a/../`), exactly as before. Content equality
+  alone never shares: another file with the same bytes is its own document and resolves its relative includes from its own
+  directory. The content hash (`Source.hash`) is unchanged and still computed; it keyed nothing but this registry (the source to
+  document lookup is the `owner` pointer since BR-2610-anvl-registry-001), so nothing else relied on it. Observable change: two
+  files that both declare the same top-level name are now a duplicate identifier (4053) whatever their bytes, where the hash
+  merged them silently (`coverage/includes/identical_copies.anvl` now reports 4053; its dump changed, the rest of the corpus is
+  byte for byte the same). No public API change (176 exports). `ANVL_ERR_SOURCE_ALREADY_LOADED` (9005) now means the same file or
+  the same document registered twice. New reader corpus cases `conformance/cases/identity_*.anvl` and `identity/`
+  (`conformance/seed/gen_identity.py`); `conformance/FORMAT.md` states the rule (same file, not same bytes) for ports; symbolic and
+  hard-link spellings are unit tests (ANV100). Tests ANV98-ANV103 (native), REG03 REG18-REG20, DOC10, HDR20; the dead
+  `test/unit/test_fixtures.c` and its commented-out Makefile rules are removed (the fixture stays: the conformance corpus is seeded
+  from it).
+  Speed, subject (this branch) vs baseline bee9bb8 and vs v0.14.1-rc 064831d, ms per load / per run, release builds pinned to one CPU
+  (other builds ran on other CPUs, so the noise is real; an A/A arm, a second copy of the bee9bb8 binary, bounds it); lower is
+  faster: file loads with includes (`bench/include_load.c`, median of 15, A/A = a second copy of the bee9bb8 binary): this branch vs bee9bb8 no include 0.994x
+  (A/A 0.994x), 10 includes 1.007x (A/A 1.000x), 100 includes 0.996x (A/A 1.002x), 20-deep chain 1.005x (A/A 1.004x); this branch vs v0.14.1-rc
+  064831d: 1.005x, 1.004x, 0.996x, 1.010x. The 15 `bench/parse_validate.c` workloads (median of 7, A/A in brackets) vs bee9bb8: parse floats 1.048x
+  (A/A 1.046x), ints 1.036x (1.030x), mixed 1.006x (1.026x), validate floats 1.005x, validate small 0.996x, the reference workloads 0.987x to 1.034x
+  (A/A 1.001x to 1.040x), `parse_mixed_refs` 0.987x (1.012x); every row is inside the A/A band, so none counts as a slowdown, and this machine was
+  noisy (other builds ran on other CPUs). A first version of this change added a word to the document structure and made `parse_mixed_refs` 1.24x to
+  1.30x slower vs bee9bb8 in the full benchmark (no change in an isolated loop; a heap-layout effect of the structure's size); the final version keeps
+  the structure's size and is neutral.
+
 - **BR-2611-anvl-include-001 (an include cycle is found whatever the spelling of the path).** A root document that included
   itself by its absolute path loaded with status ok, and the include tree then contained itself, so a walker over it never
   ended; the relative spelling gave `ANVL_ERR_INCLUDE_CYCLIC` (4206). Cycle detection compared lexically normalised paths,
