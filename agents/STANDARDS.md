@@ -183,3 +183,38 @@ deliberate marketing. `docs/` and `notes/` are internal and may name anything.
 - **anvldata.com** deploys with `cd site && npx wrangler deploy`. The command publishes everything
   on disk under `site/` except what `.assetsignore` lists, so run `ls -la` first. Only the Technical
   Writer deploys.
+
+## 9. Ports (compliance with Native)
+
+Owner ruling, 2026-12-11. A port is any ANVL implementation that is not Native itself: the pure ports
+(Python, then Java, then .NET) and anvil.js. Native is the reference. A port that disagrees with Native is
+wrong, whatever the port's own tests say. The grammar is fixed (section 6), and a port never "fixes" Native
+behaviour on its own.
+
+1. **Pin.** Every port release names the one Native tag it matches (its `vendor/anvil` pin, or the tag its
+   harness was run against). A port never claims to match an untagged Native commit.
+2. **Pass everything at the pin, through the public API.** At that tag, a port release must pass 100% of:
+   - the reader, writer, builder and schema conformance corpora, byte-exact against Native's expected output.
+     The reader is compared through the public-API projection, and also byte-exact through the port's
+     internal dump (the full `anvil-dump 2` form, spans included);
+   - `conformance/drift-tables.txt`: every error code, name, message and enum. The codes are stable public ABI
+     (section 6), so a port mirrors them exactly and never invents its own;
+   - the differential fuzzer against Native's `anvil-dump`, with zero differences on the recorded seeds plus a
+     fresh run. Every difference found becomes a minimised corpus case before it is fixed;
+   - the corpus walker (no loops), and the port's own full suite.
+3. **The only exclusions are C-API-only cases.** A case is excluded only when the language's public API cannot
+   express it. The list is exact and enforced by a test: an expressible case on the list fails, a missing entry
+   fails, and the list never grows to hide a failure. Every other kind of skip is a FAIL.
+4. **Moving the pin.** A port moves to a newer Native tag only after it passes rule 2 there. A Native change a
+   port has not mirrored yet (a new code, a new vtable slot, a behaviour change) blocks that port's pin move.
+   It never ships behind a skip.
+5. **TDD and verification as everywhere else.** Section 3 item 8 applies: check-tdd passes every commit, the
+   merge guard holds, and an independent verifier passes the branch before it is merged.
+6. **Speed is reported, not gated** (owner D3, 2026-11-04). Every port release carries a labelled speed report
+   against Native (section 8), but speed alone never blocks it.
+7. **What the corpus doesn't pin is not yet guaranteed.** When a port and Native differ on something no corpus
+   case covers, the fix starts with a new Native corpus case. If the gap is in an area a port phase is about to
+   build, pin it in Native first (for example FR-2611-anvl-conformance-001 before the Python builder phase).
+8. **AnvilScript is out of scope until Native finishes it.** Ports cover the data dialects (AML, AMP). Until
+   then, a port refuses a `#!asl` document exactly as a `WITH_ASL=0` Native build does: the same code,
+   `ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`.
