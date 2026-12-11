@@ -642,9 +642,10 @@ this builder (`INVALID_ARGUMENT`, checked before the dialect, as for `set_base`)
 `set_base` accepts any member of the builder and a valid name; nothing else about a base is checked there, except that
 the member's value must be an object (`ANVIL_WRITER_ERR_INHERITANCE_REQUIRES_OBJECT`) and, for a member handle of the
 other builder, `ANVIL_WRITER_ERR_INVALID_ARGUMENT`. The rest is checked when the document is written, by `emit` and
-`write`, before anything is written, across **every member the builder created**, attached to the document or not. A base
-names a top-level statement (the reader looks bases up among the top-level names only, never in the enclosing object).
-The checks run in this order, and the first failure is the error:
+`write`, before anything is written, across **every top-level member** (only a top-level member can hold a base: `set_base`
+refuses it on a member of an object, `ANVIL_WRITER_ERR_NESTED_BASE`, at once, so a nested member never reaches this check).
+A base names a top-level statement (the reader looks bases up among the top-level names only, never in the enclosing object).
+The checks run in this order, and the first failure is the error. The order is pinned by `cases/builder/bases/order_*.bscript`:
 
 1. **Non-object, or block form.** The base names a top-level member whose value is not an object:
    `ANVIL_WRITER_ERR_INHERITANCE_REQUIRES_OBJECT` (BR-2610-anvl-writer-002). Or it names a member marked `set_block true`:
@@ -655,6 +656,47 @@ The checks run in this order, and the first failure is the error:
    holds any `include`** (added before or after the base): the included file may declare the base, so it is accepted.
 3. **Cycle.** The bases of the top-level statements loop back, a statement based on itself or `a` on `b` on `a`, or any longer
    ring, including a statement whose chain leads into a ring: `ANVIL_WRITER_ERR_INHERITANCE_CYCLE`. An include does not excuse it.
+
+**Which failure is reported.** The check is a fixed sequence of passes, so the answer never depends on hashing, addresses or the order
+`set_base` was called in:
+
+- *Pass 1* walks the top-level members **in the order they were added to the document** (`add NULL ...`; the node
+  creation order and the `set_base` call order do not matter) and stops at the first member whose base names a non-object or a
+  block form. So between a non-object and a block-form base the earlier member wins, and either beats a missing base and a cycle,
+  wherever the target is declared (a base may be declared after its user).
+- *Pass 2* reports `MISSING_BASE` if any member's base names no top-level member and the builder holds no include; it beats a cycle.
+- *Pass 3* reports `INHERITANCE_CYCLE`. Every cycle has the one code, so which cycle is found first is not observable.
+- A statement has one base; `set_base` again replaces it, and only the last one counts. A chain `a -> b -> (nothing)` is
+  `MISSING_BASE`, not a cycle.
+- A nested `set_base` fails when it is called (`NESTED_BASE`, writer code 23), changes nothing, and is replaced as `get_error` by the
+  next call; it never competes with these passes. The reference-cycle check (code 24) and the depth check come after all of them.
+- There is one error per `emit` or `write`. With the default `option on-error stop` the run ends at that failed call; with
+  `option on-error continue` the script can repair the reported statement with `set_base` and `emit` again to meet the next
+  failure (`order_peel_all`).
+
+For example, this script adds `a` (based on the name `gone`, which does not exist) first and `b` (based on the scalar `n`) second.
+The missing base is met first in member order, yet the non-object base is reported, because pass 1 runs before pass 2:
+
+```
+anvil-builder-script 1
+dialect AML
+let oa = object
+let xa = int 1
+add oa "f" xa
+let ma = add NULL "a" oa
+set_base ma "gone"
+let n = int 1
+add NULL "n" n
+let ob = object
+let xb = int 1
+add ob "f" xb
+let mb = add NULL "b" ob
+set_base mb "n"
+emit
+```
+
+`anvil-dump --builder-script` ends it with `failed line=15 code=13 name=ANVIL_WRITER_ERR_INHERITANCE_REQUIRES_OBJECT call="emit"`
+(the case `order_miss_then_req` is the same shape, with `write` and `get_error` as well).
 
 Every `S` and *len* rule, and the `int` and `double` forms, are the writer script's (`string NULL 3` passes the null
 pointer with the length 3; a *len* longer than a quoted string is a script error). The builder has **no removal or
