@@ -794,10 +794,19 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index) {
    return (anvil_statement)stmt;
 }
 
+// Identity is the address of the resolved value node. A `$` reference aliases its target's node
+// (varref.resolved) and an inherited field is the base's own statement, so every handle on one value,
+// however it was reached, derefs to one node; and every node of a loaded document lives in that
+// document's arena, so a node of another document (or another load of the same text) is another address.
 bool anvil_value_same_as(anvil_value a, anvil_value b) {
-   (void)a;
-   (void)b;
-   return false; // RED stub
+   if (!a || !b) {
+      return false;
+   }
+   if (a == b) { // a handle is the same as itself, even an unresolved reference
+      return true;
+   }
+   anvl_value da = deref_varref((anvl_value)a);
+   return da && da == deref_varref((anvl_value)b);
 }
 
 bool anvil_value_get_id(anvil_value val, uint64_t *out) {
