@@ -18,8 +18,13 @@
 #include "errors.h"
 #include "std.h"
 #include "types.h"
+#include "anvil_builder.h" // ANVIL_BUILDER_MAX_DEPTH, the reader's nesting limit as well
 // -------------------------
 #include <sigma/list.h>
+
+#define NESTING_LIMIT_STR(x) #x
+#define NESTING_LIMIT_XSTR(x) NESTING_LIMIT_STR(x)
+#define NESTING_LIMIT_TEXT NESTING_LIMIT_XSTR(ANVIL_BUILDER_MAX_DEPTH)
 
 static ssize_t err_state_size = sizeof(struct anvl_err_state_t);
 
@@ -77,6 +82,8 @@ static const char *error_messages[] = {
       "Inheritance requires an object value — scalars, arrays, tuples, and blobs are not inheritable",
    [ANVL_ERR_PARSER_INVALID_BARE_LITERAL] = "'@'/'`' are not valid inside a bare literal",
    [ANVL_ERR_PARSER_NESTED_BASE] = "Only a top-level statement can have a base",
+   [ANVL_ERR_PARSER_NESTING_TOO_DEEP] =
+      "Nesting is too deep: arrays, tuples and objects may nest at most " NESTING_LIMIT_TEXT " levels",
    [ANVL_ERR_PARSER_TUPLE_TOO_SHORT] = "Tuple requires minimum 2 values",
    [ANVL_ERR_PARSER_EXPECTED_COMMA_IN_TUPLE] = "Missing ',' in tuple",
    [ANVL_ERR_PARSER_EMPTY_TUPLE_ELEMENT] = "Missing element in tuple",
