@@ -152,6 +152,61 @@ first, then its includes in load order). A reference whose target cannot get bac
 however early it is written. The writer and builder side is in §13: the builder refuses the same documents with writer code 24; the
 streaming writer cannot see a cycle, so it can write a document the reader then refuses.
 
+### The expansion budget (error 4055)
+
+Shared references are cheap to parse and expensive to expand. `w0 := { a := 1; }; w1 := { and := [ $w0, $w0 ]; };` and so on up to
+`where := $w20;` is under 800 bytes and acyclic (so 4054 does not apply), yet a walker that visits every value it reaches visits
+2^22 of them, and doubles with each statement added. A caller that loads documents it does not trust can set a limit on that size.
+
+The limit is a **load option**, off by default. `anvil_load_ex(path, &opts)` and `anvil_load_buffer_ex(source, length, &opts)` take an
+`anvil_load_options` (`anvil_types.h`): `size` is the caller's `sizeof`, and `max_expanded_nodes` is the limit; `0`, a `NULL` options pointer
+or a `size` that ends before the member mean no limit. Without the option `anvil_load` and `anvil_load_buffer` behave exactly as before and the
+resolver does no extra work. A document over the limit fails to load with `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` (4055, public category
+`ANVIL_ERR_RESOLVE`, "The document expands to more values than the load option allows"), and nothing but the error is reported. A
+vtable caller uses `Anvil.load_ex` and `Anvil.load_buffer_ex`. Value fragments take no option: they hold no `$` reference, so their size is
+the size of the text.
+
+**The expanded size** is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
+refers to and every statement with a base holds a copy of the fields it inherits. It is a sum over the document (the root document
+and every included document), one term per top-level statement, and the terms are:
+
+- a scalar (a number, a string, a boolean, `null`, a blob) counts 1;
+- an array, a tuple or an object counts 1 plus the sizes of its elements or of the values of its fields. Field names and statements
+  are not values and count nothing, so `a := { x := 1; y := [1, 2]; };` is 5 (the object, `1`, the array, `1`, `2`);
+- a `$` reference counts as the value it refers to, at the end of its chain of references: **the reference itself counts nothing
+  extra**. With `a := [1, 2]; b := $a;` the size of `b` is 3. A reference with nothing behind it (a missing name, a plain chain
+  cycle) counts 1, as a `null` leaf;
+- a statement with a base counts as the object it would be if the inherited fields were written into it: its own fields, and each
+  inherited field that it does not override, once. A field that is a reference counts as that reference does.
+
+*Why a reference is its target.* The budget exists to bound the work of a walker that follows references. A walker that follows a
+reference arrives at the target's value, and that value is what it visits. Counting the reference as well would make the size depend on
+whether a value is written inline or through a name (`x := $a` against `x := [1, 2]`). With "a reference is its target" the two
+spellings have the same size, which is what "expanded" means. Counting only the references, or only the containers, would not bound
+the walk.
+
+*Counting is not walking.* The size is computed by counting over the graph of top-level statements, each statement's total
+computed once, so the cost is the size of the document plus its merged member lists, however large the expansion. The sizes
+are 64-bit and **saturate** at 18446744073709551615 (2^64 - 1): a size of 2^64 - 1 or more is "saturated", and a saturated size is over every
+limit, including 18446744073709551615 itself. Every port reproduces the count exactly.
+
+*Where it is reported.* The statements are taken in source order, the root document first and then its includes in load order, and
+a running total of their sizes is kept. The error is at the first statement that takes the running total over the limit (the line and
+column of its name, in the document that holds it, so `source` names an included document when it is there). It is not reported
+at a `$`: the size belongs to the whole document, and a statement is the smallest place that is the same in every
+implementation. The limit is checked after the reference cycle check, so a document that is both cyclic and over the limit is refused
+with 4054: a cycle has no finite expansion, so its size means nothing, and 4054 names the cause where 4055 would only name the symptom.
+
+```anvl
+#!aml
+w0 := { a := 1; };
+w1 := { and := [ $w0, $w0 ]; };
+w2 := { and := [ $w1, $w1 ]; };
+where := $w2;
+```
+
+`w0` is 2, `w1` is 6, `w2` is 14 and `where` is 14, so the size is 36: it loads with `max_expanded_nodes = 36` and is refused with 35 or less, at line 5 (`where`). Loaded without the option it always loads.
+
 ## 5. Attributes
 
 `@[key]` (a flag) or `@[key=value]` (comma-separated, mix freely) attach to *any* statement, at
@@ -392,6 +447,7 @@ code 0 and an empty message; the category is unchanged. The names were spelled `
 | 4023 | `ANVL_ERR_PARSER_NESTING_TOO_DEEP` | arrays, tuples and objects nested more than 256 levels (`ANVIL_BUILDER_MAX_DEPTH`), at the opening bracket of level 257; a reader limit, not a grammar rule |
 | 4053 | `ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER` | a top-level name repeated (including across includes) |
 | 4054 | `ANVL_ERR_RESOLVER_REFERENCE_CYCLE` | a `$` reference that leads back to a value that contains it (category `ANVIL_ERR_RESOLVE`; §4) |
+| 4055 | `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` | a document whose fully expanded size is over the `max_expanded_nodes` load option; only a load that sets the option can report it, and a cycle (4054) wins over it (category `ANVIL_ERR_RESOLVE`; §4) |
 | 4201 | `ANVL_ERR_INCLUDE_NOT_FIRST` | `include` after a statement |
 | 4204 | `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` | an `include` of a file that does not exist, or of a directory |
 | 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, found by normalised path |
