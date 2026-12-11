@@ -72,5 +72,4 @@ typedef struct anvl_source_registry_i {
    bool (*init)(module_context ctx);
    void (*release)(module_context ctx);
 } anvl_source_registry_i;
-module_document registry_find_by_hash(module_context ctx, uint64_t hash); // STUB (RED): goes away
 extern const anvl_source_registry_i Registry;

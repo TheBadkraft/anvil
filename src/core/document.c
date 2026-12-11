@@ -588,12 +588,14 @@ anvl_result doc_load_source(module_document doc, anvl_source_origin origin, cons
       if (ANVL_RES_OK != Source.from_file(&doc->source, source, &err_code)) {
          goto error;
       }
+      doc->file = anvl_last_file_id; // the file Source.from_file just read
       break;
    case ANVL_SOURCE_FROM_BUFFER:
       if (ANVL_RES_OK != Source.from_buffer(&doc->source, source, len, &err_code)) {
          goto error;
       }
       anvl_last_file_id = (struct anvl_file_id){0, 0}; // a buffer has no file identity
+      doc->file = anvl_last_file_id;
       break;
    default:
       err_code = ANVL_ERR_INVALID_ARGUMENT;

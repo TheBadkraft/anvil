@@ -418,7 +418,7 @@ anvl_result mod_ctx_register_doc(module_context ctx, module_document doc, const 
       goto error;
    }
 
-   if (registry_find_by_hash(ctx, Source.hash(doc->source)) != NULL) {
+   if (Registry.find(ctx, doc->file.dev, doc->file.ino) != NULL) { // the same file again
       err_code = ANVL_ERR_SOURCE_ALREADY_LOADED;
       goto error;
    }
@@ -774,26 +774,24 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    }
 
    // The file just read is a document still being loaded: a cycle, whatever path led to it.
-   uint64_t child_dev = 0, child_ino = 0;
-   child_dev = anvl_last_file_id.dev; // the file doc_load_source just read
-   child_ino = anvl_last_file_id.ino;
+   uint64_t child_dev = child->file.dev; // the file doc_load_source just read
+   uint64_t child_ino = child->file.ino;
    if (include_file_on_stack(files, child_dev, child_ino)) {
       err_code = ANVL_ERR_INCLUDE_CYCLIC;
       goto error_child;
    }
 
-   // Try to register. If the source hash is already registered, this is a diamond: reuse the
-   // existing document and discard the freshly loaded duplicate.
+   // A document already registered for this very file is a diamond: reuse it and discard the freshly
+   // loaded duplicate. Identity is the file, never the bytes: another file with the same bytes is its
+   // own document, and its relative includes resolve from its own directory (BR-2611-anvl-include-002).
+   module_document existing = Registry.find(ctx, child_dev, child_ino);
+   if (existing) {
+      inc->resolved = existing;
+      doc_dispose(child);
+      return ANVL_RES_OK;
+   }
    res = mod_ctx_register_doc(ctx, child, resolved, &err_code);
    if (res != ANVL_RES_OK) {
-      if (err_code == ANVL_ERR_SOURCE_ALREADY_LOADED) {
-         module_document existing = registry_find_by_hash(ctx, Source.hash(child->source));
-         if (existing) {
-            inc->resolved = existing;
-            doc_dispose(child);
-            return ANVL_RES_OK;
-         }
-      }
       goto error_child;
    }
 
@@ -899,11 +897,8 @@ anvl_result mod_load_includes(module_context ctx, module_document root, usize *o
       goto error;
    }
 
-   // The root's file identity is the one its load just left (nothing reads a file between the root's
-   // load and this call); taken here, so a load with no includes never needs it.
-   uint64_t root_dev = 0, root_ino = 0;
-   root_dev = anvl_last_file_id.dev;
-   root_ino = anvl_last_file_id.ino;
+   // The root's file identity is the one its load recorded in the document (ino 0 for a buffer).
+   uint64_t root_dev = root->file.dev, root_ino = root->file.ino;
    char root_buf[INCLUDE_PATH_MAX];
    const char *root_id = include_normalize_path(root->filepath, root_buf, sizeof(root_buf));
    anvl_result res = include_load_dependencies(ctx, root, root_id, root_dev, root_ino, NULL, stack, &total, &err_code);
