@@ -2,7 +2,8 @@
 # Regenerates every expected dump in conformance/cases with anvil-dump and diffs it against the committed
 # one (check), or rewrites them (update). Usage: check-conformance.sh check|update <anvil-dump>
 #
-# Every file under conformance/cases that is not a ".dump" is an input and has its dump beside it
+# Every file under conformance/cases/value-identity runs in identity mode (--identity; with --fragment for a ".frag"): the dumps carry
+# canonical value numbers, see conformance/FORMAT.md. Every file under conformance/cases that is not a ".dump" is an input and has its dump beside it
 # ("<input>.dump"). A ".frag" input is dumped in value-fragment mode, a ".wscript" (cases/writer/) is run with
 # --writer-script, an input of cases/expansion-budget named "<name>.limit-<N>.<ext>" with --max-expanded N (the load option
 # anvil_load_options.max_expanded_nodes; FORMAT.md, "The expansion budget"), a ".bscript" (cases/builder/) with --builder-script, a ".sscript" (cases/schema/) with --schema-script. Run from the repo root.
@@ -29,7 +30,7 @@ find . -type f ! -name '*.dump' | sed 's|^\./||' | LC_ALL=C sort > "$tmp/inputs"
 while IFS= read -r input; do
    expected="$input.dump"
    opts=
-   case $input in expansion-budget/*.limit-[0-9]*) n=${input#*.limit-}; opts="--max-expanded ${n%%.*}";; *.frag) opts=--fragment;; *.wscript) opts=--writer-script;; *.bscript) opts=--builder-script;; *.sscript) opts=--schema-script;; esac
+   case $input in expansion-budget/*.limit-[0-9]*) n=${input#*.limit-}; opts="--max-expanded ${n%%.*}";; value-identity/*.frag) opts="--identity --fragment";; value-identity/*) opts=--identity;; *.frag) opts=--fragment;; *.wscript) opts=--writer-script;; *.bscript) opts=--builder-script;; *.sscript) opts=--schema-script;; esac
    total=$((total + 1))
    "$dump" $opts "$input" > "$tmp/out" 2> "$tmp/err"
    rc=$?

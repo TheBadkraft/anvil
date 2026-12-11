@@ -1,0 +1,3 @@
+include "sibling_a.anvl";
+include "sibling_b.anvl";
+z := 1;

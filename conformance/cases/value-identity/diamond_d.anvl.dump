@@ -1,0 +1,11 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 23
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=23
+  stmt kind=ASSIGN name="d" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-21 text="{ shared := 1; }" count=1 id=1
+      stmt kind=ASSIGN name="shared" name-span=7-13 base="" base-span=none attrs=0
+        value type=NUMERIC span=17-18 text="1" kind=integer overflow=0 i64=1 id=2

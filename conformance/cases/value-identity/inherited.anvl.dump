@@ -1,0 +1,51 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 164
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=164
+  stmt kind=ASSIGN name="shared" name-span=6-12 base="" base-span=none attrs=0
+    value type=OBJECT span=16-27 text="{ z := 1; }" count=1 id=1
+      stmt kind=ASSIGN name="z" name-span=18-19 base="" base-span=none attrs=0
+        value type=NUMERIC span=23-24 text="1" kind=integer overflow=0 i64=1 id=2
+  stmt kind=ASSIGN name="base" name-span=29-33 base="" base-span=none attrs=0
+    value type=OBJECT span=37-72 text="{ s := $shared; p := { q := 2; }; }" count=2 id=3
+      stmt kind=ASSIGN name="s" name-span=39-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-51 text="$shared" target="shared" public=OBJECT resolved=1 resolved-doc=0 resolved-span=16-27 id=1
+      stmt kind=ASSIGN name="p" name-span=53-54 base="" base-span=none attrs=0
+        value type=OBJECT span=58-69 text="{ q := 2; }" count=1 id=4
+          stmt kind=ASSIGN name="q" name-span=60-61 base="" base-span=none attrs=0
+            value type=NUMERIC span=65-66 text="2" kind=integer overflow=0 i64=2 id=5
+  stmt kind=ASSIGN name="d1" name-span=74-76 base="base" base-span=79-83 attrs=0
+    value type=OBJECT span=87-100 text="{ own := 3; }" count=3 id=6
+      stmt kind=ASSIGN name="own" name-span=89-92 base="" base-span=none attrs=0
+        value type=NUMERIC span=96-97 text="3" kind=integer overflow=0 i64=3 id=7
+      stmt kind=ASSIGN name="s" name-span=39-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-51 text="$shared" target="shared" public=OBJECT resolved=1 resolved-doc=0 resolved-span=16-27 id=1
+      stmt kind=ASSIGN name="p" name-span=53-54 base="" base-span=none attrs=0
+        value type=OBJECT span=58-69 text="{ q := 2; }" count=1 id=4
+          stmt kind=ASSIGN name="q" name-span=60-61 base="" base-span=none attrs=0
+            value type=NUMERIC span=65-66 text="2" kind=integer overflow=0 i64=2 id=5
+  stmt kind=ASSIGN name="d2" name-span=102-104 base="base" base-span=107-111 attrs=0
+    value type=OBJECT span=115-129 text="{ own2 := 4; }" count=3 id=8
+      stmt kind=ASSIGN name="own2" name-span=117-121 base="" base-span=none attrs=0
+        value type=NUMERIC span=125-126 text="4" kind=integer overflow=0 i64=4 id=9
+      stmt kind=ASSIGN name="s" name-span=39-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-51 text="$shared" target="shared" public=OBJECT resolved=1 resolved-doc=0 resolved-span=16-27 id=1
+      stmt kind=ASSIGN name="p" name-span=53-54 base="" base-span=none attrs=0
+        value type=OBJECT span=58-69 text="{ q := 2; }" count=1 id=4
+          stmt kind=ASSIGN name="q" name-span=60-61 base="" base-span=none attrs=0
+            value type=NUMERIC span=65-66 text="2" kind=integer overflow=0 i64=2 id=5
+  stmt kind=ASSIGN name="d3" name-span=131-133 base="d1" base-span=136-138 attrs=0
+    value type=OBJECT span=142-162 text="{ own3 := $shared; }" count=4 id=10
+      stmt kind=ASSIGN name="own3" name-span=144-148 base="" base-span=none attrs=0
+        value type=VARREF span=152-159 text="$shared" target="shared" public=OBJECT resolved=1 resolved-doc=0 resolved-span=16-27 id=1
+      stmt kind=ASSIGN name="own" name-span=89-92 base="" base-span=none attrs=0
+        value type=NUMERIC span=96-97 text="3" kind=integer overflow=0 i64=3 id=7
+      stmt kind=ASSIGN name="s" name-span=39-40 base="" base-span=none attrs=0
+        value type=VARREF span=44-51 text="$shared" target="shared" public=OBJECT resolved=1 resolved-doc=0 resolved-span=16-27 id=1
+      stmt kind=ASSIGN name="p" name-span=53-54 base="" base-span=none attrs=0
+        value type=OBJECT span=58-69 text="{ q := 2; }" count=1 id=4
+          stmt kind=ASSIGN name="q" name-span=60-61 base="" base-span=none attrs=0
+            value type=NUMERIC span=65-66 text="2" kind=integer overflow=0 i64=2 id=5

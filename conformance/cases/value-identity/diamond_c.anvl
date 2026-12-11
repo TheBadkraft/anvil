@@ -1,0 +1,2 @@
+include "diamond_d.anvl";
+c := [ $d, $d ];

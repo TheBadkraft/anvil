@@ -1,0 +1,6 @@
+#!aml
+shared := { z := 1; };
+base := { s := $shared; p := { q := 2; }; };
+d1 : base := { own := 3; };
+d2 : base := { own2 := 4; };
+d3 : d1 := { own3 := $shared; };

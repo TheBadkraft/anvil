@@ -1,0 +1,4 @@
+#!aml
+t := { k := 1; };
+u := { a := $t; b := $t; c := { d := $t; }; };
+lost := $nothere;
