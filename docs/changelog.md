@@ -25,6 +25,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after its user, a replaced base, a nested `set_base` (refused at once, writer code 23, never reaching `emit`), the stop and continue
   paths, and a repair-and-emit-again sequence. No product behaviour changes. `conformance/FORMAT.md` documents the order.
 
+- **FR-2611-anvl-js-v014-002 part c (an opt-in expansion budget).** Shared acyclic `$` references are legal and cheap to parse, but a
+  walk of the resolved tree expands them: a 746-byte document of 21 statements, each holding its predecessor twice, has 2^22 values to
+  visit, and error 4054 does not apply to it. A new load option, `anvil_load_options.max_expanded_nodes`, passed with the new
+  `anvil_load_ex(path, opts)` and `anvil_load_buffer_ex(source, length, opts)` (and `Anvil.load_ex`, `Anvil.load_buffer_ex`, appended to
+  the vtable), refuses a document whose fully expanded size is over it with the new code `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` = 4055
+  (category `ANVIL_ERR_RESOLVE`). `0`, no options pointer or a struct that ends before the member mean no limit, and a load without the option
+  does no extra work and behaves exactly as before (the conformance corpus is unchanged). The expanded size is the number of value
+  nodes a walker visits with every `$` reference replaced by its target (the reference counts as its target, an unresolved one as 1) and
+  every derived statement holding its inherited fields; it is computed by memoised counting over the statements, in time linear in
+  the document plus its merged member lists and never by walking, with 64-bit saturating sums (a saturated size is over every limit).
+  The error is at the first top-level statement, documents in load order, that takes the running total over the limit, and a document
+  that is both cyclic and over the limit is refused with 4054. Public ABI is additive only: two functions, one struct, two appended
+  vtable slots, one appended code (the exports are the `anvil_*` pattern, so the version script is unchanged). Corpus: `conformance/cases/expansion-budget/`
+  (58 cases) carries the option in the file name (`<name>.limit-<N>.<ext>`); `anvil-dump --max-expanded N` runs it and prints a `limit`
+  record after `mode`, and no existing dump changes. New suite `test_expansion_budget` (14 tests). Documented in the language reference
+  (section 4 and the 4055 row of section 12) and `conformance/FORMAT.md`. anvil.js and the ports mirror the option and the code.
+
 ### Fixed
 
 - **BR-2611-anvl-parser-002 (the reader refuses nesting deeper than 256 levels).** A document nested about 50000 levels deep (a few
