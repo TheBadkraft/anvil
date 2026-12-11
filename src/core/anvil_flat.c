@@ -809,10 +809,16 @@ bool anvil_value_same_as(anvil_value a, anvil_value b) {
    return da && da == deref_varref((anvl_value)b);
 }
 
+// The id is the address of the resolved value node, the same quantity anvil_value_same_as compares, so
+// equal ids are exactly same_as; unique among live documents, stable for the document's life, and free
+// (no field in the 64-byte node, no work at parse time).
 bool anvil_value_get_id(anvil_value val, uint64_t *out) {
-   (void)val;
-   (void)out;
-   return false; // RED stub
+   anvl_value v = deref_varref((anvl_value)val);
+   if (!v || !out) {
+      return false;
+   }
+   *out = (uint64_t)(uintptr_t)v;
+   return true;
 }
 
 anvil_statement anvil_value_find_statement(anvil_value val, const char *key) {
