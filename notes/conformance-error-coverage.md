@@ -129,7 +129,7 @@ record what native does today, and a port must match it.
 | 9002 | `ANVL_ERR_INVALID_ARGUMENT` | yes (7 dumps) | `coverage/includes/path_len_1006.anvl` |
 | 9003 | `ANVL_ERR_SOURCE_NOT_FOUND` | no | Internal source-registry lookup of a source that does not exist; not reachable through a load. |
 | 9004 | `ANVL_ERR_CONTEXT_INVALID` | no | Internal: an invalid context passed to a source function; not reachable through a load. |
-| 9005 | `ANVL_ERR_SOURCE_ALREADY_LOADED` | no | A second load of identical bytes in one context. An include that repeats a document is handled internally and resolves to the existing document (no error), and a root load always has a fresh context. |
+| 9005 | `ANVL_ERR_SOURCE_ALREADY_LOADED` | no | The same file (or the same document) registered twice in one context (the message text still says "identical content": pinned public text). An include that repeats a file is handled internally and resolves to the existing document (no error), and a root load always has a fresh context. |
 | 9999 | `ANVL_ERR_NOT_IMPLEMENTED` | no | Reserved, out of scope for BR-2610-anvl-parser-005 (backlogged as FR-2610-anvl-errors-001); declared and named in `errors.c`, but nothing in `src/` ever records it; native reports the mistake under another code or accepts it. See the cases named in the section below. |
 
 

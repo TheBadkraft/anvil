@@ -222,6 +222,12 @@ struct anvl_mod_doc_t {
                 // end of a parse. See notes/document-body-parse.md "Document body — accumulate
                 // then freeze".
 };
+// The document's size is load-bearing for speed: 64 bytes made a 4 MB load 1.24x slower than 40 or 56
+// (a heap-layout effect). Do not grow it without re-measuring: see notes/source-identity-registry.md,
+// "Identity is the file, not the bytes".
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(sizeof(struct anvl_mod_doc_t) == 56, "module_document size is pinned (see notes/source-identity-registry.md)");
+#endif
 
 /* ---------------------------------------------------------------------- *
  * Internal module function prototypes

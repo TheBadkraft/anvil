@@ -64,9 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   064831d: 1.005x, 1.004x, 0.996x, 1.010x. The 15 `bench/parse_validate.c` workloads (median of 7, A/A in brackets) vs bee9bb8: parse floats 1.048x
   (A/A 1.046x), ints 1.036x (1.030x), mixed 1.006x (1.026x), validate floats 1.005x, validate small 0.996x, the reference workloads 0.987x to 1.034x
   (A/A 1.001x to 1.040x), `parse_mixed_refs` 0.987x (1.012x); every row is inside the A/A band, so none counts as a slowdown, and this machine was
-  noisy (other builds ran on other CPUs). A first version of this change added a word to the document structure and made `parse_mixed_refs` 1.24x to
-  1.30x slower vs bee9bb8 in the full benchmark (no change in an isolated loop; a heap-layout effect of the structure's size); the final version keeps
-  the structure's size and is neutral.
+  noisy (other builds ran on other CPUs). The document structure grew from 40 bytes (bee9bb8, v0.14.1-rc) to 56 (the file identity); a first version with 64 bytes made `parse_mixed_refs` 1.24x to 1.30x slower vs bee9bb8 in the full benchmark (no change in an isolated loop; a heap-layout effect of the structure's size). The final 56-byte version measured neutral on a noisy machine; a `_Static_assert` pins the size, and the 1.02x gate is settled by a run on a performance core.
 
 - **BR-2611-anvl-include-001 (an include cycle is found whatever the spelling of the path).** A root document that included
   itself by its absolute path loaded with status ok, and the include tree then contained itself, so a walker over it never

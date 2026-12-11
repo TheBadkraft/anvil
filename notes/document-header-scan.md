@@ -263,7 +263,7 @@ A transient stack of source hashes (or document identities) tracks documents cur
 
 ### Duplicate document deduplication
 
-The source-hash registry naturally deduplicates diamond includes. When the loader attempts to register a file whose content hash is already present, it reuses the existing `module_document` and sets `resolved` to that document rather than loading a second copy. The freshly-loaded duplicate `module_document` that `mod_ctx_register_doc` rejected is then disposed via the ordinary `doc_dispose`.
+**[superseded by BR-2611-anvl-include-002: identity is the file, not the content hash; two files with the same bytes are two documents.]** The registry deduplicates diamond includes by file identity (st_dev, st_ino). When the loader reads a file that is already registered, it reuses the existing `module_document` and sets `resolved` to that document rather than loading a second copy. The freshly-loaded duplicate `module_document` that `mod_ctx_register_doc` rejected is then disposed via the ordinary `doc_dispose`.
 
 **Resolved — bug found and fixed: disposing the discarded duplicate was silently un-registering the original.** `doc_dispose` used to call `Registry.remove(Source.hash(doc->source))` unconditionally for whatever source it was disposing. Since the discarded duplicate shares the *exact same content hash* as the original document it lost the dedup race to, disposing it removed the registry entry belonging to the still-alive original — even though that original was never disposed and remained in `ctx->docs`. From that point on, any `Source.*` registry-lookup call (`get_arena`, `new_node`, `set_error`, `has_errors`) would silently fail for that document, indistinguishable from it being genuinely unregistered.
 

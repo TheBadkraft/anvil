@@ -143,8 +143,8 @@ Document header scanning and include resolution (see `document-header-scan.md`):
 
 ## Decisions
 
-- Registry key is the source content hash (`source->hash`).
-- Hash collisions accepted as acceptable risk for this stage (FNV-1a 64-bit).
+- ~~Registry key is the source content hash (`source->hash`).~~ **Superseded (BR-2611-anvl-include-002): the key is the file's (st_dev, st_ino), or the buffer document itself.**
+- ~~Hash collisions accepted as acceptable risk for this stage (FNV-1a 64-bit).~~ **Moot: nothing keys on the hash any more.**
 - `module_document` retains a `context` back-pointer for convenience.
 - `module_document` does **not** cache its own hash; `Source.hash(source)` is
   cheap and the source object owns the canonical value.
@@ -188,10 +188,7 @@ Now `ctx->sources` maps an identity to the document: the file's (st_dev, st_ino)
 `doc_load_source` from the fstat `Files.load` already makes), or, for a document with no file (a buffer), the document's own
 address, held in the source's `owner` field (`Registry.add` sets it before the key is stored; it is the key the map points at). The keys
 differ in length (16 and 8 bytes), so the two kinds never collide. The map keeps the key pointer, so the file key lives in the document
-(`file`). The buffer key is deliberately a field of the source and not a new field of `module_document`: growing the document from 56 to
-64 bytes (a different allocator size class) slowed the 4 MB `parse_mixed_refs` workload of `bench/parse_validate.c` by 1.24x vs bee9bb8 in
-the full benchmark (no change in an isolated loop), while a 56-byte document is neutral. Keep `sizeof(struct anvl_mod_doc_t)` at 56, or
-run the bench comparison script on `parse_mixed_refs` again after changing it.
+(`file`). The buffer key is deliberately a field of the source and not a new field of `module_document`. `sizeof(struct anvl_mod_doc_t)` is 40 bytes on bee9bb8 and v0.14.1-rc and 56 on this branch (the 16-byte `file` identity); a first version with 64 bytes (one more word) slowed the 4 MB `parse_mixed_refs` workload of `bench/parse_validate.c` by 1.24x to 1.30x vs bee9bb8 in the full benchmark (no change in an isolated loop), a heap-layout effect, while the 56-byte version measured neutral on a noisy machine (final speed verdict: a run on a performance core). The size is pinned by a `_Static_assert` in `include/internal/module.h`; if it must grow, re-run the bench comparison on `parse_mixed_refs` first.
 `Registry.find(ctx, dev, ino)` finds a file's document;
 `Registry.remove(ctx, doc)` removes only the document registered under that identity (a discarded duplicate must not evict
 the survivor). `include_load_child` shares a document only when `Registry.find` returns one for the file it just read (a
