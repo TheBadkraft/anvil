@@ -979,7 +979,115 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
    return ANVL_RES_ERR;
 }
 
-_Thread_local usize anvl_expansion_last_work; // STUB (RED)
+/* ---------------------------------------------------------------------- *
+ * The expansion budget (FR-2611-anvl-js-v014-002 part c)
+ *
+ * Only a load with anvil_load_options.max_expanded_nodes set gets here; without it none of this runs. The expanded
+ * size is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
+ * refers to (a reference counts as its target, not as itself; an unresolved one is a leaf of 1) and every derived
+ * statement holds a copy of the fields it inherits (the merged member list). It is counted, never walked.
+ * ---------------------------------------------------------------------- */
+_Thread_local usize anvl_expansion_last_work;
+
+typedef struct {
+   anvl_value value;
+   uint64_t own, total;
+} ex_vertex;
+
+typedef struct {
+   ex_vertex *v;
+   uint32_t n;
+   anvl_value *scan; // scratch stack of the subtree walk
+   usize scan_cap;
+   usize work;
+} ex_graph;
+
+static uint64_t ex_add(uint64_t a, uint64_t b) {
+   return b > UINT64_MAX - a ? UINT64_MAX : a + b;
+}
+
+// Counts the subtree of vertex u (members and elements at any depth) into its own count. False means out of memory.
+static bool ex_scan(ex_graph *g, uint32_t u) {
+   ex_vertex *x = &g->v[u];
+   usize top = 0;
+   g->scan[top++] = x->value;
+   while (top > 0) {
+      anvl_value val = g->scan[--top];
+      list items = NULL;
+      bool is_object = false;
+      g->work++;
+      x->own++;
+      if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
+         items = val->collection.items;
+      } else if (val->type == ANVL_VALUE_OBJECT) {
+         items = val->object.statements;
+         is_object = true;
+      }
+      usize count = items ? List.size(items) : 0;
+      if (top + count > g->scan_cap) {
+         usize grown = (top + count) * 2;
+         anvl_value *bigger = realloc(g->scan, grown * sizeof *bigger);
+         if (!bigger) {
+            return false;
+         }
+         g->scan = bigger;
+         g->scan_cap = grown;
+      }
+      for (usize k = 0; k < count; k++) {
+         object item = NULL;
+         List.get(items, k, (object *)&item);
+         anvl_value child = !item ? NULL : is_object ? ((anvl_statement)item)->value : (anvl_value)item;
+         if (child) {
+            g->scan[top++] = child;
+         }
+      }
+   }
+   return true;
+}
+
+// ANVL_RES_ERR with ANVL_ERR_RESOLVER_EXPANSION_LIMIT recorded when the document's expanded size is over
+// ctx->max_expanded, or with out of memory.
+static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_err_code) {
+   ex_graph g = {0};
+   usize capacity = 0, doc_count = List.size(ctx->docs);
+   for (usize d = 0; d < doc_count; d++) {
+      module_document doc = NULL;
+      List.get(ctx->docs, d, (object *)&doc);
+      capacity += doc && doc->body ? (usize)FArray.capacity(doc->body, sizeof(anvl_statement)) : 0;
+   }
+   g.v = calloc(capacity ? capacity : 1, sizeof *g.v);
+   g.scan_cap = 64;
+   g.scan = malloc(g.scan_cap * sizeof *g.scan);
+   bool ok = g.v && g.scan;
+   for (usize d = 0; ok && d < doc_count; d++) {
+      module_document doc = NULL;
+      List.get(ctx->docs, d, (object *)&doc);
+      for (usize i = 0; doc && doc->body && i < (usize)FArray.capacity(doc->body, sizeof(anvl_statement)); i++) {
+         anvl_statement stmt = NULL;
+         FArray.get(doc->body, (int)i, sizeof(anvl_statement), (object *)&stmt);
+         if (stmt && stmt->value) {
+            g.v[g.n++].value = stmt->value;
+         }
+      }
+   }
+   uint64_t running = 0;
+   uint32_t over = RC_NONE;
+   for (uint32_t i = 0; ok && over == RC_NONE && i < g.n; i++) {
+      ok = ex_scan(&g, i);
+      g.v[i].total = g.v[i].own;
+      running = ex_add(running, g.v[i].total);
+      over = ok && (running == UINT64_MAX || running > ctx->max_expanded) ? i : RC_NONE; // saturated is over every limit
+   }
+   anvl_expansion_last_work = g.work + g.n;
+   free(g.v);
+   free(g.scan);
+   if (!ok || over != RC_NONE) {
+      *out_err_code = ok ? ANVL_ERR_RESOLVER_EXPANSION_LIMIT : ANVL_ERR_MEMORY_ALLOC_FAILED;
+      anvl_error_set(ctx->errors, *out_err_code, 0, 0, NULL, NULL);
+      return ANVL_RES_ERR;
+   }
+   return ANVL_RES_OK;
+}
 
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
@@ -1018,6 +1126,14 @@ anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code)
    // A reference that leads back to a container holding it is an error. With no resolved reference there is
    // nothing to follow, so the check is skipped.
    if (resolve_varrefs(ctx) > 0 && ANVL_RES_OK != check_reference_cycles(ctx, &err_code)) {
+      if (out_err_code) {
+         *out_err_code = err_code;
+      }
+      return ANVL_RES_ERR;
+   }
+
+   // The opt-in expansion budget. After the cycle check: an expansion with a cycle has no size, and 4054 names the cause.
+   if (ctx->max_expanded && ANVL_RES_OK != check_expansion_limit(ctx, &err_code)) {
       if (out_err_code) {
          *out_err_code = err_code;
       }
