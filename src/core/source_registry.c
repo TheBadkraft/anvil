@@ -43,17 +43,12 @@ static bool registry_init(module_context ctx) {
 
 // A document is keyed by the file it was read from (its 16 bytes of (st_dev, st_ino)), or, when it has no
 // file (a buffer), by its own address (8 bytes): the two key lengths can never be equal. The map keeps the
-// key POINTER, not a copy, so the key lives in the document (`file`, `self`) as long as the registration does
-// (it is removed before the document is disposed). Content is not identity: two documents with the same
-// bytes register separately (BR-2611-anvl-include-002).
-static const char *registry_key(module_document doc, usize *len) {
-   if (doc->file.ino != 0) {
-      *len = sizeof(doc->file);
-      return (const char *)&doc->file;
-   }
-   *len = sizeof(doc->self);
-   return (const char *)&doc->self;
-}
+// key POINTER, not a copy, so the key lives as long as the registration does: `doc->file` for a file, and for
+// a buffer the source's `owner` field, which `add` sets to the document before the key is stored and
+// `remove` clears after the entry is gone. (A field of the source, not of the document: one more word in
+// module_document moves it to another allocator size class, which slowed a 4 MB load by 1.24x, so the
+// document stays 56 bytes.) Content is not identity: two documents with the same bytes register separately
+// (BR-2611-anvl-include-002).
 
 static module_document registry_find(module_context ctx, uint64_t dev, uint64_t ino) {
    if (!ctx || !ctx->sources || ino == 0) {
@@ -83,19 +78,22 @@ static anvl_result registry_add(module_context ctx, module_document doc,
       goto error;
    }
 
-   doc->self = doc;
-   usize len;
-   const char *key = registry_key(doc, &len);
-   if (Map.has(ctx->sources, key, len)) {
+   module_document me = doc;
+   const bool is_file = doc->file.ino != 0;
+   const char *probe = is_file ? (const char *)&doc->file : (const char *)&me;
+   const usize len = is_file ? sizeof(doc->file) : sizeof(me);
+   if (Map.has(ctx->sources, probe, len)) {
       err_code = ANVL_ERR_SOURCE_ALREADY_LOADED; // the same file, or the same document, again
       goto error;
    }
+   doc->source->owner = doc; // before the key is stored: a buffer's key is this field
+   const char *key = is_file ? (const char *)&doc->file : (const char *)&doc->source->owner;
    if (Map.set(ctx->sources, key, len, (addr)doc) != 0) {
+      doc->source->owner = NULL;
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
 
-   doc->source->owner = doc;
    return ANVL_RES_OK;
 
 error:
