@@ -1,13 +1,6 @@
 anvil-dump 2
 mode document
 input-bytes 59
-status ok
+status error
 dialect AML
-doc 0 path="<root>" dialect=AML bytes=59
-  include decl-span=0-21 decl="include \"leaf_a.anvl\"" path-span=8-21 path="\"leaf_a.anvl\"" resolved=1
-  include decl-span=23-49 decl="include \"leaf_a_copy.anvl\"" path-span=31-49 path="\"leaf_a_copy.anvl\"" resolved=1
-  stmt kind=ASSIGN name="x" name-span=51-52 base="" base-span=none attrs=0
-    value type=NUMERIC span=56-57 text="1" kind=integer overflow=0 i64=1
-doc 1 path="leaf_a.anvl" dialect=AML bytes=8
-  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=0
-    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+error code=4053 name=ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER category=5 category-name=ANVIL_ERR_RESOLVE line=1 column=1 source="leaf_a_copy.anvl" message="Duplicate top-level identifier 'a' (first declared at line 1)"

@@ -1,0 +1,4 @@
+include "identity/dia/b.anvl";
+include "./identity/dia/../dia/b.anvl";
+include "identity//dia/./b.anvl";
+r := 1;
