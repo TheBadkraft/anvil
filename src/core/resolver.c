@@ -995,6 +995,7 @@ _Thread_local usize anvl_expansion_last_work;
 
 typedef struct {
    anvl_value value;
+   const char *at; // where its statement starts, for the error
    uint64_t own, total;
    uint32_t first, end, cursor; // this vertex's edges: ex_graph.edges[first .. end)
    uint8_t state;               // 0 not scanned, 1 on the stack, 2 total known
@@ -1149,6 +1150,7 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
             continue;
          }
          g.v[g.n].value = stmt->value;
+         g.v[g.n].at = stmt->name.start;
          if (stmt->value->type != ANVL_VALUE_VARREF) { // a reference resolves to a concrete value, never to a reference
             usize at = rc_hash(stmt->value, g.table_cap);
             while (g.table[at]) {
@@ -1167,6 +1169,11 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
       over = ok && (running == UINT64_MAX || running > ctx->max_expanded) ? i : RC_NONE; // saturated is over every limit
    }
    anvl_expansion_last_work = g.work + g.n;
+   usize line = 0, col = 0;
+   const char *file = NULL;
+   if (ok && over != RC_NONE) { // at the statement that takes the running total over the limit
+      (void)locate_in_sources(ctx, g.v[over].at, &line, &col, &file);
+   }
    free(g.v);
    free(g.table);
    free(g.scan);
@@ -1174,7 +1181,7 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    free(stack);
    if (!ok || over != RC_NONE) {
       *out_err_code = ok ? ANVL_ERR_RESOLVER_EXPANSION_LIMIT : ANVL_ERR_MEMORY_ALLOC_FAILED;
-      anvl_error_set(ctx->errors, *out_err_code, 0, 0, NULL, NULL);
+      anvl_error_set(ctx->errors, *out_err_code, line, col, file, NULL);
       return ANVL_RES_ERR;
    }
    return ANVL_RES_OK;
