@@ -58,7 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     so nothing is cached; a pin that will not build is exit 2, not a verdict.
   - **Interpreter:** `--python`, else `CHECK_TDD_PYTHON`, else `<repo>/.venv/bin/python`, else the running interpreter; it must import
     pytest (exit 2 otherwise). The cache key follows the interpreter and the plugin source.
-  - The checker's own tests for it need such an interpreter: set `CHECK_TDD_PYTHON` (they skip with a message otherwise).
+  - The checker's own tests for it need such an interpreter: set `CHECK_TDD_PYTHON`; without it they **fail** naming the variable
+    (they used to skip, which hid a broken adapter; `OK (skipped=N)` is not a pass).
+  - **Fix for every adapter:** the suite's output is decoded as UTF-8 with replacement in any locale (a suite that printed bytes
+    that are not UTF-8 crashed the checker with exit 1, the FAIL code). An OS, decoding or git failure while running a suite is now
+    exit 2 with a message, never exit 1. Plugin fixture tests cover a strict XPASS, a teardown error and a segfault (crash).
 - `bench/parse_validate.c`: the `shapes_*` workloads (`BENCH_SHAPES=1`) for the shapes above, and `RSV16`-`RSV24` in `test/unit/test_resolver.c`
   (merge order, 4022, 4054 positions, plain chains, 4050, and four time bounds).
 
