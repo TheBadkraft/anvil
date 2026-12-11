@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("check_tdd", os.path.join(HERE, "check-tdd.py"))
@@ -1053,7 +1054,7 @@ class GateRecord(unittest.TestCase):
 def pytest_python():
     """A python that has pytest: CHECK_TDD_PYTHON, else this interpreter. None when neither does."""
     for cand in (os.environ.get("CHECK_TDD_PYTHON"), sys.executable):
-        if cand and subprocess.run([cand, "-c", "import pytest"], capture_output=True).returncode == 0:
+        if cand and ct.has_pytest(cand):
             return cand
     return None
 
@@ -1075,7 +1076,7 @@ class PkgBase(Base):
         super().setUp()
         self.py = pytest_python()
         if not self.py:
-            self.skipTest("no python with pytest: set CHECK_TDD_PYTHON")
+            self.fail("no python with pytest, so the pypackage adapter is not being tested: set CHECK_TDD_PYTHON to one (a skip would hide it)")
 
     def pk_base(self):
         return self.fx.commit("init", {"pyproject.toml": PYPROJECT, "src/calc.py": CALC,
@@ -1471,6 +1472,89 @@ class PackageFailureKinds(PkgBase):
         rc, rec = self.last_pk(b)
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+
+class PackageOutputAndPlugin(PkgBase):
+    """Bytes the suite prints that are not text, a checker that fails for its own reasons, and the plugin cases that only the
+    parser units covered: a strict XPASS, a teardown error and a crash of the process."""
+    BAD = b"caf\xe9 \xff\xfe\n"
+    CONFTEST = "import os\n\n\ndef pytest_sessionfinish(session, exitstatus):\n    os.write(1, %r)\n" % BAD
+
+    def bad_output_repo(self):
+        b = self.pk_base()
+        self.fx.commit("T-1: RED. mul", {"src/calc.py": CALC_STUB, "tests/conftest.py": self.CONFTEST,
+                                         "tests/test_mul.py": PT + ptest("mul", "assert calc.mul(2, 3) == 6")})
+        return b
+
+    def test_run_suite_decodes_bytes_that_are_not_utf8(self):
+        try:
+            p = ct.run_suite([sys.executable, "-c", "import os; os.write(1, %r); os.write(2, %r)" % (self.BAD, self.BAD)],
+                             capture_output=True, text=True)
+        except UnicodeError as e:
+            self.fail("run_suite raised %r" % e)
+        self.assertIn("caf", p.stdout)
+        self.assertIn("caf", p.stderr)
+
+    def test_a_suite_that_prints_bytes_that_are_not_utf8_is_judged_normally(self):
+        b = self.bad_output_repo()
+        try:
+            rc, rec = self.last_pk(b)
+        except Exception as e:
+            self.fail("the checker raised %r" % e)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
+    def test_the_same_in_the_c_locale_without_utf8_mode(self):
+        b = self.bad_output_repo()
+        env = dict(os.environ, LC_ALL="C", LANG="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0")
+        p = subprocess.run([sys.executable, os.path.join(HERE, "check-tdd.py"), self.fx.dir, b + "..HEAD", "--json", "--cache", self.cache,
+                            "--adapter", "pypackage", "--python", self.py], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr[-400:])
+        self.assertEqual(json.loads(p.stdout)["commits"][-1]["status"], "PASS")
+
+    def test_a_failure_of_the_checker_itself_is_exit_2_not_the_fail_code(self):
+        b = self.pk_base()
+        self.red_mul()
+        err = io.StringIO()
+        try:
+            with mock.patch.object(ct, "run_suite", side_effect=OSError("no such program")), contextlib.redirect_stderr(err):
+                rc, commits, _ = self.check_pk(b)
+        except Exception as e:
+            self.fail("the checker raised %r" % e)
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("no such program", err.getvalue())
+
+    def test_an_unset_python_fails_the_package_tests_loudly_and_names_the_variable(self):
+        case = PackageSuite("test_a_red_that_asserts_is_a_genuine_red")
+        result = unittest.TestResult()
+        env = {k: v for k, v in os.environ.items() if k != "CHECK_TDD_PYTHON"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, "executable", "/nonexistent/python"):
+            case.run(result)
+        self.assertEqual((len(result.skipped), len(result.failures), len(result.errors)), (0, 1, 0), result.errors)
+        self.assertIn("CHECK_TDD_PYTHON", result.failures[0][1])
+
+    def red_with(self, test, extra=None):
+        b = self.pk_base()
+        files = {"src/calc.py": CALC_STUB, "tests/test_mul.py": test}
+        files.update(extra or {})
+        self.fx.commit("T-1: RED. mul", files)
+        return self.last_pk(b)[1]
+
+    def test_a_strict_xpass_is_an_error(self):
+        rec = self.red_with(PT + "@pytest.mark.xfail(strict=True)\ndef test_mul():\n    assert calc.mul(2, 3) == 0\n")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_teardown_error_after_a_pass_is_an_error(self):
+        rec = self.red_with(PT + "@pytest.fixture\ndef res():\n    yield 1\n    raise ValueError('teardown')\n\n\n"
+                            "def test_mul(res):\n    assert calc.add(1, 1) == 2\n")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_segfault_in_a_test_is_a_crash(self):
+        rec = self.red_with(PT + "import ctypes\n\n\ndef test_mul():\n    ctypes.string_at(0)\n")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (crash)", " | ".join(rec["reasons"]))
+        self.assertIn("-11", " | ".join(rec["reasons"]))
 
 
 if __name__ == "__main__":
