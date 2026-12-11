@@ -51,7 +51,7 @@ GATE_TAG = re.compile(r"\[gate:\s*([^\]\s]+)\s*\]")
 # git helpers
 # ---------------------------------------------------------------------------------------------
 def git(repo, *args, check=True, text=True):
-    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=text)
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=text, errors="replace" if text else None)
     if check and p.returncode != 0:
         raise RuntimeError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout
@@ -59,8 +59,10 @@ def git(repo, *args, check=True, text=True):
 
 def run_suite(cmd, timeout=None, **kw):
     """subprocess.run in its own process group: whatever ends the run (timeout, SIGTERM, Ctrl-C), the suite's whole
-    tree is killed, not just the npm or make at its root."""
+    tree is killed, not just the npm or make at its root.
+    Text is decoded as UTF-8 with replacement, whatever the locale: a suite may print any bytes, and that must not end the checker."""
     p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=kw.get("text"),
+                         encoding="utf-8" if kw.get("text") else None, errors="replace" if kw.get("text") else None,
                          **{k: v for k, v in kw.items() if k in ("cwd", "env")})
     try:
         out, err = p.communicate(timeout=timeout)
@@ -936,6 +938,9 @@ def main(argv=None):
             records.append(rec)
     except SetupError as e:
         print("check-tdd: setup error, no verdict: %s" % e, file=sys.stderr)
+        return 2
+    except (OSError, UnicodeError, RuntimeError, subprocess.SubprocessError) as e:  # the checker's own failure: exit 2, never the FAIL code
+        print("check-tdd: %s while running the suite, no verdict: %s" % (type(e).__name__, e), file=sys.stderr)
         return 2
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
