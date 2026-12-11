@@ -42,9 +42,16 @@ static anvil_value fld(anvil_value obj, const char *name) {
    return anvil_statement_get_value(anvil_value_find_statement(obj, name));
 }
 
+// The id of a handle. Every id read here must also be a masked number: never the address of the handle
+// or of the node it resolves to (a resolved reference's handle is its own node; its target is read through
+// anvil_value_same_as's partner, the id of the first handle that is the same value and is not a reference).
 static uint64_t id_of(anvil_value v) {
    uint64_t id = 0;
    TestBit.is_true(anvil_value_get_id(v, &id), "the handle has an id");
+   TestBit.is_true(id != (uint64_t)(uintptr_t)v, "the id is not the address of the handle");
+   TestBit.is_true((id & 0xFFFFFFFFULL) != ((uint64_t)(uintptr_t)v & 0xFFFFFFFFULL) ||
+                      (id >> 32) != ((uint64_t)(uintptr_t)v >> 32),
+                   "the id is not the address in any half-way disguise");
    return id;
 }
 
@@ -264,7 +271,9 @@ static void test_id04_value_less_and_null_arguments(void) {
    TestBit.is_false(anvil_value_get_id(NULL, &out), "ID04: NULL handle");
    TestBit.is_true(out == sentinel, "ID04: nothing written for NULL");
    TestBit.is_false(anvil_value_get_id(top(d, "t"), NULL), "ID04: NULL out");
-   TestBit.is_true(Value.get_id(top(d, "t"), &out) && out != sentinel, "ID04: through the vtable");
+   anvil_value tv = top(d, "t");
+   TestBit.is_true(Value.get_id(tv, &out) && out != sentinel, "ID04: through the vtable");
+   TestBit.is_true(out != (uint64_t)(uintptr_t)tv, "ID04: the id is not the node address");
    anvil_dispose(d);
 }
 
@@ -292,6 +301,9 @@ static void test_id06_two_live_documents_do_not_collide(void) {
       return;
    }
    TestBit.is_true(id_of(top(d1, "t")) != id_of(top(d2, "t")), "ID06: two live loads of one text");
+   TestBit.is_false(anvil_value_same_as(top(d1, "t"), top(d2, "t")),
+                    "ID06: not the same value across two loads (today's rule: a load owns its values)");
+   TestBit.is_true(id_of(top(d1, "u")) == id_of(top(d1, "t")), "ID06: within a load a reference has its target's id");
    anvil_dispose(d1);
    anvil_dispose(d2);
 }
@@ -332,12 +344,15 @@ static void test_id07_id_equality_is_same_as_for_every_pair(void) {
    }
    anvil_statement_iterator_dispose(it);
    TestBit.is_true(g_all_n > 20, "ID07: a document of more than twenty handles");
-   size_t bad = 0, same = 0;
+   size_t bad = 0, same = 0, addr_leaks = 0;
    for (size_t i = 0; i < g_all_n; i++) {
       for (size_t j = 0; j < g_all_n; j++) {
          uint64_t a = 0, b = 0;
          bool ha = anvil_value_get_id(g_all[i], &a), hb = anvil_value_get_id(g_all[j], &b);
          bool sa = anvil_value_same_as(g_all[i], g_all[j]);
+         if (ha && j == 0) {
+            addr_leaks += a == (uint64_t)(uintptr_t)g_all[i];
+         }
          if (ha && hb) {
             bad += (a == b) != sa;
          } else if (g_all[i] != g_all[j]) {
@@ -348,6 +363,7 @@ static void test_id07_id_equality_is_same_as_for_every_pair(void) {
    }
    TestBit.is_equal_int(0, (long long)bad, "ID07: id equality is same_as for every pair");
    TestBit.is_true(same > 4, "ID07: the document does share values");
+   TestBit.is_equal_int(0, (long long)addr_leaks, "ID07: no id is the address of its handle");
    anvil_dispose(d);
 }
 
