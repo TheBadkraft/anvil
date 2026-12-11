@@ -57,6 +57,7 @@ struct anvl_mod_ctx_t {
                          // statements). Shared by '$identifier' VarRef and 'base'/inheritance
                          // lookup alike. NULL until mod_resolve_context runs. See
                          // notes/resolution-phase.md.
+   uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
 };
 
 typedef enum {
