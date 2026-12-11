@@ -4,7 +4,7 @@
   includes/  the include graph: a missing include, a missing include in a nested child, a failing child, a
              self include (exact and "./" spellings are both cycles since BR-2610-anvl-004), mutual includes, byte-identical
              copies, the pre-order walk with a diamond, paths with "..", paths at the 1024-byte limit
-  nesting/   arrays, tuples, objects, attributes and fragments nested up to 400 levels deep
+  nesting/   arrays, tuples, objects, attributes and fragments nested up to 400 levels deep (400 is over the reader's limit of 256 since BR-2611-anvl-parser-002: refused, 4023)
   columns/   error columns after multibyte characters (2, 3 and 4 bytes), tabs, invalid UTF-8, a BOM, CR, CRLF
   escapes/   the string escapes: \\t in every position, and every backslash pair that is not an escape
   numbers/   the integer and float overflow boundaries, rounding ties, subnormals, signed zero, long spellings

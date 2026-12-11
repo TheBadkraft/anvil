@@ -49,6 +49,10 @@ struct anvl_source_t {
    usize col;
    uint64_t hash;    // FNV-1a 64-bit content hash; 0 = no content loaded
    bool has_shebang; // true when the source begins with a #! dialect directive
+   // The parser's nesting depth: array, tuple and object levels it is inside right now (BR-2611-anvl-parser-002).
+   // 32 bits on purpose, in the padding after has_shebang: the struct keeps its size and `owner` its offset (a 64-bit
+   // counter moved `owner` and made parse_mixed_refs 1.21x slower: v0.14.1-rc vs this layout, bench/compare.sh).
+   uint32_t nest_depth;
    module_document owner; // the document registered with this source, NULL until
                           // mod_ctx_register_doc (and again after it is unregistered). This is
                           // how Source.* reaches its document and context: there is no global

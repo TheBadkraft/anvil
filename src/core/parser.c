@@ -34,6 +34,7 @@
 #include "internal/module.h"
 #include "internal/parser.h"
 #include "internal/source.h"
+#include "anvil_builder.h" // ANVIL_BUILDER_MAX_DEPTH: the nesting limit, the reader's and the builder's alike
 #include "types.h"
 #include "errors.h"
 #include "std.h"
@@ -143,6 +144,7 @@ static bool parse_string_literal(anvl_source, anvl_value *);
 static bool parse_blob_literal(anvl_source, anvl_value *);
 static bool parse_bare_literal(anvl_source, anvl_value *);
 static bool parse_collection(anvl_source, anvl_value *, const collection_spec_t *);
+static bool parse_collection_body(anvl_source, anvl_value *, const collection_spec_t *);
 static bool parse_array(anvl_source, anvl_value *);
 static bool parse_tuple(anvl_source, anvl_value *);
 static bool parse_object_value(anvl_source, anvl_value *);
@@ -844,7 +846,18 @@ static bool parse_attribute_list(anvl_source src, list *out_attributes) {
 // array/tuple (see the value-tree design comment in include/internal/module.h). Each nested
 // anvl_statement is arena-owned via parse_statement's own Source.new_node call, same as any
 // top-level one — only this function's own `list` container needs disposing on an error path.
+static bool parse_statement_list_body(anvl_source src, list *out_statements);
 static bool parse_statement_list(anvl_source src, list *out_statements) {
+   if (src->nest_depth >= ANVIL_BUILDER_MAX_DEPTH) {
+      parser_set_error(src, ANVL_ERR_PARSER_NESTING_TOO_DEEP); // at the '{' of the first level over the limit
+      return false;
+   }
+   src->nest_depth++;
+   bool ok = parse_statement_list_body(src, out_statements);
+   src->nest_depth--;
+   return ok;
+}
+static bool parse_statement_list_body(anvl_source src, list *out_statements) {
    Source.consume(src, 1); // '{'
    Source.skip_whitespace_and_comments(src);
 
@@ -1551,7 +1564,7 @@ static bool parse_varref(anvl_source src, anvl_value *out_value) {
 // directly — no per-element pos/len bookkeeping needed the way the legacy parser
 // (src/core/_parser.c:733-833, 834-935) tracked it, since every anvl_value already carries
 // its own `.text` slice from whichever parser produced it.
-static bool parse_collection(anvl_source src, anvl_value *out_value, const collection_spec_t *spec) {
+static bool parse_collection_body(anvl_source src, anvl_value *out_value, const collection_spec_t *spec) {
    const char *start = Source.at(src);
    Source.consume(src, 1); // open delimiter — already confirmed present by the caller
    Source.skip_whitespace_and_comments(src);
@@ -1634,6 +1647,19 @@ static bool parse_collection(anvl_source src, anvl_value *out_value, const colle
    (*out_value)->collection.items = items;
 
    return true; // Successfully parsed collection
+}
+// Parse an array or tuple, refusing nesting past ANVIL_BUILDER_MAX_DEPTH levels at the opening delimiter of the
+// first level over the limit (BR-2611-anvl-parser-002): a short hostile document must not exhaust the C stack.
+// The depth is counted on the source, so a fragment and an included document each count their own.
+static bool parse_collection(anvl_source src, anvl_value *out_value, const collection_spec_t *spec) {
+   if (src->nest_depth >= ANVIL_BUILDER_MAX_DEPTH) {
+      parser_set_error(src, ANVL_ERR_PARSER_NESTING_TOO_DEEP);
+      return false;
+   }
+   src->nest_depth++;
+   bool ok = parse_collection_body(src, out_value, spec);
+   src->nest_depth--;
+   return ok;
 }
 // Parse an array value ('[ elements ]'). See parse_collection for the shared shape.
 static bool parse_array(anvl_source src, anvl_value *out_value) {

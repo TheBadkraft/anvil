@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BR-2611-anvl-parser-002 (the reader refuses nesting deeper than 256 levels).** A document nested about 50000 levels deep (a few
+  hundred kilobytes of `[`) overflowed the C stack and crashed the loader (v0.14.0-rc and v0.14.1-rc); depth 5000 was fine. The reader
+  now counts the levels of array, tuple and object (both object forms, in any mix) and refuses a document or value fragment nested
+  past 256 levels, with the new error code `ANVL_ERR_PARSER_NESTING_TOO_DEEP` (4023, public category `ANVIL_ERR_SYNTAX`), at the
+  opening bracket of level 257. Depth 256 loads. The limit is `ANVIL_BUILDER_MAX_DEPTH`, the builder's own, so anything the reader
+  accepts the builder can write. Schema documents go through the same reader. The code is appended to the stable error-code ABI
+  (`include/anvil_error_codes.h`); nothing else in the ABI changes. A document nested 257 to 400 levels that loaded before is now an
+  error. Corpus: `conformance/cases/nesting_limit/`.
+
 - **BR-2611-anvl-resolver-003 (the inheritance merge is linear).** A `b_i : b_(i-1)` chain of 200 statements loaded in 0.8 s and one of 400 in
   13 s; a base with 2000 reference fields inherited by 2000 statements took 22.7 s; 300 levels over a 300-reference field about
   4 s; 1500 inherited fields x 1500 statements about 9.7 s (all v0.14.0-rc and v0.14.1-rc, release builds). Every derived statement

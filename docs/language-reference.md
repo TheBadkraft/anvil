@@ -389,6 +389,7 @@ code 0 and an empty message; the category is unchanged. The names were spelled `
 | 4013 | `ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY` | an attribute key repeated on a statement or in the module header |
 | 4020 | `ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` | a base that is not an object value (category `ANVIL_ERR_RESOLVE`) |
 | 4022 | `ANVL_ERR_PARSER_NESTED_BASE` | a base on a statement nested inside an object, in either form and at any depth; wins over 4051, 4020 and 4052 |
+| 4023 | `ANVL_ERR_PARSER_NESTING_TOO_DEEP` | arrays, tuples and objects nested more than 256 levels (`ANVIL_BUILDER_MAX_DEPTH`), at the opening bracket of level 257; a reader limit, not a grammar rule |
 | 4053 | `ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER` | a top-level name repeated (including across includes) |
 | 4054 | `ANVL_ERR_RESOLVER_REFERENCE_CYCLE` | a `$` reference that leads back to a value that contains it (category `ANVIL_ERR_RESOLVE`; §4) |
 | 4201 | `ANVL_ERR_INCLUDE_NOT_FIRST` | `include` after a statement |

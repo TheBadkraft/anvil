@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 1367
+status error
+error code=4023 name=ANVL_ERR_PARSER_NESTING_TOO_DEEP category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=937 source="" message="Nesting is too deep: arrays, tuples and objects may nest at most 256 levels"
