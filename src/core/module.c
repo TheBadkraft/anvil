@@ -419,11 +419,6 @@ anvl_result mod_ctx_register_doc(module_context ctx, module_document doc, const 
       goto error;
    }
 
-   if (Registry.find(ctx, doc->file.dev, doc->file.ino) != NULL) { // the same file again
-      err_code = ANVL_ERR_SOURCE_ALREADY_LOADED;
-      goto error;
-   }
-
    doc->context = ctx;
    if (filepath) {
       if (doc->filepath) {
