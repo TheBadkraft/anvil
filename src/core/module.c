@@ -395,8 +395,9 @@ void mod_ctx_dispose(module_context ctx) {
 }
 /*
  * Register a document with the context (and its per-context source map). The document's
- * source must be loaded and have a non-zero hash. If the document is already
- * registered, the call fails with ANVL_ERR_SOURCE_ALREADY_LOADED.
+ * source must be loaded and have a non-zero hash. If a document is already registered
+ * for the same file (or this very document), the call fails with ANVL_ERR_SOURCE_ALREADY_LOADED;
+ * a different document with the same bytes registers fine.
  * If a filepath is provided, it is copied into the document's filepath field.
  * The document is appended to the context's docs list.
  * Returns ANVL_RES_OK on success, or ANVL_RES_ERR on failure.

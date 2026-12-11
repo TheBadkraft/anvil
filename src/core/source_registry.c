@@ -8,16 +8,16 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * source_registry.c - Global source hash -> document registry            *
+ * source_registry.c - Per-context identity -> document registry          *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * Created: 2026-08-14                                                    *
  * File: src/core/source_registry.c                                       *
  * ---------------------------------------------------------------------- *
  * Description:                                                           *
- * Process-wide registry mapping source content hashes to module_document *
- * identities. The registry is initialized in mod_new() and cleared when    *
- * the owning module is disposed.                                         *
+ * Per-context registry mapping a document's identity (the file it was    *
+ * read from, or its own address for a buffer) to the module_document.    *
+ * Content is not identity (BR-2611-anvl-include-002).                    *
  * ********************************************************************** */
 
 #include "internal/module.h"

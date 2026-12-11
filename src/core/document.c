@@ -89,12 +89,10 @@ void doc_dispose(module_document doc) {
    }
 
    if (doc->source) {
-      // Only remove the registry entry if this doc is actually the one
-      // registered under that hash. A document whose own registration
-      // failed (e.g. the discarded duplicate in a diamond include — see
-      // include_load_child's ANVL_ERR_SOURCE_ALREADY_LOADED
-      // handling) shares its content hash with a different, still-alive
-      // document; disposing it must not evict that document's entry.
+      // Registry.remove unregisters only the document that is actually registered under
+      // this identity. A document that never registered (e.g. the discarded duplicate of a
+      // diamond include, which include_load_child finds by file identity) shares that identity
+      // with a different, still-alive document; disposing it must not evict that document's entry.
       if (doc->context) {
          Registry.remove(doc->context, doc);
       }
