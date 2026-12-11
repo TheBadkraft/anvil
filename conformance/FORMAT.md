@@ -1092,8 +1092,8 @@ inside the dump, by one extra record.
 - Two records have the same `N` exactly when the two handles are the same resolved value: references to one target (in
   fields, arrays and tuples, through a reference to a reference), the target's own record, and a field inherited from a base
   (the same field is printed in the base and in every derived object, with the same numbers all through its subtree).
-  Equal but distinct values, and the values of two documents (also of two files with identical bytes, where they are two
-  documents) get different numbers. A document that several includers reach (a diamond) is one document, so its values have one
+  Equal but distinct values, and the values of two documents get different numbers (whether two include paths reach one
+  document or two is the include rule, not this mode's). A document that several includers reach (a diamond) is one document, so its values have one
   number wherever they are reached.
 - `id=N` carries no relation to the number `anvil_value_get_id` returns. That one is different on every run by design (it is
   a keyed scramble, so a host can hand it out without leaking an address). A port's own `id` need not match anything here; what

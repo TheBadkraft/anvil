@@ -247,9 +247,11 @@ them does the work again every time: `w1 := { and := [ $w0, $w0 ]; };` repeated 
   derived object. Equal but distinct values (`a := 5; b := 5;`), values of two documents, and two
   loads of the same text are not the same.
 - `anvil_value_get_id(val, &id)` writes a 64-bit identity, so a walk can keep visited values in a
-  hash table. Handles of one document have equal ids exactly when `same_as` is true. The number is
-  opaque: it is not dense, not ordered and differs from run to run, so key a table with it and
-  nothing more. It returns `false` and writes nothing for a handle with no value to identify (an
+  hash table. Handles of one load have equal ids exactly when `same_as` is true, and live documents never
+  share an id. The number is opaque: it is a keyed scramble, not an address, so it reveals nothing about
+  memory and can be handed to an untrusted client. It is not dense, not ordered and different on every
+  run, and it is valid only while its document lives: never store one, compare one across processes or
+  compute with one. Use it as a key and nothing more. It returns `false` and writes nothing for a handle with no value to identify (an
   unresolved reference) and for a `NULL` handle or `NULL` `out`.
 
 Both are error-free: a `NULL` argument gives `false`, and neither allocates. In this document `$t` is
