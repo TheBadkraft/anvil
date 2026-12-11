@@ -441,10 +441,13 @@ bool anvil_value_same_as(anvil_value a, anvil_value b);
 
 /**
  * @brief An opaque 64-bit identity of the resolved value a handle denotes, for keying a hash table
- * in a memoising walk. Two handles of one document have equal ids exactly when anvil_value_same_as
- * is true; ids of values of different live documents also differ. Stable for the document's life.
- * The numbers carry no meaning: they are not dense, not ordered and not the same from run to run, so
- * never persist one and never compute with one. Transparent through a resolved VarRef.
+ * in a memoising walk. Two handles of one load have equal ids exactly when anvil_value_same_as is
+ * true, and ids of values of different live documents differ. Stable while the document lives.
+ * The number is a keyed scramble of the value's identity, not an address: it carries no meaning, is
+ * not dense or ordered, and is different on every run of the process. Never store one, compare one
+ * across processes, send one back as a handle, or compute with one; use it only as a key within the
+ * life of the document it came from. (A host may still pass one to an untrusted client: it reveals
+ * no address.) Transparent through a resolved VarRef. Thread safe.
  * @param val The handle. NULL, or an unresolved reference (no value to identify) gives false.
  * @param out Receives the id. Written only when true is returned. NULL gives false.
  * @return true when `val` denotes a value and *out was written.
