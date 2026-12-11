@@ -1,0 +1,30 @@
+anvil-builder-script 1
+option on-error continue
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "gone_a"
+let o_u_b = object
+let x_u_b = int 1
+add o_u_b "f" x_u_b
+let m_u_b = add NULL "u_b" o_u_b
+let o_w_b = object
+let x_w_b = int 1
+add o_w_b "f" x_w_b
+let m_w_b = add NULL "w_b" o_w_b
+set_base m_u_b "w_b"
+set_base m_w_b "u_b"
+let o_tgt_c = object
+let x_tgt_c = int 1
+add o_tgt_c "f" x_tgt_c
+let m_tgt_c = add NULL "tgt_c" o_tgt_c
+set_block m_tgt_c true
+let o_u_c = object
+let x_u_c = int 1
+add o_u_c "f" x_u_c
+let m_u_c = add NULL "u_c" o_u_c
+set_base m_u_c "tgt_c"
+emit
+get_error

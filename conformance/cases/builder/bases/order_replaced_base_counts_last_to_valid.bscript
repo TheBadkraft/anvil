@@ -1,0 +1,23 @@
+anvil-builder-script 1
+# the scalar base was replaced by a valid one: the missing base of a later statement is reported
+option on-error continue
+dialect AML
+let s_n = int 1
+add NULL "n" s_n
+let o_u = object
+let x_u = int 1
+add o_u "f" x_u
+let m_u = add NULL "u" o_u
+let o_v = object
+let x_v = int 1
+add o_v "f" x_v
+let m_v = add NULL "v" o_v
+let o_u_m = object
+let x_u_m = int 1
+add o_u_m "f" x_u_m
+let m_u_m = add NULL "u_m" o_u_m
+set_base m_u_m "gone_m"
+set_base m_u "n"
+set_base m_u "v"
+emit
+get_error

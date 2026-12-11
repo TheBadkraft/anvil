@@ -1,0 +1,19 @@
+anvil-builder-script 1
+# default on-error stop: write reports the missing base, not the cycle
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "gone_a"
+let o_u_b = object
+let x_u_b = int 1
+add o_u_b "f" x_u_b
+let m_u_b = add NULL "u_b" o_u_b
+let o_w_b = object
+let x_w_b = int 1
+add o_w_b "f" x_w_b
+let m_w_b = add NULL "w_b" o_w_b
+set_base m_u_b "w_b"
+set_base m_w_b "u_b"
+write

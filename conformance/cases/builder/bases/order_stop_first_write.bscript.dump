@@ -1,0 +1,4 @@
+anvil-builder-run 1
+failed line=19 code=20 name=ANVIL_WRITER_ERR_MISSING_BASE call="write" message="base names no member of the document and no include could supply it"
+steps 17
+status error code=20 name=ANVIL_WRITER_ERR_MISSING_BASE

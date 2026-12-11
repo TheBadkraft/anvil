@@ -1,0 +1,11 @@
+anvil-builder-script 1
+option on-error continue
+dialect AML
+include "x.anvl"
+let o_u_m = object
+let x_u_m = int 1
+add o_u_m "f" x_u_m
+let m_u_m = add NULL "u_m" o_u_m
+set_base m_u_m "gone_m"
+emit
+get_error

@@ -1,0 +1,24 @@
+anvil-builder-script 1
+# a nested base is refused at set_base (NESTED_BASE); emit still reports the top-level blk failure
+option on-error continue
+dialect AML
+let n_outer = object
+let n_in = object
+let n_x = int 1
+add n_in "f" n_x
+let n_m = add n_outer "n_member" n_in
+set_base n_m "anything"
+get_error
+add NULL "n_outer" n_outer
+let o_tgt_a = object
+let x_tgt_a = int 1
+add o_tgt_a "f" x_tgt_a
+let m_tgt_a = add NULL "tgt_a" o_tgt_a
+set_block m_tgt_a true
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "tgt_a"
+emit
+get_error

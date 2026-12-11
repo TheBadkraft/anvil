@@ -1,0 +1,11 @@
+anvil-builder-script 1
+# default stop: the run ends at the refused nested base
+dialect AML
+let n_outer = object
+let n_in = object
+let n_x = int 1
+add n_in "f" n_x
+let n_m = add n_outer "n_member" n_in
+set_base n_m "n_outer"
+add NULL "n_outer" n_outer
+emit

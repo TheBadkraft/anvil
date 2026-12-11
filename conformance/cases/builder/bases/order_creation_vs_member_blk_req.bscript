@@ -1,0 +1,23 @@
+anvil-builder-script 1
+# object a is created before b but b is added first: b (block form base) is reported before a (non-object base)
+option on-error continue
+dialect AML
+let ta = int 1
+let oa = object
+let xa = int 1
+add oa "f" xa
+let ob = object
+let xb = int 1
+add ob "f" xb
+add NULL "t_scalar" ta
+let o_t_block = object
+let x_t_block = int 1
+add o_t_block "f" x_t_block
+let m_t_block = add NULL "t_block" o_t_block
+set_block m_t_block true
+let mb = add NULL "b" ob
+let ma = add NULL "a" oa
+set_base ma "t_scalar"
+set_base mb "t_block"
+emit
+get_error

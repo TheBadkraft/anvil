@@ -1,0 +1,14 @@
+anvil-builder-script 1
+# the statement's base was a scalar and is replaced by a missing one: only the last base counts
+option on-error continue
+dialect AML
+let s_n = int 1
+add NULL "n" s_n
+let o_u = object
+let x_u = int 1
+add o_u "f" x_u
+let m_u = add NULL "u" o_u
+set_base m_u "n"
+set_base m_u "gone"
+emit
+get_error
