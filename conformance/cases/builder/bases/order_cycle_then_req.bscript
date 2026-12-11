@@ -1,0 +1,23 @@
+anvil-builder-script 1
+# a cycle, then a non-object base: the non-object base is first
+option on-error continue
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+let o_w_a = object
+let x_w_a = int 1
+add o_w_a "f" x_w_a
+let m_w_a = add NULL "w_a" o_w_a
+set_base m_u_a "w_a"
+set_base m_w_a "u_a"
+let o_c = object
+let x_c = int 1
+add o_c "f" x_c
+let m_c = add NULL "c" o_c
+let s_n = int 1
+add NULL "n" s_n
+set_base m_c "n"
+emit
+get_error

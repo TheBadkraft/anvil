@@ -1,0 +1,22 @@
+anvil-builder-script 1
+# miss is added first, blk second: the member order decides between req and blk; req and blk come before miss, miss before cyc
+option on-error continue
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "gone_a"
+let o_tgt_b = object
+let x_tgt_b = int 1
+add o_tgt_b "f" x_tgt_b
+let m_tgt_b = add NULL "tgt_b" o_tgt_b
+set_block m_tgt_b true
+let o_u_b = object
+let x_u_b = int 1
+add o_u_b "f" x_u_b
+let m_u_b = add NULL "u_b" o_u_b
+set_base m_u_b "tgt_b"
+emit
+write
+get_error

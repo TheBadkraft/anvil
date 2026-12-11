@@ -1,0 +1,22 @@
+anvil-builder-script 1
+# an include excuses the missing base but not blk
+option on-error continue
+dialect AML
+include "x.anvl"
+let o_u_m = object
+let x_u_m = int 1
+add o_u_m "f" x_u_m
+let m_u_m = add NULL "u_m" o_u_m
+set_base m_u_m "gone_m"
+let o_tgt_k = object
+let x_tgt_k = int 1
+add o_tgt_k "f" x_tgt_k
+let m_tgt_k = add NULL "tgt_k" o_tgt_k
+set_block m_tgt_k true
+let o_u_k = object
+let x_u_k = int 1
+add o_u_k "f" x_u_k
+let m_u_k = add NULL "u_k" o_u_k
+set_base m_u_k "tgt_k"
+emit
+get_error

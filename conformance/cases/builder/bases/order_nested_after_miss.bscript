@@ -1,0 +1,19 @@
+anvil-builder-script 1
+# a nested base is refused at set_base; the top-level miss failure is reported by the later emit
+option on-error continue
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "gone_a"
+let n_outer = object
+let n_in = object
+let n_x = int 1
+add n_in "f" n_x
+let n_m = add n_outer "n_member" n_in
+add NULL "n_outer" n_outer
+set_base n_m "u_a"
+get_error
+emit
+get_error

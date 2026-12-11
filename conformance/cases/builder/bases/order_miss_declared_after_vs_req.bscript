@@ -1,0 +1,22 @@
+anvil-builder-script 1
+# a base declared after its user is found: only the non-object base fails
+option on-error continue
+dialect AML
+let o_u_a = object
+let x_u_a = int 1
+add o_u_a "f" x_u_a
+let m_u_a = add NULL "u_a" o_u_a
+set_base m_u_a "later"
+let s_tgt_b = int 1
+add NULL "tgt_b" s_tgt_b
+let o_u_b = object
+let x_u_b = int 1
+add o_u_b "f" x_u_b
+let m_u_b = add NULL "u_b" o_u_b
+set_base m_u_b "tgt_b"
+let o_later = object
+let x_later = int 1
+add o_later "f" x_later
+let m_later = add NULL "later" o_later
+emit
+get_error

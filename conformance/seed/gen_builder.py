@@ -390,6 +390,100 @@ case(BS, "non_object_set_base_does_not_stick", [let("v", "int 1"), let("m", 'add
 case(BS, "target_is_failed_member", [let("t", "int 1"), 'add NULL "target" t', 'add NULL "target" t', let("d", "object"), let("x", "int 2"), 'add d "j" x', let("dm", 'add NULL "derived" d'), 'set_base dm "target"', "emit"], cont=True)
 case(BS, "amp_set_base", [let("v", "int 1"), let("m", 'add NULL "n" v'), 'set_base m "b"', "get_error"], "AMP", cont=True)
 
+# FR-2611-anvl-conformance-001: the order in which emit and write report base failures (check_bases). A port reports
+# the same first failure. The order: (1) members in the order they were ADDED to the document, the first whose base
+# names a non-object (INHERITANCE_REQUIRES_OBJECT) or a block form (BASE_IS_BLOCK_FORM) - set_base order and node
+# creation order do not matter; (2) otherwise MISSING_BASE if any base names nothing and the builder holds no include;
+# (3) otherwise INHERITANCE_CYCLE. A nested member's base is refused at set_base (NESTED_BASE) and never reaches emit.
+def ord_stmt(name):
+    """a top-level object statement `name := { f := 1; };`; returns steps (handles o_<name>, m_<name>)"""
+    return [let("o_" + name, "object"), let("x_" + name, "int 1"), 'add o_%s "f" x_%s' % (name, name), let("m_" + name, 'add NULL %s o_%s' % (q(name), name))]
+def ord_scalar(name):
+    return [let("s_" + name, "int 1"), 'add NULL %s s_%s' % (q(name), name)]
+def ord_block(name):
+    return ord_stmt(name) + ['set_block m_%s true' % name]
+def ord_fail(kind, t):
+    """steps that add a failing statement `u_<t>` of the given kind (a cycle adds two statements, u_<t> and w_<t>)"""
+    u = "u_" + t
+    if kind == "req":
+        return ord_scalar("tgt_" + t) + ord_stmt(u) + ['set_base m_%s "tgt_%s"' % (u, t)]
+    if kind == "blk":
+        return ord_block("tgt_" + t) + ord_stmt(u) + ['set_base m_%s "tgt_%s"' % (u, t)]
+    if kind == "miss":
+        return ord_stmt(u) + ['set_base m_%s "gone_%s"' % (u, t)]
+    if kind == "cyc":
+        return ord_stmt(u) + ord_stmt("w_" + t) + ['set_base m_%s "w_%s"' % (u, t), 'set_base m_w_%s "%s"' % (t, u)]
+KINDS = ["req", "blk", "miss", "cyc"]
+OA = "bases"
+# every pair of failure kinds, in both orders
+for ka in KINDS:
+    for kb in KINDS:
+        if ka == kb: continue
+        case(OA, "order_%s_then_%s" % (ka, kb), ord_fail(ka, "a") + ord_fail(kb, "b") + ["emit", "write", "get_error"], cont=True,
+             desc="%s is added first, %s second: the member order decides between req and blk; req and blk come before miss, miss before cyc" % (ka, kb))
+# set_base call order does not matter, the order the statements were added does
+for ka, kb in (("blk", "req"), ("req", "blk"), ("miss", "req"), ("cyc", "miss")):
+    steps = ord_fail(ka, "a") + ord_fail(kb, "b")
+    sa = [s for s in ord_fail(ka, "a") if s.startswith("set_base")]
+    sb = [s for s in ord_fail(kb, "b") if s.startswith("set_base")]
+    body = [s for s in steps if not s.startswith("set_base")] + sb + sa
+    case(OA, "order_set_base_reversed_%s_%s" % (ka, kb), body + ["emit", "get_error"], cont=True,
+         desc="%s is added first and %s second, but the second's base is set first: the member order still decides" % (ka, kb))
+# node creation order is not member order: the nodes are made in one order and added in the other
+case(OA, "order_creation_vs_member_blk_req", [let("ta", "int 1"), let("oa", "object"), let("xa", "int 1"), 'add oa "f" xa', let("ob", "object"), let("xb", "int 1"), 'add ob "f" xb',
+     'add NULL "t_scalar" ta'] + ord_block("t_block") + [let("mb", 'add NULL "b" ob'), let("ma", 'add NULL "a" oa'), 'set_base ma "t_scalar"', 'set_base mb "t_block"', "emit", "get_error"], cont=True,
+     desc="object a is created before b but b is added first: b (block form base) is reported before a (non-object base)")
+case(OA, "order_creation_vs_member_req_blk", [let("ta", "int 1"), let("oa", "object"), let("xa", "int 1"), 'add oa "f" xa', let("ob", "object"), let("xb", "int 1"), 'add ob "f" xb',
+     'add NULL "t_scalar" ta'] + ord_block("t_block") + [let("mb", 'add NULL "b" ob'), let("ma", 'add NULL "a" oa'), 'set_base ma "t_block"', 'set_base mb "t_scalar"', "emit", "get_error"], cont=True,
+     desc="object a is created before b but b is added first: b (non-object base) is reported before a (block form base)")
+# a failing statement defined after its user, and a user defined before its target
+case(OA, "order_target_declared_after_user_req", ord_stmt("u_a") + ord_stmt("u_b") + ['set_base m_u_a "tgt_a"', 'set_base m_u_b "tgt_b"'] + ord_block("tgt_b") + ord_scalar("tgt_a") + ["emit", "get_error"], cont=True,
+     desc="u_a (added first) names a scalar declared last, u_b names a block form declared before it: u_a is first")
+case(OA, "order_target_declared_after_user_blk", ord_stmt("u_a") + ord_stmt("u_b") + ['set_base m_u_a "tgt_a"', 'set_base m_u_b "tgt_b"'] + ord_scalar("tgt_b") + ord_block("tgt_a") + ["emit", "get_error"], cont=True,
+     desc="u_a (added first) names a block form declared last, u_b names a scalar declared before it: u_a is first")
+case(OA, "order_user_after_target_vs_user_before", ord_scalar("tgt_b") + ord_stmt("u_b") + ['set_base m_u_b "tgt_b"'] + ord_stmt("u_a") + ord_block("tgt_a") + ['set_base m_u_a "tgt_a"', "emit", "get_error"], cont=True,
+     desc="u_b is added before u_a and its target before it: u_b is first")
+case(OA, "order_miss_never_declared_vs_req", ord_stmt("u_a") + ['set_base m_u_a "later"'] + ord_fail("req", "b") + ord_stmt("later_x") + ["emit", "get_error"], cont=True,
+     desc="a base naming nothing is reported after a later non-object base")
+case(OA, "order_miss_declared_after_vs_req", ord_stmt("u_a") + ['set_base m_u_a "later"'] + ord_fail("req", "b") + ord_stmt("later") + ["emit", "get_error"], cont=True,
+     desc="a base declared after its user is found: only the non-object base fails")
+# an include excuses missing only
+for kind in ("req", "blk", "cyc"):
+    case(OA, "order_include_%s_vs_miss" % kind, ['include "x.anvl"'] + ord_fail("miss", "m") + ord_fail(kind, "k") + ["emit", "get_error"], cont=True,
+         desc="an include excuses the missing base but not %s" % kind)
+case(OA, "order_include_miss_only", ['include "x.anvl"'] + ord_fail("miss", "m") + ["emit", "get_error"], cont=True)
+# three failures
+case(OA, "order_three_cyc_miss_req", ord_fail("cyc", "a") + ord_fail("miss", "b") + ord_fail("req", "c") + ["emit", "get_error"], cont=True)
+case(OA, "order_three_miss_cyc_blk", ord_fail("miss", "a") + ord_fail("cyc", "b") + ord_fail("blk", "c") + ["emit", "get_error"], cont=True)
+case(OA, "order_three_blk_req_blk", ord_fail("blk", "a") + ord_fail("req", "b") + ord_fail("blk", "c") + ["emit", "get_error"], cont=True)
+case(OA, "order_three_req_blk_req", ord_fail("req", "a") + ord_fail("blk", "b") + ord_fail("req", "c") + ["emit", "get_error"], cont=True)
+# a chain that leads into a failure, a cycle next to a non-object base, and a replaced base
+case(OA, "order_chain_into_miss", ord_stmt("a") + ord_stmt("b") + ['set_base m_a "b"', 'set_base m_b "gone"', "emit", "get_error"], cont=True, desc="a -> b -> (nothing): missing, not a cycle")
+case(OA, "order_cycle_then_req", ord_fail("cyc", "a") + ord_stmt("c") + ord_scalar("n") + ['set_base m_c "n"', "emit", "get_error"], cont=True, desc="a cycle, then a non-object base: the non-object base is first")
+case(OA, "order_replaced_base_counts_last", ord_scalar("n") + ord_stmt("u") + ['set_base m_u "n"', 'set_base m_u "gone"', "emit", "get_error"], cont=True,
+     desc="the statement's base was a scalar and is replaced by a missing one: only the last base counts")
+case(OA, "order_replaced_base_counts_last_to_valid", ord_scalar("n") + ord_stmt("u") + ord_stmt("v") + ord_fail("miss", "m") + ['set_base m_u "n"', 'set_base m_u "v"', "emit", "get_error"], cont=True,
+     desc="the scalar base was replaced by a valid one: the missing base of a later statement is reported")
+# write reports what emit reports
+case(OA, "order_write_reports_same", ord_fail("miss", "a") + ord_fail("req", "b") + ["write", "get_error", "write AMP", "get_error"], cont=True, desc="write reports the same first failure, also into an AMP writer (the base check comes before the dialect check)")
+# the first-error-only path: the default run stops at the first failed call
+case(OA, "order_stop_first_emit", ord_fail("cyc", "a") + ord_fail("miss", "b") + ord_fail("req", "c") + ["emit", "emit"], desc="default on-error stop: the run ends at the first failed emit, which reports the req failure")
+case(OA, "order_stop_first_write", ord_fail("miss", "a") + ord_fail("cyc", "b") + ["write"], desc="default on-error stop: write reports the missing base, not the cycle")
+# the all-errors path: repair the reported statement and emit again, one failure at a time
+case(OA, "order_peel_all", ord_fail("cyc", "a") + ord_fail("miss", "b") + ord_fail("blk", "c") + ord_fail("req", "d") + ord_stmt("good") + [
+     "emit", 'set_base m_u_c "good"', "emit", 'set_base m_u_d "good"', "emit", 'set_base m_u_b "good"', "emit", 'set_base m_u_a "good"', "emit"], cont=True,
+     desc="repair what is reported and emit again: block form, non-object, missing, cycle, then a valid document")
+# a nested member's base is refused at set_base; it never competes at emit
+for k in KINDS:
+    nest = [let("n_outer", "object"), let("n_in", "object"), let("n_x", "int 1"), 'add n_in "f" n_x', let("n_m", 'add n_outer "n_member" n_in')]
+    case(OA, "order_nested_before_%s" % k, nest + ['set_base n_m "anything"', "get_error", 'add NULL "n_outer" n_outer'] + ord_fail(k, "a") + ["emit", "get_error"], cont=True,
+         desc="a nested base is refused at set_base (NESTED_BASE); emit still reports the top-level %s failure" % k)
+    case(OA, "order_nested_after_%s" % k, ord_fail(k, "a") + nest + ['add NULL "n_outer" n_outer', 'set_base n_m "u_a"', "get_error", "emit", "get_error"], cont=True,
+         desc="a nested base is refused at set_base; the top-level %s failure is reported by the later emit" % k)
+case(OA, "order_nested_only_emits_clean", [let("n_outer", "object"), let("n_in", "object"), let("n_x", "int 1"), 'add n_in "f" n_x', let("n_m", 'add n_outer "n_member" n_in'), 'set_base n_m "n_outer"', 'add NULL "n_outer" n_outer', "emit"], cont=True,
+     desc="a refused nested base leaves nothing behind: the document is valid")
+case(OA, "order_nested_stop", [let("n_outer", "object"), let("n_in", "object"), let("n_x", "int 1"), 'add n_in "f" n_x', let("n_m", 'add n_outer "n_member" n_in'), 'set_base n_m "n_outer"', 'add NULL "n_outer" n_outer', "emit"], desc="default stop: the run ends at the refused nested base")
+
 # ============================================================================================ block form (BR-2611-anvl-writer-001)
 # set_block marks a statement as the anonymous, read-only block form `name [: base] [@[attributes]] { ... };`. A top-level
 # block-form member cannot be a base (the reader's 4052): emit and write refuse it with BASE_IS_BLOCK_FORM.
