@@ -17,6 +17,10 @@ each commit and at its parent, classifies each commit by its subject tag and che
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
   anything else        must not touch product code.
 
+Adapters (--adapter, default auto): node (package.json), native (test/unit), python (tooling: scripts/ and .claude/hooks/),
+pypackage (a pyproject.toml repo with tests/, as anvil.py: product src/ and the vendor/anvil pin, tests tests/ under pytest;
+it builds vendor/anvil from each commit's pin and needs an interpreter with pytest: --python, CHECK_TDD_PYTHON, <repo>/.venv).
+
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
       taskset -c 6-7 python3 scripts/tdd/check-tdd.py ~/Projects/repos/anvil.js 8d484da..022aa4c
@@ -47,7 +51,7 @@ GATE_TAG = re.compile(r"\[gate:\s*([^\]\s]+)\s*\]")
 # git helpers
 # ---------------------------------------------------------------------------------------------
 def git(repo, *args, check=True, text=True):
-    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=text)
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=text, errors="replace" if text else None)
     if check and p.returncode != 0:
         raise RuntimeError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout
@@ -55,8 +59,10 @@ def git(repo, *args, check=True, text=True):
 
 def run_suite(cmd, timeout=None, **kw):
     """subprocess.run in its own process group: whatever ends the run (timeout, SIGTERM, Ctrl-C), the suite's whole
-    tree is killed, not just the npm or make at its root."""
+    tree is killed, not just the npm or make at its root.
+    Text is decoded as UTF-8 with replacement, whatever the locale: a suite may print any bytes, and that must not end the checker."""
     p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=kw.get("text"),
+                         encoding="utf-8" if kw.get("text") else None, errors="replace" if kw.get("text") else None,
                          **{k: v for k, v in kw.items() if k in ("cwd", "env")})
     try:
         out, err = p.communicate(timeout=timeout)
@@ -71,9 +77,9 @@ def run_suite(cmd, timeout=None, **kw):
 
 
 def source_hash():
-    """The sources that decide what a run measures: this adapter, the python runner and the node reporter."""
+    """The sources that decide what a run measures: this adapter, the python runner, the node reporter and the pytest plugin."""
     h = hashlib.sha1()
-    for path in (os.path.abspath(__file__), os.path.join(HERE, "python-runner.py"), os.path.join(HERE, "node-reporter.js")):
+    for path in (os.path.abspath(__file__), os.path.join(HERE, "python-runner.py"), os.path.join(HERE, "node-reporter.js"), os.path.join(HERE, "ctdd_pytest_plugin.py")):
         try:
             with open(path, "rb") as f:
                 h.update(f.read())
@@ -144,6 +150,37 @@ def parse_node_events(lines, root=""):
                 rec["k"] = "error"
             rec["m"] = "%s: %s" % (ev.get("errName") or ev.get("code") or "error", ev.get("message", ""))
         tests[tid] = rec
+    return tests
+
+
+def parse_pytest_events(lines, exit_code):
+    """JSON lines from ctdd_pytest_plugin.py -> {id: {s, k, m}}.
+
+    Events per test: start, then pass | fail | skip; a teardown failure arrives after the pass. A failure is never
+    hidden by a later pass, and a test that started and has no outcome crashed the process (exit_code says how)."""
+    rank = {"start": 0, "pass": 1, "skip": 1, "fail": 2}
+    last = {}
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        tid, s = ev.get("id"), ev.get("s")
+        if not tid or s not in rank:
+            continue
+        if tid not in last or rank[s] >= rank[last[tid]["s"]]:
+            last[tid] = ev
+    tests = {}
+    for tid, ev in last.items():
+        if ev["s"] == "start":
+            tests[tid] = {"s": "fail", "k": "crash", "m": "no outcome (process ended, exit status %s)" % exit_code}
+        elif ev["s"] == "fail":
+            tests[tid] = {"s": "fail", "k": ev.get("k") or "error", "m": ev.get("m", "")}
+        else:
+            tests[tid] = {"s": ev["s"]}
     return tests
 
 
@@ -292,19 +329,61 @@ class NativeAdapter(Adapter):
         return {"ran": True, "tests": tests, "note": ""}
 
 
-ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter}
+class PyPackageAdapter(Adapter):
+    """A python package repo shaped like anvil.py: product is src/ and the vendored native pin, tests are tests/ (pytest)."""
+    name = "pypackage"
+    product = ["src/", "vendor/anvil"]
+    tests = ["tests/"]
+    test_inputs = ["vendor/anvil"]
+
+    def build_native(self, work, opts):
+        """The documented build (anvil.py: `make fuzz-tool`, and the error text of _lib.py): libanvil.so with
+        `make -C vendor/anvil so-release`, which the binding loads from vendor/anvil/lib/release, then anvil-dump (the fuzz
+        tests; they skip without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes
+        seconds, so there is no cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
+        vendor = os.path.join(work, "vendor", "anvil")
+        if not os.path.isfile(os.path.join(vendor, "Makefile")):
+            return
+        p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
+        if p.returncode != 0:
+            raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
+                             % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
+        run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
+
+    def run(self, work, opts):
+        self.build_native(work, opts)
+        fd, dest = tempfile.mkstemp(prefix="ctdd-pt-")
+        os.close(fd)
+        try:
+            env = dict(os.environ, CTDD_PYTEST_OUT=dest, PYTHONDONTWRITEBYTECODE="1",
+                       PYTHONPATH=os.pathsep.join([HERE] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])))
+            cmd = [opts.python, "-m", "pytest", "-p", "ctdd_pytest_plugin", "-p", "no:cacheprovider", "-q", "--continue-on-collection-errors"]
+            p = run_suite(cmd, cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+            with open(dest) as f:
+                lines = f.read().splitlines()
+        finally:
+            os.unlink(dest)
+        tests = parse_pytest_events(lines, p.returncode)
+        note = "" if tests else "pytest produced no test events (exit %d): %s" % (p.returncode, (p.stderr or p.stdout)[-300:].strip())
+        return {"ran": bool(tests), "tests": tests, "note": note}
+
+
+ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
 
 
 def detect_adapter(repo, changed, head=None):
     """The adapter this repo needs for a range: node for a package.json repo, python for a range that only touches
     tooling (scripts/, .claude/hooks/), native for a test/unit repo. With `head`, the tree of that commit is read, so
-    the answer does not depend on what is checked out. None when nothing decides."""
+    the answer does not depend on what is checked out. None when nothing decides.
+    pypackage: a pyproject.toml repo with tests/ (and no test/unit), whatever the range touches."""
     def has(path):
         if head:
             return subprocess.run(["git", "-C", repo, "cat-file", "-e", "%s:%s" % (head, path)], capture_output=True).returncode == 0
         return os.path.exists(os.path.join(repo, path))
     if has("package.json"):
         return "node"
+    if has("pyproject.toml") and has("tests") and not has("test/unit"):
+        return "pypackage"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
@@ -360,6 +439,24 @@ def parse_tests_tag(msg):
     return names
 
 
+def has_pytest(py):
+    try:
+        return subprocess.run([py, "-c", "import pytest"], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def resolve_pytest_python(repo, given):
+    """--python if given (it must have pytest), else the repo's own .venv, else this interpreter; None if none has pytest.
+    The path is not resolved: a venv's python is a symlink and only works under its own name."""
+    if given:
+        return given if has_pytest(given) else None
+    for c in (os.path.join(repo, ".venv", "bin", "python"), sys.executable):
+        if has_pytest(c):
+            return c
+    return None
+
+
 def resolve_testbit(repo, given, fallbacks=()):
     """--testbit if given (it must exist), else ../testbit beside the repo, else the fallbacks; None if absent."""
     if given:
@@ -380,6 +477,8 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
     if adapter_name == "native":
         h = hashlib.sha1(("\0".join([os.path.realpath(opts.testbit or "")] + list(opts.make_var))).encode()).hexdigest()[:10]
         parts.append("m" + h)
+    elif adapter_name == "pypackage":
+        parts.append("y" + hashlib.sha1((getattr(opts, "python", None) or "").encode()).hexdigest()[:10])
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
@@ -401,7 +500,14 @@ def test_names(tid):
         names |= {base.split(" > ", 1)[0], base.rsplit(" > ", 1)[-1]}
     elif "::" in base:
         file, rest = base.split("::", 1)
-        names |= {file, rest, rest.rsplit(".", 1)[-1]}
+        if file.endswith(".py") and rest.endswith("]") and "[" in rest:
+            # a parametrised pytest id `Class.test[p-1]`: the parameters may hold dots, so the function name is cut first.
+            # It is named whole, as `test[p-1]` or `Class.test[p-1]`, or by its function (all its parameters): `test` or `Class.test`.
+            func, _, params = rest.partition("[")
+            last = func.rsplit(".", 1)[-1]
+            names |= {file, rest, func, last, last + "[" + params}
+        else:
+            names |= {file, rest, rest.rsplit(".", 1)[-1]}
     return names
 
 
@@ -739,7 +845,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-tdd", description="Mechanical checker of the strict-TDD protocol (STANDARDS section 3).")
     ap.add_argument("repo")
     ap.add_argument("range", help="<base>..<head>: the commits reachable from head and not from base")
-    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python"])
+    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage"])
     ap.add_argument("--first-parent", action="store_true", help="walk first-parent commits only (default: every non-merge commit in the range, oldest first)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "check-tdd-cache-%d" % os.getuid()))
@@ -752,6 +858,7 @@ def main(argv=None):
     ap.add_argument("--max-green-lines", type=int, default=150, help="a GREEN whose product diff is larger than this is a batch")
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
+    ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")
     ap.add_argument("--gate-root", default=None, help="directory to look for [gate: path] records not committed to the repo")
     opts = ap.parse_args(argv)
 
@@ -774,6 +881,11 @@ def main(argv=None):
             print("check-tdd: testbit not found (looked beside the repo and in ~/Projects/repos/testbit); pass --testbit DIR", file=sys.stderr)
             return 2
         opts.testbit = os.path.realpath(opts.testbit)
+    if adapter.name == "pypackage":
+        opts.python = resolve_pytest_python(repo, opts.python)
+        if not opts.python:
+            print("check-tdd: no python with pytest found (looked at --python, CHECK_TDD_PYTHON, <repo>/.venv, this interpreter); pass --python PATH", file=sys.stderr)
+            return 2
     if adapter.name == "node" and opts.no_compat:
         shown = subprocess.run(["git", "-C", repo, "show", head + ":package.json"], capture_output=True, text=True).stdout
         try:
@@ -826,6 +938,9 @@ def main(argv=None):
             records.append(rec)
     except SetupError as e:
         print("check-tdd: setup error, no verdict: %s" % e, file=sys.stderr)
+        return 2
+    except (OSError, UnicodeError, RuntimeError, subprocess.SubprocessError) as e:  # the checker's own failure: exit 2, never the FAIL code
+        print("check-tdd: %s while running the suite, no verdict: %s" % (type(e).__name__, e), file=sys.stderr)
         return 2
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
