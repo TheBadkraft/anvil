@@ -61,7 +61,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
    - Before you report a branch, run the checker over its whole range, in the foreground under the
      cap: `systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 --
      taskset -c <your cores> python3 scripts/tdd/check-tdd.py <worktree> <base>..HEAD`
-     (it picks the adapter, native, python or node, from the repo). Report its verdict line.
+     (it picks the adapter, native, python, node, pypackage or gradle, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
      it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
      commits touch no tests.
@@ -73,6 +73,15 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `pypackage` (a repo with `pyproject.toml`, `src/` and `tests/`, as anvil.py; builds `vendor/anvil` from
      each commit's pin). `pypackage` needs a python that has pytest: `--python PATH` or `CHECK_TDD_PYTHON`
      (else `<repo>/.venv/bin/python`).
+   - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvil.java; product `src/main/` and the `vendor/anvil`
+     pin, tests `src/test/`): runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone (never your checkout) and
+     reads `build/test-results/test/*.xml`. A test that fails on an assertion (`AssertionFailedError` and its subclasses,
+     `java.lang.AssertionError`) is a RED; any other throwable, and any build failure (a compile error in the test sources, a missing
+     class, a crashed test JVM), is an error and not a valid RED: a Java RED compiles, with stubs instead of missing symbols. A
+     skipped or `@Disabled` test is reported and never counts as a pass. A repo without `./gradlew` needs `--gradle BIN` (or
+     `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. Name tests in
+     `[tests: ...]` as `Class::method()`, `method` or the class. Run it under the cap on your own cores; Gradle's `-Xmx` for the
+     scratch build is set by the checker (`GRADLE_OPTS`, unless you set it).
    - A branch that touches `scripts/tdd/` runs the checker's own tooling suite, whose `pypackage` fixture tests need that
      python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvl-py-binding's `.venv/bin/python`). Without it those
      tests fail, naming the variable.
