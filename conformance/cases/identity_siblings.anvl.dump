@@ -1,0 +1,23 @@
+anvil-dump 2
+mode document
+input-bytes 60
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=60
+  include decl-span=0-28 decl="include \"identity/u1/a.anvl\"" path-span=8-28 path="\"identity/u1/a.anvl\"" resolved=1
+  include decl-span=30-58 decl="include \"identity/u2/a.anvl\"" path-span=38-58 path="\"identity/u2/a.anvl\"" resolved=4
+doc 1 path="./identity/u1/a.anvl" dialect=AML bytes=44
+  include decl-span=0-24 decl="include \"../shared.anvl\"" path-span=8-24 path="\"../shared.anvl\"" resolved=2
+  include decl-span=26-42 decl="include \"x.anvl\"" path-span=34-42 path="\"x.anvl\"" resolved=3
+doc 2 path="./identity/u1/../shared.anvl" dialect=AML bytes=8
+  stmt kind=ASSIGN name="s" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+doc 3 path="./identity/u1/x.anvl" dialect=AML bytes=8
+  stmt kind=ASSIGN name="p" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+doc 4 path="./identity/u2/a.anvl" dialect=AML bytes=44
+  include decl-span=0-24 decl="include \"../shared.anvl\"" path-span=8-24 path="\"../shared.anvl\"" resolved=2
+  include decl-span=26-42 decl="include \"x.anvl\"" path-span=34-42 path="\"x.anvl\"" resolved=5
+doc 5 path="./identity/u2/x.anvl" dialect=AML bytes=8
+  stmt kind=ASSIGN name="q" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="2" kind=integer overflow=0 i64=2

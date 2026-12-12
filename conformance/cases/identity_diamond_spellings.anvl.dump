@@ -1,0 +1,14 @@
+anvil-dump 2
+mode document
+input-bytes 113
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=113
+  include decl-span=0-29 decl="include \"identity/dia/b.anvl\"" path-span=8-29 path="\"identity/dia/b.anvl\"" resolved=1
+  include decl-span=31-69 decl="include \"./identity/dia/../dia/b.anvl\"" path-span=39-69 path="\"./identity/dia/../dia/b.anvl\"" resolved=1
+  include decl-span=71-103 decl="include \"identity//dia/./b.anvl\"" path-span=79-103 path="\"identity//dia/./b.anvl\"" resolved=1
+  stmt kind=ASSIGN name="r" name-span=105-106 base="" base-span=none attrs=0
+    value type=NUMERIC span=110-111 text="1" kind=integer overflow=0 i64=1
+doc 1 path="./identity/dia/b.anvl" dialect=AML bytes=8
+  stmt kind=ASSIGN name="b" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1

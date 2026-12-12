@@ -89,15 +89,12 @@ void doc_dispose(module_document doc) {
    }
 
    if (doc->source) {
-      // Only remove the registry entry if this doc is actually the one
-      // registered under that hash. A document whose own registration
-      // failed (e.g. the discarded duplicate in a diamond include — see
-      // include_load_child's ANVL_ERR_SOURCE_ALREADY_LOADED
-      // handling) shares its content hash with a different, still-alive
-      // document; disposing it must not evict that document's entry.
-      uint64_t hash = Source.hash(doc->source);
-      if (doc->context && Registry.find(doc->context, hash) == doc) {
-         Registry.remove(doc->context, hash);
+      // Registry.remove unregisters only the document that is actually registered under
+      // this identity. A document that never registered (e.g. the discarded duplicate of a
+      // diamond include, which include_load_child finds by file identity) shares that identity
+      // with a different, still-alive document; disposing it must not evict that document's entry.
+      if (doc->context) {
+         Registry.remove(doc->context, doc);
       }
       Source.dispose(doc->source);
       doc->source = NULL;
@@ -589,12 +586,14 @@ anvl_result doc_load_source(module_document doc, anvl_source_origin origin, cons
       if (ANVL_RES_OK != Source.from_file(&doc->source, source, &err_code)) {
          goto error;
       }
+      doc->file = anvl_last_file_id; // the file Source.from_file just read
       break;
    case ANVL_SOURCE_FROM_BUFFER:
       if (ANVL_RES_OK != Source.from_buffer(&doc->source, source, len, &err_code)) {
          goto error;
       }
       anvl_last_file_id = (struct anvl_file_id){0, 0}; // a buffer has no file identity
+      doc->file = anvl_last_file_id;
       break;
    default:
       err_code = ANVL_ERR_INVALID_ARGUMENT;
@@ -616,7 +615,7 @@ void doc_unload_source(module_document doc) {
       return;
    }
    if (doc->context) {
-      Registry.remove(doc->context, Source.hash(doc->source)); // the old content's identity
+      Registry.remove(doc->context, doc); // the old content's identity
    }
    Source.dispose(doc->source);
    anvl_err_code err_code = ANVL_ERR_NONE;

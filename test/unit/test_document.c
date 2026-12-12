@@ -568,16 +568,16 @@ static void test_doc09_register_doc_identity(void) {
    TestBit.is_not_null(doc->filepath, "DOC09: document filepath is set");
    TestBit.is_equal_int(1, (long long)List.size(ctx->docs),
                         "DOC09: context docs list contains one document");
-   TestBit.is_not_null(Registry.find(ctx, Source.hash(doc->source)),
-                       "DOC09: document is registered by source hash");
+   TestBit.is_true(doc->source->owner == doc, "DOC09: document is registered: its source points back at it");
 
    mod_ctx_dispose(ctx);
 }
 
 /* ---------------------------------------------------------------------- *
- * DOC10 — mod_ctx_register_doc rejects duplicate source hash
+ * DOC10 — mod_ctx_register_doc registers two distinct documents with the same bytes: content is not
+ * identity (BR-2611-anvl-include-002)
  * ---------------------------------------------------------------------- */
-static void test_doc10_register_doc_duplicate_hash(void) {
+static void test_doc10_register_doc_identical_content(void) {
    module_context ctx = NULL;
    module_document doc1 = NULL;
    module_document doc2 = NULL;
@@ -609,11 +609,12 @@ static void test_doc10_register_doc_duplicate_hash(void) {
    TestBit.is_equal_int(ANVL_RES_OK, res, "DOC10: first register_doc returns OK");
 
    res = mod_ctx_register_doc(ctx, doc2, "b.anvl", &err_code);
-   TestBit.is_equal_int(ANVL_RES_ERR, res, "DOC10: duplicate hash register_doc fails");
+   TestBit.is_equal_int(ANVL_RES_OK, res, "DOC10: a second document with identical bytes registers");
+   TestBit.is_equal_int(2, (long long)List.size(ctx->docs), "DOC10: both are in the context");
+   TestBit.is_true(doc1->source->owner == doc1 && doc2->source->owner == doc2,
+                   "DOC10: each source points at its own document");
 
-   // doc1 is owned by ctx; doc2 was not registered because the hash is a duplicate.
-   doc_dispose(doc2);
-   mod_ctx_dispose(ctx);
+   mod_ctx_dispose(ctx); // owns both
 }
 
 int main(void) {
@@ -667,7 +668,7 @@ int main(void) {
    TestBit.run_ex("DOC06_doc_unload_source", NULL, test_doc06_doc_unload_source, td);
 
    TestBit.run_ex("DOC09_register_doc_identity", NULL, test_doc09_register_doc_identity, td);
-   TestBit.run_ex("DOC10_register_doc_duplicate_hash", NULL, test_doc10_register_doc_duplicate_hash,
+   TestBit.run_ex("DOC10_register_doc_identical_content", NULL, test_doc10_register_doc_identical_content,
                   td);
 
    return TestBit.report();

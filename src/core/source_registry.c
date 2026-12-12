@@ -8,16 +8,16 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * source_registry.c - Global source hash -> document registry            *
+ * source_registry.c - Per-context identity -> document registry          *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * Created: 2026-08-14                                                    *
  * File: src/core/source_registry.c                                       *
  * ---------------------------------------------------------------------- *
  * Description:                                                           *
- * Process-wide registry mapping source content hashes to module_document *
- * identities. The registry is initialized in mod_new() and cleared when    *
- * the owning module is disposed.                                         *
+ * Per-context registry mapping a document's identity (the file it was    *
+ * read from, or its own address for a buffer) to the module_document.    *
+ * Content is not identity (BR-2611-anvl-include-002).                    *
  * ********************************************************************** */
 
 #include "internal/module.h"
@@ -41,12 +41,22 @@ static bool registry_init(module_context ctx) {
    return ctx->sources != NULL;
 }
 
-static module_document registry_find(module_context ctx, uint64_t hash) {
-   if (!ctx || !ctx->sources || hash == 0) {
+// A document is keyed by the file it was read from (its 16 bytes of (st_dev, st_ino)), or, when it has no
+// file (a buffer), by its own address (8 bytes): the two key lengths can never be equal. The map keeps the
+// key POINTER, not a copy, so the key lives as long as the registration does: `doc->file` for a file, and for
+// a buffer the source's `owner` field, which `add` sets to the document before the key is stored and
+// `remove` clears after the entry is gone. (A field of the source, not of the document: one more word in
+// module_document moves it to another allocator size class, which slowed a 4 MB load by 1.24x, so the
+// document stays 56 bytes.) Content is not identity: two documents with the same bytes register separately
+// (BR-2611-anvl-include-002).
+
+static module_document registry_find(module_context ctx, uint64_t dev, uint64_t ino) {
+   if (!ctx || !ctx->sources || ino == 0) {
       return NULL;
    }
+   const struct anvl_file_id id = {dev, ino};
    addr found = 0;
-   if (Map.get(ctx->sources, (const char *)&hash, sizeof(hash), &found) == 0) {
+   if (Map.get(ctx->sources, (const char *)&id, sizeof(id), &found) == 0) {
       return NULL;
    }
    return (module_document)found;
@@ -59,35 +69,31 @@ static anvl_result registry_add(module_context ctx, module_document doc,
    if (out_err_code) {
       *out_err_code = err_code;
    }
-   if (!ctx || !doc || !doc->source) {
+   if (!ctx || !doc || !doc->source || doc->source->hash == 0) {
       err_code = ANVL_ERR_INVALID_ARGUMENT;
       goto error;
    }
-
-   uint64_t hash = doc->source->hash;
-   if (hash == 0) {
-      err_code = ANVL_ERR_INVALID_ARGUMENT;
-      goto error;
-   }
-
    if (!registry_init(ctx)) {
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
 
-   if (Map.has(ctx->sources, (const char *)&hash, sizeof(hash))) {
-      err_code = ANVL_ERR_SOURCE_ALREADY_LOADED;
+   module_document me = doc;
+   const bool is_file = doc->file.ino != 0;
+   const char *probe = is_file ? (const char *)&doc->file : (const char *)&me;
+   const usize len = is_file ? sizeof(doc->file) : sizeof(me);
+   if (Map.has(ctx->sources, probe, len)) {
+      err_code = ANVL_ERR_SOURCE_ALREADY_LOADED; // the same file, or the same document, again
       goto error;
    }
-
-   // The map keeps the key POINTER, not a copy: key it by the source's own hash field, which lives
-   // exactly as long as the registration does (it is removed before the source is disposed).
-   if (Map.set(ctx->sources, (const char *)&doc->source->hash, sizeof(hash), (addr)doc) != 0) {
+   doc->source->owner = doc; // before the key is stored: a buffer's key is this field
+   const char *key = is_file ? (const char *)&doc->file : (const char *)&doc->source->owner;
+   if (Map.set(ctx->sources, key, len, (addr)doc) != 0) {
+      doc->source->owner = NULL;
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
 
-   doc->source->owner = doc;
    return ANVL_RES_OK;
 
 error:
@@ -97,12 +103,21 @@ error:
    return ANVL_RES_ERR;
 }
 
-static void registry_remove(module_context ctx, uint64_t hash) {
-   module_document doc = registry_find(ctx, hash);
-   if (!doc) {
+static void registry_remove(module_context ctx, module_document doc) {
+   if (!ctx || !ctx->sources || !doc) {
       return;
    }
-   Map.remove(ctx->sources, (const char *)&hash, sizeof(hash));
+   // Only the document registered under this identity is removed: a discarded duplicate (same file or same
+   // bytes as a live document) must not evict that document's entry.
+   module_document me = doc;
+   usize len;
+   const char *key = doc->file.ino != 0 ? (const char *)&doc->file : (const char *)&me;
+   len = doc->file.ino != 0 ? sizeof(doc->file) : sizeof(me);
+   addr found = 0;
+   if (Map.get(ctx->sources, key, len, &found) == 0 || (module_document)found != doc) {
+      return;
+   }
+   Map.remove(ctx->sources, key, len);
    if (doc->source && doc->source->owner == doc) {
       doc->source->owner = NULL;
    }

@@ -191,12 +191,21 @@ including `d` then `c`, the numbering is `root 0, a 1, c 2, (c's own includes), 
 `walk_root_reversed.anvl`). A document that is reached again (a diamond, a shared leaf) is not dumped again; the `include` record that reached it carries `resolved=<its first number>`, which may
 be a smaller number than the current document's own. The `doc` records are then printed in number order.
 
-**What "the same document" means: identical bytes.** Native identifies a document by a hash of its source bytes
-(64-bit FNV-1a), not by its path. Two includes that name *different paths* with *byte-identical contents* (a
-copy of a file, an empty file named twice) resolve to the **same** document, which keeps the path of the first
-one reached (`coverage/includes/identical_copies.anvl`). This is the rule for a document reached again that is **not** one of its
-own ancestors; an ancestor reached again is a cycle (below). A port compares the bytes (a hash collision between different files is outside the
-contract). Which of two spellings of one path is "first" is decided by the walk above.
+**What "the same document" means: the same file.** Native identifies an included document by the file it was read
+from, the file's identity on the file system (device and inode), never by its path spelling and never by its
+bytes. Two includes that name the *same file* however they spell it (`b.anvl`, `./d/../b.anvl`, a symbolic or hard
+link to it) resolve to the **same** document, which keeps the path of the first one reached
+(`identity_diamond_spellings.anvl`). Two *different files* with byte-identical contents (a copy of a file) are
+**two** documents: each is read, each is numbered, and each resolves its own relative includes from its own
+directory (`identity_two_copies.anvl`, `identity_siblings.anvl`; a copy that includes its own `s/` copy reaches a
+different file each time, so the tree does not contain itself, `identity/t/a.anvl`). Two documents that declare the
+same top-level name are a duplicate identifier whatever their bytes (`identity_two_copies_declaring.anvl`,
+`coverage/includes/identical_copies.anvl`). A port that cannot see file identity (a path-only platform) must
+resolve the path to a canonical one (symbolic links followed) and compare that. This is the rule for a document
+reached again that is **not** one of its own ancestors; an ancestor reached again is a cycle (below). Which of two
+spellings of one path is "first" is decided by the walk above. Until BR-2611-anvl-include-002 (0.14.2-rc) native
+identified a document by a hash of its bytes, which merged distinct files with equal bytes: the second file's
+relative includes were resolved from the first file's directory, and a copy could resolve to an ancestor.
 
 **Cycles.** An include that names a document still being loaded (one of its ancestors in the include chain) is
 `error code=4206` (`ANVL_ERR_INCLUDE_CYCLIC`) and the load fails. A document is identified here by its **normalised
@@ -1112,7 +1121,7 @@ This is how the fuzz harness avoids starting one process per input. A port that 
   after its `@@` line, like the single mode, and the run goes on. The exit status is `0` unless a tool error happened
   (`2`). Diagnostics go to standard error and are empty in a healthy run: the harness counts anything written to standard error, a crash, a timeout or a non-zero exit as a difference.
 - **State**: each input is loaded in a fresh context, as in single mode: nothing carries over from one input to the next
-  (the registry that makes identical bytes one document is per load, so a file included by two *different* inputs is
+  (the registry that makes one file one document is per load, so a file included by two *different* inputs is
   not the same document in both dumps).
 
 ## Differential fuzzing

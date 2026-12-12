@@ -133,7 +133,7 @@ typedef struct anvl_source_i {
     * @param file The file path associated with the error (may be NULL).
     * @param[out] out_err_code Receives a failure code if the error cannot be recorded.
     * @return `ANVL_RES_OK` on success; otherwise `ANVL_RES_ERR`.
-    * @details Looks up the source in the global registry via its content hash and
+    * @details Reaches the owning document through the source's `owner` back-pointer and
     * appends the error to the owning document's context error list.
     */
    anvl_result (*set_error)(anvl_source, anvl_err_code, usize, usize, const char *,

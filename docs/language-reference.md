@@ -317,8 +317,9 @@ include "path/to/file.anvl";
 One quoted path per include, no aliasing and no namespaces — an included document's statements
 merge flat into the including document's own namespace. A name collision between an include and
 the including document (or between two includes) is a hard error, not a silent override. Diamond
-includes (the same file reached via two different paths) are deduplicated by content, not
-re-parsed twice; include cycles are rejected. `$identifier` VarRefs (§4) resolve across the whole
+includes (the same file reached via two different paths, however each is spelled) are loaded once
+and shared, by file, not by content: distinct files are distinct documents even when their bytes are
+identical; include cycles are rejected. `$identifier` VarRefs (§4) resolve across the whole
 merged include graph, not just within one file.
 
 Two rules about the include path (changed in v0.13.0-rc). An `include` that names a **directory** is

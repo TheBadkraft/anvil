@@ -629,10 +629,9 @@ static void test_hdr20_registry_survives_diamond_duplicate_dispose(void) {
    }
 
    module_document base = base_inc->resolved;
-   uint64_t base_hash = Source.hash(base->source);
-   TestBit.is_true(base_hash != 0, "HDR20: base document has a non-zero content hash");
+   TestBit.is_true(base->file.ino != 0, "HDR20: base document recorded the identity of its file");
 
-   module_document found = Registry.find(ctx, base_hash);
+   module_document found = Registry.find(ctx, base->file.dev, base->file.ino);
    TestBit.is_not_null(found,
                        "HDR20: base document is still findable in the registry after the "
                        "diamond re-include's discarded duplicate was disposed");

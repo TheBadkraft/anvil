@@ -22,6 +22,7 @@
 #include "types.h"
 #include "constants.h"
 #include "errors.h"
+#include "internal/files.h"
 // ----------------
 #include <sigma.core/allocator.h>
 #include <sigma/farray.h>
@@ -43,10 +44,10 @@ struct anvl_mod_ctx_t {
    bump_allocator arena; // body-parse node arena, shared across every document in ctx->docs;
                          // NULL until mod_ctx_create_arena runs. See notes/document-body-parse.md
                          // "Arena-backed allocation".
-   map sources;          // content hash (uint64_t) -> module_document, for THIS context only:
-                         // deduplicates a diamond include within one load, and nothing outside it
-                         // (two independent loads of identical text each have their own context).
-                         // Owned by the Registry facade (source_registry.h).
+   map sources;          // file identity (st_dev, st_ino), or a buffer document's own address ->
+                         // module_document, for THIS context only: shares a diamond include (one
+                         // file reached twice) within one load, and nothing else: equal bytes are
+                         // not identity. Owned by the Registry facade (source_registry.h).
    list statements;      // index of every anvl_statement allocated via Source.new_node; does not
                          // own the pointed-to nodes (the arena does) — see "Arena node iteration".
    list values;          // index of every anvl_value allocated via Source.new_node; same non-owning
@@ -215,12 +216,19 @@ struct anvl_mod_doc_t {
    anvl_source source;               // source for the document
    module_context context;           // owning context, set on registration
    string filepath;                  // normalized path to the loaded module
+   struct anvl_file_id file;         // (st_dev, st_ino) of the file it was read from; ino 0: a buffer
    struct anvl_doc_header_t *header; // parsed header metadata
    farray body; // frozen array of anvl_statement pointers (this document's own top-level
                 // statements only, in parse order); NULL until Source.finish_body runs at the
                 // end of a parse. See notes/document-body-parse.md "Document body — accumulate
                 // then freeze".
 };
+// The document's size is load-bearing for speed: 64 bytes made a 4 MB load 1.24x slower than 40 or 56
+// (a heap-layout effect). Do not grow it without re-measuring: see notes/source-identity-registry.md,
+// "Identity is the file, not the bytes".
+#if UINTPTR_MAX == UINT64_MAX
+_Static_assert(sizeof(struct anvl_mod_doc_t) == 56, "module_document size is pinned (see notes/source-identity-registry.md)");
+#endif
 
 /* ---------------------------------------------------------------------- *
  * Internal module function prototypes

@@ -42,7 +42,7 @@ static void source_parse_shebang(anvl_source);
 static bump_allocator source_get_arena(anvl_source, anvl_err_code *);
 
 // Word-wise FNV-1a variant (BR-2609-anvl-003): every registered document's content is hashed
-// unconditionally at load time (mod_ctx_register_doc's registry key, and diamond-include dedup),
+// unconditionally at load time (a cheap content fingerprint; since BR-2611-anvl-include-002 it keys nothing: the registry keys by file),
 // so this runs on every parse, including documents that never include anything (AMP forbids
 // includes outright, but still pays this cost). Processing 8 bytes per multiply instead of 1 cuts
 // the sequential multiply-dependency chain length by 8x -- measured ~8.2x faster on an 813KB

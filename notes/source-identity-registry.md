@@ -143,8 +143,8 @@ Document header scanning and include resolution (see `document-header-scan.md`):
 
 ## Decisions
 
-- Registry key is the source content hash (`source->hash`).
-- Hash collisions accepted as acceptable risk for this stage (FNV-1a 64-bit).
+- ~~Registry key is the source content hash (`source->hash`).~~ **Superseded (BR-2611-anvl-include-002): the key is the file's (st_dev, st_ino), or the buffer document itself.**
+- ~~Hash collisions accepted as acceptable risk for this stage (FNV-1a 64-bit).~~ **Moot: nothing keys on the hash any more.**
 - `module_document` retains a `context` back-pointer for convenience.
 - `module_document` does **not** cache its own hash; `Source.hash(source)` is
   cheap and the source object owns the canonical value.
@@ -175,5 +175,29 @@ Two source-lifecycle bugs were also fixed during the Valgrind pass:
 
 1. `Source.from_file` now frees the intermediate buffer returned by `Files.load` after copying it into the source object.
 2. `doc_load_source` no longer calls `Source.create` when `doc->source` already exists; previously it created a new source object and leaked the old one.
+
+## Identity is the file, not the bytes (BR-2611-anvl-include-002, 0.14.2-rc)
+
+The registry keyed documents by content hash. After BR-2610-anvl-registry-001 the hash had no job left except identity
+(the source -> document back-lookup is `anvl_source_t::owner`), and as identity it was wrong: a second include of a
+*different* file with the same bytes was treated as a diamond and reused the first file's resolved document, so the
+second file's relative includes were resolved from the first file's directory (wrong data) and a copy of a file could
+resolve to an ancestor (a tree that contains itself).
+
+Now `ctx->sources` maps an identity to the document: the file's (st_dev, st_ino) (`module_document::file`, recorded by
+`doc_load_source` from the fstat `Files.load` already makes), or, for a document with no file (a buffer), the document's own
+address, held in the source's `owner` field (`Registry.add` sets it before the key is stored; it is the key the map points at). The keys
+differ in length (16 and 8 bytes), so the two kinds never collide. The map keeps the key pointer, so the file key lives in the document
+(`file`). The buffer key is deliberately a field of the source and not a new field of `module_document`. `sizeof(struct anvl_mod_doc_t)` is 40 bytes on bee9bb8 and v0.14.1-rc and 56 on this branch (the 16-byte `file` identity); a first version with 64 bytes (one more word) slowed the 4 MB `parse_mixed_refs` workload of `bench/parse_validate.c` by 1.24x to 1.30x vs bee9bb8 in the full benchmark (no change in an isolated loop), a heap-layout effect, while the 56-byte version measured neutral on a noisy machine (final speed verdict: a run on a performance core). The size is pinned by a `_Static_assert` in `include/internal/module.h`; if it must grow, re-run the bench comparison on `parse_mixed_refs` first.
+`Registry.find(ctx, dev, ino)` finds a file's document;
+`Registry.remove(ctx, doc)` removes only the document registered under that identity (a discarded duplicate must not evict
+the survivor). `include_load_child` shares a document only when `Registry.find` returns one for the file it just read (a
+diamond, however the path is spelled: symbolic link, hard link, `./`, `../`, absolute); equal bytes in another file are a
+new document. `Source.hash` is still computed and a zero hash is still an invalid source; nothing keys on it.
+
+Consequences worth knowing: (1) two files that both declare `a` are a duplicate identifier (4053) even when their bytes are
+equal, so `coverage/includes/identical_copies.anvl` now reports 4053; (2) `ANVL_ERR_SOURCE_ALREADY_LOADED` (9005) now means "the
+same file, or the same document, registered twice"; its message text still says "identical content" and is unreachable through
+the public API (every public load has its own context).
 
 ## End of Line
