@@ -331,6 +331,11 @@ anvil_statement anvil_document_find_statement(anvil_document doc, const char *na
    if (!doc || !doc->ctx || !doc->ctx->identifiers || !name) {
       return NULL;
    }
+   // A load that failed finds nothing, whatever phase failed (a handle of an included document has no error of its own,
+   // so the context's error list decides); the statements captured before the error are in anvil_document_get_statements.
+   if (doc->error != ANVIL_OK || (doc->ctx->errors && List.size(doc->ctx->errors) > 0)) {
+      return NULL;
+   }
    addr val = 0;
    if (!Map.get(doc->ctx->identifiers, name, strlen(name), &val)) {
       return NULL;

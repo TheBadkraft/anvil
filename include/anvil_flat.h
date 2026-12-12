@@ -199,7 +199,8 @@ size_t anvil_error_get_source(anvil_error err, char *buf, size_t buflen);
  * @param doc The document to search.
  * @param name The statement's declared name.
  * @return The statement handle, or NULL if doc/name is NULL, doc failed to
- * load, or no top-level statement has that name.
+ * load, or no top-level statement has that name. A load that failed finds nothing, whatever phase failed; the statements
+ * captured before the error stay available through anvil_document_get_statements.
  */
 anvil_statement anvil_document_find_statement(anvil_document doc, const char *name);
 
