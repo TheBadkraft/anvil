@@ -416,7 +416,10 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index);
  * anvil_document_find_statement's by-name-lookup contract, one level down —
  * the missing sibling to anvil_value_get_statement's positional access, the
  * same get/find pairing anvil_document_get_attribute/find_attribute already
- * has.
+ * has. One difference: it scans an object value's own fields, so on a value taken
+ * from the captured statements of a failed document it still answers for that
+ * object's fields. That is deliberate: the captured content is exposed data, and
+ * only the document-level name lookup is closed on a failed load.
  * @param val The object to search.
  * @param key The field's declared name.
  * @return The statement handle, or NULL if val isn't an OBJECT, val/key is
