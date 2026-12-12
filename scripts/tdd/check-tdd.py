@@ -368,9 +368,48 @@ class PyPackageAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
+ASSERTION_TYPES = ("AssertionError", "AssertionFailedError", "ComparisonFailure", "MultipleFailuresError")
+
+
+def junit_kind(element, ty):
+    """k of a failed JUnit XML case. Gradle writes <failure> for a throwable that is an assertion (java.lang.AssertionError,
+    org.opentest4j.AssertionFailedError and their subclasses) and <error> for any other; the type is read as well, so a
+    report from another writer that puts an NPE in <failure> is still an error. A custom subclass of an assertion error
+    keeps its element: <failure> with a type outside java.*, javax.*, jdk.* and kotlin.* is an assertion."""
+    if element != "failure":
+        return "error"
+    if ty.endswith(ASSERTION_TYPES) or not ty:
+        return "assertion"
+    return "error" if ty.startswith(("java.", "javax.", "jdk.", "kotlin.")) else "assertion"
+
+
 def parse_junit_xml(texts):
-    """STUB (RED): JUnit XML report texts -> {id: {s, k, m}}."""
-    return {}
+    """JUnit XML report texts (one per test class) -> {"Class::method()": {s, k, m}}.
+
+    pass | skip | fail; a failure of any case is never hidden by another record of the same id (a repeated or a teardown
+    record), and an error is not downgraded to an assertion. A skipped or disabled case is `skip`: never a pass."""
+    import xml.etree.ElementTree as ET
+    rank = {"pass": 0, "skip": 1, "assertion": 2, "error": 3}
+    tests, strength = {}, {}
+    for text in texts:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            continue
+        for case in root.iter("testcase"):
+            tid = "%s::%s" % (case.get("classname", ""), case.get("name", ""))
+            rec, key = {"s": "pass"}, "pass"
+            for child in case:
+                if child.tag in ("failure", "error"):
+                    k = junit_kind(child.tag, child.get("type", ""))
+                    if rank[k] >= rank[key]:
+                        rec = {"s": "fail", "k": k, "m": ((child.get("type") or "") + ": " + (child.get("message") or "")).strip(": ")[:200]}
+                        key = k
+                elif child.tag == "skipped" and rank[key] < rank["skip"]:
+                    rec, key = {"s": "skip"}, "skip"
+            if tid not in tests or rank[key] > strength[tid]:
+                tests[tid], strength[tid] = rec, rank[key]
+    return tests
 
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
