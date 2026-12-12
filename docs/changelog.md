@@ -25,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after its user, a replaced base, a nested `set_base` (refused at once, writer code 23, never reaching `emit`), the stop and continue
   paths, and a repair-and-emit-again sequence. No product behaviour changes. `conformance/FORMAT.md` documents the order.
 
+- **FR-2612-anvl-conformance-003 (the corpus pins what a failed document exposes).** A load that fails keeps what it captured before
+  the error (the header of `anvil_document_get_statements` says so), and a port that exposed an empty document instead went unnoticed because
+  `anvil-dump` printed only the error record of a failed load. New opt-in flag `anvil-dump --failed-document` prints, for a failed load, the
+  document records of what the public API exposes (statements, values, attributes, module attributes, resolved includes, each document the root
+  reaches, and `body none` where the body was never parsed) in the record forms of a successful dump, then the error records; it combines with
+  `--max-expanded` and `--identity`, announces itself with one record (`failed-document exposed`, after `input-bytes`) and changes no dump
+  made without it. New corpus `conformance/cases/failed-document/` (57 inputs, written by `conformance/seed/gen_failed_document.py`): a syntax error
+  mid-body, in an object and at the end of input, an unexpected `}`, NUL bytes, a missing base, a duplicate name, a reference cycle, a nested base
+  (4022), the expansion budget (4055), every include failure (missing 4204, self and cycle 4206, a path over the limit 9002, an include after a
+  statement 4201), a failing child and grandchild, header errors after module attributes, and nesting 4023. A new unit suite, `test_failed_document`,
+  states the same facts through the public API only (and checks the corpus dumps against that walk). The rules (a statement is captured whole
+  or not at all; resolver errors leave the whole body; a header error leaves the module attributes and no body; includes parse root first and stop
+  at the first failure) are in `conformance/FORMAT.md`, "A failed document". `check-dump-valgrind` now runs every directory with the options
+  `check-conformance` uses (both read `scripts/conformance-opts.sh`), which fixes it missing `--identity`. No product code changed.
+
 - **FR-2611-anvl-js-v014-002 part c (an opt-in expansion budget).** Shared acyclic `$` references are legal and cheap to parse, but a
   walk of the resolved tree expands them: a 746-byte document of 21 statements, each holding its predecessor twice, has 2^22 values to
   visit, and error 4054 does not apply to it. A new load option, `anvil_load_options.max_expanded_nodes`, passed with the new
