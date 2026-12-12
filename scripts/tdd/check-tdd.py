@@ -368,6 +368,11 @@ class PyPackageAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
+def parse_junit_xml(texts):
+    """STUB (RED): JUnit XML report texts -> {id: {s, k, m}}."""
+    return {}
+
+
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
 
 

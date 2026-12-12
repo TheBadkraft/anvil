@@ -1557,5 +1557,42 @@ class PackageOutputAndPlugin(PkgBase):
         self.assertIn("-11", " | ".join(rec["reasons"]))
 
 
+class JunitXmlParser(unittest.TestCase):
+    def parse(self, body):
+        return ct.parse_junit_xml(['<testsuite name="fx.T" tests="1">%s</testsuite>' % body])
+
+    def test_a_passing_case(self):
+        self.assertEqual(self.parse('<testcase name="a()" classname="fx.T" time="0.1"/>'), {"fx.T::a()": {"s": "pass"}})
+
+    def test_a_failure_element_is_an_assertion_and_an_error_element_is_not(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"><failure message="expected: 1" type="org.opentest4j.AssertionFailedError">x</failure></testcase>'
+                       '<testcase name="b()" classname="fx.T"><error message="boom" type="java.lang.IllegalStateException">x</error></testcase>')
+        self.assertEqual((t.get("fx.T::a()", {}).get("s"), t.get("fx.T::a()", {}).get("k")), ("fail", "assertion"))
+        self.assertEqual((t.get("fx.T::b()", {}).get("s"), t.get("fx.T::b()", {}).get("k")), ("fail", "error"))
+
+    def test_the_type_decides_when_a_failure_element_names_a_plain_exception(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="java.lang.NullPointerException">x</failure></testcase>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("k"), "error")
+
+    def test_assertion_error_and_junit_subclasses_are_assertions(self):
+        for ty in ("java.lang.AssertionError", "org.opentest4j.AssertionFailedError", "org.opentest4j.MultipleFailuresError",
+                   "org.junit.ComparisonFailure", "junit.framework.AssertionFailedError", "org.junit.ComparisonFailure"):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "assertion", ty)
+
+    def test_a_skipped_case_is_a_skip_never_a_pass(self):
+        self.assertEqual(self.parse('<testcase name="a()" classname="fx.T"><skipped/></testcase>'), {"fx.T::a()": {"s": "skip"}})
+
+    def test_a_failure_wins_over_a_repeated_pass(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"/><testcase name="a()" classname="fx.T"><error type="java.io.IOException"/></testcase>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("s"), "fail")
+        t = self.parse('<testcase name="a()" classname="fx.T"><error type="java.io.IOException"/></testcase><testcase name="a()" classname="fx.T"/>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("s"), "fail")
+
+    def test_malformed_xml_is_skipped_not_fatal(self):
+        self.assertEqual(ct.parse_junit_xml(["<testsuite", '<testsuite><testcase name="a()" classname="fx.T"/></testsuite>']),
+                         {"fx.T::a()": {"s": "pass"}})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
