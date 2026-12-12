@@ -449,6 +449,7 @@ With `--identity` the `value` records carry `id=N` as in "Identity mode" (number
   body, every include shows `body none`. After a failing child, the children before it are complete, the child that failed
   shows what it captured (its public handle reports no error: the error belongs to the load), and the ones after it show `body none`.
   A failing grandchild is the same, one level down.
+- `anvil_document_find_statement` finds nothing on a failed load, whatever the phase and from any document's handle; the captured statements are available only through the statement iterator.
 - The `error` records are the ones of a plain dump, last. `source` names the document of the error as always.
 
 `make check-conformance` runs every input of `cases/failed-document/` with `--failed-document` (and `--max-expanded N` for an input
