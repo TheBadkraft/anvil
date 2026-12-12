@@ -199,7 +199,8 @@ size_t anvil_error_get_source(anvil_error err, char *buf, size_t buflen);
  * @param doc The document to search.
  * @param name The statement's declared name.
  * @return The statement handle, or NULL if doc/name is NULL, doc failed to
- * load, or no top-level statement has that name.
+ * load, or no top-level statement has that name. A load that failed finds nothing, whatever phase failed; the statements
+ * captured before the error stay available through anvil_document_get_statements.
  */
 anvil_statement anvil_document_find_statement(anvil_document doc, const char *name);
 
@@ -415,7 +416,10 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index);
  * anvil_document_find_statement's by-name-lookup contract, one level down —
  * the missing sibling to anvil_value_get_statement's positional access, the
  * same get/find pairing anvil_document_get_attribute/find_attribute already
- * has.
+ * has. One difference: it scans an object value's own fields, so on a value taken
+ * from the captured statements of a failed document it still answers for that
+ * object's fields. That is deliberate: the captured content is exposed data, and
+ * only the document-level name lookup is closed on a failed load.
  * @param val The object to search.
  * @param key The field's declared name.
  * @return The statement handle, or NULL if val isn't an OBJECT, val/key is
