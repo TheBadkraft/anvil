@@ -1,0 +1,9 @@
+anvil-dump 2
+mode document
+input-bytes 21
+failed-document exposed
+status error
+dialect ERROR
+doc 0 path="<root>" dialect=ERROR bytes=21
+  body none
+error code=2011 name=ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT category=2 category-name=ANVIL_ERR_HEADER line=1 column=1 source="" message="Shebang dialect not recognized (must be #!aml, #!amp, or #!asl)"

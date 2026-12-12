@@ -1,0 +1,9 @@
+anvil-dump 2
+mode document
+input-bytes 50
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=50
+  body none
+error code=4204 name=ANVL_ERR_INCLUDE_FILE_NOT_FOUND category=3 category-name=ANVIL_ERR_INCLUDE line=1 column=1 source="" message="Included file not found"

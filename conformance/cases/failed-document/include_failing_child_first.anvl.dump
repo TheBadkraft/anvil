@@ -1,0 +1,15 @@
+anvil-dump 2
+mode document
+input-bytes 70
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=70
+  include decl-span=0-39 decl="include \"child_syntax_error_first.anvl\"" path-span=8-39 path="\"child_syntax_error_first.anvl\"" resolved=1
+  include decl-span=41-60 decl="include \"leaf.anvl\"" path-span=49-60 path="\"leaf.anvl\"" resolved=2
+  stmt kind=ASSIGN name="x" name-span=62-63 base="" base-span=none attrs=0
+    value type=NUMERIC span=67-68 text="1" kind=integer overflow=0 i64=1
+doc 1 path="child_syntax_error_first.anvl" dialect=AML bytes=18
+doc 2 path="leaf.anvl" dialect=AML bytes=20
+  body none
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=8 source="child_syntax_error_first.anvl" message="Expected ';' to end the statement"

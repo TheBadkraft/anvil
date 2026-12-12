@@ -1,0 +1,18 @@
+anvil-dump 2
+mode document
+input-bytes 58
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=58
+  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=0
+    value type=VARREF span=5-13 text="$nothere" target="nothere" public=NULL resolved=0
+  stmt kind=ASSIGN name="b" name-span=15-16 base="" base-span=none attrs=0
+    value type=NUMERIC span=20-21 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="c" name-span=23-24 base="nobase" base-span=27-33 attrs=0
+    value type=OBJECT span=37-48 text="{ q := 1; }" count=1
+      stmt kind=ASSIGN name="q" name-span=39-40 base="" base-span=none attrs=0
+        value type=NUMERIC span=44-45 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="d" name-span=50-51 base="" base-span=none attrs=0
+    value type=NUMERIC span=55-56 text="2" kind=integer overflow=0 i64=2
+error code=4051 name=ANVL_ERR_RESOLVER_MISSING_BASE category=5 category-name=ANVIL_ERR_RESOLVE line=0 column=0 source="" message="Base identifier not found in document"

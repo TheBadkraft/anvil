@@ -13,6 +13,7 @@ set -u
 mode=$1
 dump=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 root=$(cd "$(dirname "$0")/.." && pwd)
+. "$root/scripts/conformance-opts.sh"
 cd "$root/conformance/cases" || exit 2
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -31,6 +32,9 @@ while IFS= read -r input; do
    opts=
    case $input in expansion-budget/*.limit-[0-9]*) n=${input#*.limit-}; opts="--max-expanded ${n%%.*}";; *.frag) opts=--fragment;; *.wscript) opts=--writer-script;; *.bscript) opts=--builder-script;; *.sscript) opts=--schema-script;; esac
    total=$((total + 1))
+   # The options of every directory are in scripts/conformance-opts.sh, shared with check-dump-valgrind.sh (cases/failed-document
+   # runs with --failed-document); this overrides the case above, which is kept so that this change stays a small hunk.
+   opts=$(conformance_opts "$input")
    "$dump" $opts "$input" > "$tmp/out" 2> "$tmp/err"
    rc=$?
    if [ -s "$tmp/err" ] || [ $rc -ne 0 ]; then
