@@ -423,8 +423,31 @@ class GradleAdapter(Adapter):
     tests = ["src/test/"]
     test_inputs = ["vendor/anvil"]
 
+    def command(self, work, opts):
+        wrapper = os.path.join(work, "gradlew")
+        if os.path.isfile(wrapper):
+            base = ["sh", wrapper]
+        elif opts.gradle and os.path.isfile(opts.gradle):
+            base = [opts.gradle]
+        else:
+            raise SetupError("the repo has no ./gradlew at this commit and --gradle %s (CHECK_TDD_GRADLE) is not a gradle binary" % (opts.gradle or "is not given"))
+        return base + ["--no-daemon", "--no-build-cache", "--no-configuration-cache", "--console=plain"] + list(opts.gradle_arg) + [opts.gradle_task]
+
     def run(self, work, opts):
-        return {"ran": False, "tests": {}, "note": "gradle adapter not implemented"}
+        env = dict(os.environ)
+        env.setdefault("GRADLE_OPTS", "-Xmx1g -XX:MaxMetaspaceSize=512m")
+        p = run_suite(self.command(work, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+        results = os.path.join(work, "build", "test-results", opts.gradle_task.rsplit(":", 1)[-1])
+        texts = []
+        if os.path.isdir(results):
+            for name in sorted(os.listdir(results)):
+                if name.endswith(".xml"):
+                    with open(os.path.join(results, name), encoding="utf-8", errors="replace") as f:
+                        texts.append(f.read())
+        tests = parse_junit_xml(texts)
+        out = (p.stdout or "") + (p.stderr or "")
+        note = "" if tests else "gradle produced no test report (exit %d): %s" % (p.returncode, out[-300:].strip())
+        return {"ran": bool(tests), "tests": tests, "note": note}
 
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter}
