@@ -446,6 +446,9 @@ class GradleAdapter(Adapter):
                         texts.append(f.read())
         tests = parse_junit_xml(texts)
         out = (p.stdout or "") + (p.stderr or "")
+        if p.returncode != 0 and "There were failing tests" not in out:
+            tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
+            tests["<build>"] = {"s": "fail", "k": "build", "m": "gradle exit %d without a failing test (compile error, crash, setup): %s" % (p.returncode, tail)}
         note = "" if tests else "gradle produced no test report (exit %d): %s" % (p.returncode, out[-300:].strip())
         return {"ran": bool(tests), "tests": tests, "note": note}
 
