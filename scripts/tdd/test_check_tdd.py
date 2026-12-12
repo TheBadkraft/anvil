@@ -1654,6 +1654,13 @@ class JunitXmlParser(unittest.TestCase):
         self.assertEqual(ct.parse_junit_xml(["<testsuite", '<testsuite><testcase name="a()" classname="fx.T"/></testsuite>']),
                          {"fx.T::a()": {"s": "pass"}})
 
+    def test_the_message_names_the_type_once(self):
+        both = self.parse('<testcase name="a()" classname="fx.T"><failure message="org.opentest4j.AssertionFailedError: expected: 1" type="org.opentest4j.AssertionFailedError"/></testcase>')
+        self.assertEqual(both["fx.T::a()"]["m"], "org.opentest4j.AssertionFailedError: expected: 1")
+        bare = self.parse('<testcase name="a()" classname="fx.T"><error message="boom" type="java.lang.IllegalStateException"/></testcase>')
+        self.assertEqual(bare["fx.T::a()"]["m"], "java.lang.IllegalStateException: boom")
+
+
 
 class GradleAdapterPaths(unittest.TestCase):
     def test_classifies_main_test_and_the_vendored_pin(self):
