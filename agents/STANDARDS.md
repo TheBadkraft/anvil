@@ -74,7 +74,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      each commit's pin). `pypackage` needs a python that has pytest: `--python PATH` or `CHECK_TDD_PYTHON`
      (else `<repo>/.venv/bin/python`).
    - A branch that touches `scripts/tdd/` runs the checker's own tooling suite, whose `pypackage` fixture tests need that
-     python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvil.py's `.venv/bin/python`). Without it those
+     python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvl-py-binding's `.venv/bin/python`). Without it those
      tests fail, naming the variable.
    - `OK (skipped=N)` from the checker's own suite is not a pass: a skipped test proved nothing. Fix the setup and rerun.
 

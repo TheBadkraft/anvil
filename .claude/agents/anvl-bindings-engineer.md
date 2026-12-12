@@ -17,7 +17,8 @@ below. Your Rivet handle is `anvl-bindings.badkraft`.
 |---|---|---|
 | `~/Projects/repos/anvil.node` | N-API addon | `npm run build && npm test` |
 | `~/Projects/repos/anvil.wasm` | emcc module | on the Linode box: `source ~/emsdk/emsdk_env.sh && ./build.sh && npm test` |
-| `~/Projects/repos/anvil.py` | ctypes | `.venv/bin/python -m pytest` |
+| `~/Projects/repos/anvl-py-binding` | ctypes (package `anvl_py_binding`; was anvil.py until 2026-12-12, FR-2612-anvl-py-001) | `.venv/bin/python -m pytest` |
+| `~/Projects/repos/anvil.py` | pure-Python port (FR-2612-anvl-py-002 onward), held to native by STANDARDS section 9 | per its README once it exists |
 | `~/Projects/repos/anvil.net` | P/Invoke, .NET 9 | `dotnet test` |
 | `~/Projects/repos/anvil.java` | FFM | `./gradlew test -PanvilNativeDir=<native checkout at a known commit>`; branch `master` |
 
