@@ -1,0 +1,22 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 76
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=76
+  stmt kind=ASSIGN name="n" name-span=6-7 base="" base-span=none attrs=0
+    value type=NUMERIC span=11-12 text="7" kind=integer overflow=0 i64=7 id=1
+  stmt kind=ASSIGN name="m" name-span=14-15 base="" base-span=none attrs=0
+    value type=VARREF span=19-21 text="$n" target="n" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1
+  stmt kind=ASSIGN name="o" name-span=23-24 base="" base-span=none attrs=0
+    value type=VARREF span=28-30 text="$m" target="m" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1
+  stmt kind=ASSIGN name="arr" name-span=32-35 base="" base-span=none attrs=0
+    value type=ARRAY span=39-53 text="[ $n, $o, $m ]" count=3 id=2
+      value type=VARREF span=41-43 text="$n" target="n" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1
+      value type=VARREF span=45-47 text="$o" target="o" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1
+      value type=VARREF span=49-51 text="$m" target="m" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1
+  stmt kind=ASSIGN name="obj" name-span=55-58 base="" base-span=none attrs=0
+    value type=OBJECT span=62-74 text="{ p := $o; }" count=1 id=3
+      stmt kind=ASSIGN name="p" name-span=64-65 base="" base-span=none attrs=0
+        value type=VARREF span=69-71 text="$o" target="o" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=11-12 id=1

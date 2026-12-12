@@ -1,0 +1,4 @@
+include "diamond_b.anvl";
+include "diamond_c.anvl";
+r := $d;
+s := { x := $d; };

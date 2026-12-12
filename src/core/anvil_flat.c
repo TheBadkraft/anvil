@@ -37,6 +37,16 @@
 #include <sigma/query.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__has_include)
+#if __has_include(<sys/random.h>)
+#include <sys/random.h>
+#define ANVL_HAVE_GETRANDOM 1
+#endif
+#endif
 
 struct anvil_document_t {
    module_context ctx;
@@ -797,6 +807,102 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index) {
    anvl_statement stmt = NULL;
    List.get(v->object.statements, index, (object *)&stmt);
    return (anvil_statement)stmt;
+}
+
+// Identity is the address of the resolved value node. A `$` reference aliases its target's node
+// (varref.resolved) and an inherited field is the base's own statement, so every handle on one value,
+// however it was reached, derefs to one node; and every node of a loaded document lives in that
+// document's arena, so a node of another document (or another load of the same text) is another address.
+bool anvil_value_same_as(anvil_value a, anvil_value b) {
+   if (!a || !b) {
+      return false;
+   }
+   if (a == b) { // a handle is the same as itself, even an unresolved reference
+      return true;
+   }
+   anvl_value da = deref_varref((anvl_value)a);
+   return da && da == deref_varref((anvl_value)b);
+}
+
+// The id is a keyed bijective mix of the resolved value node's address. The address is the identity
+// anvil_value_same_as compares; the mix keeps it unique (every step below is invertible modulo 2^64, so two
+// nodes never share an id and equal ids are exactly same_as) while hiding it: the keys are random per process,
+// so an id leaks no address (a host may hand ids to untrusted clients), is different on every run, and is
+// stable for the process. It is not cryptographic. Free: no field in the 64-byte node, no work at parse time.
+static struct {
+   uint64_t k1, k2, k3; // k2 and k3 are odd: multiplying by an odd number is a bijection
+} g_id_keys;
+static _Atomic int g_id_keys_state; // 0 not set, 1 being set, 2 ready
+
+static uint64_t id_splitmix(uint64_t *x) { // only for the fallback seed
+   uint64_t z = (*x += 0x9E3779B97F4A7C15ULL);
+   z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+   z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+   return z ^ (z >> 31);
+}
+
+// Fills 24 random bytes: getrandom, else /dev/urandom, else a splitmix stream seeded from the clock, the
+// process and the stack and heap layout. Never leaves a key zero or derived from a bare node address.
+static void id_random_bytes(uint64_t out[3]) {
+#ifdef ANVL_HAVE_GETRANDOM
+   if (getrandom(out, 3 * sizeof out[0], 0) == (ssize_t)(3 * sizeof out[0])) {
+      return;
+   }
+#endif
+   FILE *f = fopen("/dev/urandom", "rb");
+   if (f) {
+      size_t got = fread(out, sizeof out[0], 3, f);
+      fclose(f);
+      if (got == 3) {
+         return;
+      }
+   }
+   struct timespec ts = {0, 0};
+   (void)clock_gettime(CLOCK_REALTIME, &ts);
+   int local = 0;
+   void *heap = malloc(1);
+   uint64_t seed = (uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 20) ^ ((uint64_t)getpid() << 40) ^
+                   (uint64_t)(uintptr_t)&local ^ ((uint64_t)(uintptr_t)heap << 7) ^ (uint64_t)(uintptr_t)&g_id_keys;
+   free(heap);
+   for (int i = 0; i < 3; i++) {
+      out[i] = id_splitmix(&seed);
+   }
+}
+
+static void id_keys_init(void) {
+   int expect = 0;
+   if (atomic_compare_exchange_strong_explicit(&g_id_keys_state, &expect, 1, memory_order_acquire, memory_order_acquire)) {
+      uint64_t r[3] = {0, 0, 0};
+      id_random_bytes(r);
+      g_id_keys.k1 = r[0];
+      g_id_keys.k2 = r[1] | 1;
+      g_id_keys.k3 = r[2] | 1;
+      atomic_store_explicit(&g_id_keys_state, 2, memory_order_release);
+      return;
+   }
+   while (atomic_load_explicit(&g_id_keys_state, memory_order_acquire) != 2) { // another thread is setting them: a few microseconds
+   }
+}
+
+static uint64_t id_mask(uint64_t x) {
+   if (atomic_load_explicit(&g_id_keys_state, memory_order_acquire) != 2) {
+      id_keys_init();
+   }
+   x ^= g_id_keys.k1;
+   x *= g_id_keys.k2;
+   x ^= x >> 31;
+   x *= g_id_keys.k3;
+   x ^= x >> 29;
+   return x;
+}
+
+bool anvil_value_get_id(anvil_value val, uint64_t *out) {
+   anvl_value v = deref_varref((anvl_value)val);
+   if (!v || !out) {
+      return false;
+   }
+   *out = id_mask((uint64_t)(uintptr_t)v);
+   return true;
 }
 
 anvil_statement anvil_value_find_statement(anvil_value val, const char *key) {

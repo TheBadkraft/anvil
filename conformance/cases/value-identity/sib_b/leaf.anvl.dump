@@ -1,0 +1,13 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 27
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=27
+  stmt kind=ASSIGN name="w" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-16 text="{ x := 1; }" count=1 id=1
+      stmt kind=ASSIGN name="x" name-span=7-8 base="" base-span=none attrs=0
+        value type=NUMERIC span=12-13 text="1" kind=integer overflow=0 i64=1 id=2
+  stmt kind=ASSIGN name="q" name-span=18-19 base="" base-span=none attrs=0
+    value type=VARREF span=23-25 text="$w" target="w" public=OBJECT resolved=1 resolved-doc=0 resolved-span=5-16 id=1

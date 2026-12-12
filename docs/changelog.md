@@ -171,6 +171,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Fix for every adapter:** the suite's output is decoded as UTF-8 with replacement in any locale (a suite that printed bytes
     that are not UTF-8 crashed the checker with exit 1, the FAIL code). An OS, decoding or git failure while running a suite is now
     exit 2 with a message, never exit 1. Plugin fixture tests cover a strict XPASS, a teardown error and a segfault (crash).
+
+- **FR-2611-anvl-api-001 (element identity in the public ABI).** Two new calls on the value handle, flat and appended to the end of the
+  `Value` vtable (`Value.same_as`, `Value.get_id`; no existing slot moves; exports 178 -> 180): `bool anvil_value_same_as(a, b)` is true
+  exactly when both handles denote the same resolved value of the same loaded document, and `bool anvil_value_get_id(val, uint64_t *out)`
+  writes an opaque 64-bit id, equal for two handles exactly when `same_as` is true, so a walker can memoise shared `$` targets in a hash
+  table (the doubling shape `w1 := { and := [ $w0, $w0 ]; }; ...` to depth 20 is walked with 42 visits, not 2^20). References to one
+  target (in fields, arrays, tuples, through a reference to a reference, scalar targets), the target's own handle, and a field inherited
+  from a base are all the same value; equal but distinct values, two documents and two loads of the same text are not. A `NULL` argument
+  gives `false`. A handle with no value (an unresolved reference) has no id (`false`, nothing written) and is the same only as itself.
+  The semantics are anvil.js's `node.sameAs` and `node.id`; the numbers differ. The id is a keyed bijective mix of the value node's
+  address (random keys per process, set once and thread-safely from `getrandom`, then `/dev/urandom`, then a seeded fallback): unique
+  among live documents, stable for the document's life, never an address (a host may hand it to an untrusted client), free (no parse,
+  resolve or writer path changed), and not dense, not ordered, different on every run. Never persist, compare across processes or
+  compute with one. No new error code. New suite `test/unit/test_element_identity.c` (18 tests: SA01-SA09, ID01-ID07, WK01-WK02), a
+  `check-tsan` mode `ids` (the process's first `get_id` calls made concurrently), and `docs/getting-started.md` section 5 documents both calls.
+- **Identity in the conformance corpus.** `anvil-dump --identity` (opt-in; dump version stays 2; no existing dump changes) adds
+  `identity first-visit` and `id=N` to every value record: the canonical number of the distinct value the record denotes, in the
+  order the dump first meets it (a reference is numbered as its target; an unresolved one is `id=none`). The corpus
+  `conformance/cases/value-identity/` (shared targets in fields, arrays and tuples, reference chains, inheritance, the doubling
+  shape, a diamond include, two byte-identical files in two directories that each include their own different file, so their values are distinct, a fragment) runs in this mode, so a port's identity behaviour is
+  byte-checkable against Native; `conformance/FORMAT.md` has the rules ("Identity mode").
+
 - `bench/parse_validate.c`: the `shapes_*` workloads (`BENCH_SHAPES=1`) for the shapes above, and `RSV16`-`RSV24` in `test/unit/test_resolver.c`
   (merge order, 4022, 4054 positions, plain chains, 4050, and four time bounds).
 

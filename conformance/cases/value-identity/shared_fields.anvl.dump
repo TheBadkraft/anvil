@@ -1,0 +1,23 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 89
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=89
+  stmt kind=ASSIGN name="t" name-span=6-7 base="" base-span=none attrs=0
+    value type=OBJECT span=11-22 text="{ k := 1; }" count=1 id=1
+      stmt kind=ASSIGN name="k" name-span=13-14 base="" base-span=none attrs=0
+        value type=NUMERIC span=18-19 text="1" kind=integer overflow=0 i64=1 id=2
+  stmt kind=ASSIGN name="u" name-span=24-25 base="" base-span=none attrs=0
+    value type=OBJECT span=29-69 text="{ a := $t; b := $t; c := { d := $t; }; }" count=3 id=3
+      stmt kind=ASSIGN name="a" name-span=31-32 base="" base-span=none attrs=0
+        value type=VARREF span=36-38 text="$t" target="t" public=OBJECT resolved=1 resolved-doc=0 resolved-span=11-22 id=1
+      stmt kind=ASSIGN name="b" name-span=40-41 base="" base-span=none attrs=0
+        value type=VARREF span=45-47 text="$t" target="t" public=OBJECT resolved=1 resolved-doc=0 resolved-span=11-22 id=1
+      stmt kind=ASSIGN name="c" name-span=49-50 base="" base-span=none attrs=0
+        value type=OBJECT span=54-66 text="{ d := $t; }" count=1 id=4
+          stmt kind=ASSIGN name="d" name-span=56-57 base="" base-span=none attrs=0
+            value type=VARREF span=61-63 text="$t" target="t" public=OBJECT resolved=1 resolved-doc=0 resolved-span=11-22 id=1
+  stmt kind=ASSIGN name="lost" name-span=71-75 base="" base-span=none attrs=0
+    value type=VARREF span=79-87 text="$nothere" target="nothere" public=NULL resolved=0 id=none

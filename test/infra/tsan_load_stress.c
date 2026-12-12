@@ -22,10 +22,17 @@
  *                                must be include error 4206), and a      *
  *                                diamond spelled several ways (clean)    *
  *                                BR-2611-anvl-include-001                *
+ *   tsan_load_stress ids         one shared document; every thread, at a  *
+ *                                barrier, makes the process's FIRST      *
+ *                                anvil_value_get_id calls at once: all   *
+ *                                must agree on the id of one value, and  *
+ *                                none may be the node address            *
+ *                                FR-2611-anvl-api-001                    *
  * ********************************************************************** */
 #include "anvil_flat.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +45,9 @@ static atomic_int g_failures;
 static const char *g_mode;
 static pthread_barrier_t g_barrier;
 static char g_dir[256];
+static anvil_document g_shared;
+static uint64_t g_first_id;
+static atomic_int g_first_set;
 static const char *const g_cycle_files[] = {"self.anvl", "lnk.anvl", "hard.anvl", "hard2.anvl", "ok.anvl",
                                             "k1.anvl", "k2.anvl", "leaf.anvl", NULL};
 
@@ -151,6 +161,28 @@ static void *worker(void *arg) {
          if (d) {
             anvil_dispose(d);
          }
+      } else if (strcmp(g_mode, "ids") == 0) {
+         anvil_value v = anvil_statement_get_value(anvil_document_find_statement(g_shared, "t"));
+         pthread_barrier_wait(&g_barrier); // every thread asks at once; only round 0 is the first call of the process
+         uint64_t a = 0, b = 0;
+         if (!anvil_value_get_id(v, &a) || !anvil_value_get_id(v, &b) || a != b) {
+            fail("get_id is not stable", id, r);
+         }
+         if (a == (uint64_t)(uintptr_t)v) {
+            fail("get_id returned the node address", id, r);
+         }
+         int expect = 0;
+         if (atomic_compare_exchange_strong(&g_first_set, &expect, 1)) {
+            g_first_id = a;
+            atomic_store(&g_first_set, 2);
+         } else {
+            while (atomic_load(&g_first_set) != 2) {
+            }
+            if (a != g_first_id) {
+               fail("threads disagree on the id of one value", id, r);
+            }
+         }
+         pthread_barrier_wait(&g_barrier);
       } else if (strcmp(g_mode, "asl") == 0) { // only run when built with WITH_ASL=1
          snprintf(text, sizeof(text),
                   "#!asl\nf%d_r%d (a, b = %d) => { var x = a + b * 2; return x; };\n", id, r, r);
@@ -196,12 +228,19 @@ static void *worker(void *arg) {
 int main(int argc, char **argv) {
    g_mode = argc > 1 ? argv[1] : "different";
    if (strcmp(g_mode, "different") && strcmp(g_mode, "identical") && strcmp(g_mode, "diamond") &&
-       strcmp(g_mode, "cycle") && strcmp(g_mode, "asl")) {
-      fprintf(stderr, "usage: %s different|identical|diamond|cycle|asl\n", argv[0]);
+       strcmp(g_mode, "cycle") && strcmp(g_mode, "asl") && strcmp(g_mode, "ids")) {
+      fprintf(stderr, "usage: %s different|identical|diamond|cycle|asl|ids\n", argv[0]);
       return 2;
    }
    if (strcmp(g_mode, "cycle") == 0) {
       cycle_setup();
+   }
+   if (strcmp(g_mode, "ids") == 0) {
+      const char *text = "#!aml\nt := { k := 1; };\n";
+      g_shared = anvil_load_buffer(text, strlen(text));
+      if (!g_shared || anvil_has_errors(g_shared)) {
+         return 2;
+      }
    }
    pthread_barrier_init(&g_barrier, NULL, THREADS);
    pthread_t threads[THREADS];
@@ -213,6 +252,9 @@ int main(int argc, char **argv) {
    }
    if (strcmp(g_mode, "cycle") == 0) {
       cycle_cleanup();
+   }
+   if (g_shared) {
+      anvil_dispose(g_shared);
    }
    int failures = atomic_load(&g_failures);
    printf("tsan_load_stress %s: %d threads x %d rounds, %d failures\n", g_mode, THREADS, ROUNDS,

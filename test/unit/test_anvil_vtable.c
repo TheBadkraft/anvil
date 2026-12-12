@@ -84,6 +84,8 @@ static void test_vt03_value_matches_flat(void) {
                    "VT03: Value.get_bytes is anvil_value_get_bytes");
    TestBit.is_true(Value.get_blob_tag == anvil_value_get_blob_tag,
                    "VT03: Value.get_blob_tag is anvil_value_get_blob_tag");
+   TestBit.is_true(Value.same_as == anvil_value_same_as, "VT03: Value.same_as is anvil_value_same_as");
+   TestBit.is_true(Value.get_id == anvil_value_get_id, "VT03: Value.get_id is anvil_value_get_id");
 }
 /* ---------------------------------------------------------------------- *
  * VT05 — every Document vtable field is pointer-identical to its flat
@@ -278,6 +280,8 @@ const struct vt_entry VT_TABLE[] = { // automatic: vtable members are not consta
    VT_MEMBER(anvil_value_get_element, Value.get_element),
    VT_MEMBER(anvil_value_get_statement, Value.get_statement),
    VT_MEMBER(anvil_value_find_statement, Value.find_statement),
+   VT_MEMBER(anvil_value_same_as, Value.same_as),
+   VT_MEMBER(anvil_value_get_id, Value.get_id),
    VT_MEMBER(anvil_document_get_fragment_value, Document.get_fragment_value),
    VT_MEMBER(anvil_document_get_attribute_count, Document.get_attribute_count),
    VT_MEMBER(anvil_document_get_attribute, Document.get_attribute),

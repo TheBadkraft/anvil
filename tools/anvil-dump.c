@@ -3,7 +3,8 @@
  * Anvil Native parsed. The output format is the contract in               *
  * conformance/FORMAT.md (version 1).                                      *
  *                                                                         *
- *   anvil-dump [--fragment] [--max-expanded N] [--failed-document] <file | -> *
+ *   anvil-dump [--fragment] [--identity] [--max-expanded N]               *
+ *              [--failed-document] <file | ->                             *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
  * A file is loaded with anvil_load (so includes resolve, and the file     *
@@ -194,6 +195,62 @@ typedef struct {
    size_t cap;
 } doc_set;
 static bool g_failed_document; // --failed-document: a failed load prints what it exposes before its errors
+// Identity mode (--identity): every value record also carries `id=N`, the canonical first-visit number of the value it
+// denotes. The public id (anvil_value_get_id) is different on every run, so the dump renumbers: distinct values, decided by
+// anvil_value_same_as through their ids, are numbered 1, 2, ... in the order this walk first meets them. A reference is
+// numbered as its target (so it can take a number before the target's own record is reached); an unresolved reference is
+// `id=none`. See conformance/FORMAT.md, "Identity mode".
+static bool g_identity;
+static struct { uint64_t *ids; size_t *nums; size_t cap, count; } g_seen;
+
+static void identity_reset(void) {
+   free(g_seen.ids);
+   free(g_seen.nums);
+   memset(&g_seen, 0, sizeof g_seen);
+}
+
+// The canonical number of v's value, or 0 when it denotes none. Open addressing on the (masked, so well spread) id.
+static size_t identity_number(anvl_value v) {
+   uint64_t id;
+   if (!anvil_value_get_id((anvil_value)v, &id)) {
+      return 0;
+   }
+   if ((g_seen.count + 1) * 2 > g_seen.cap) {
+      size_t ncap = g_seen.cap ? g_seen.cap * 2 : 64;
+      uint64_t *ids = calloc(ncap, sizeof *ids);
+      size_t *nums = calloc(ncap, sizeof *nums);
+      if (!ids || !nums) {
+         fputs("anvil-dump: out of memory\n", stderr);
+         exit(2);
+      }
+      for (size_t i = 0; i < g_seen.cap; i++) {
+         if (g_seen.nums[i]) {
+            size_t h = (size_t)g_seen.ids[i] & (ncap - 1);
+            while (nums[h]) {
+               h = (h + 1) & (ncap - 1);
+            }
+            ids[h] = g_seen.ids[i];
+            nums[h] = g_seen.nums[i];
+         }
+      }
+      free(g_seen.ids);
+      free(g_seen.nums);
+      g_seen.ids = ids;
+      g_seen.nums = nums;
+      g_seen.cap = ncap;
+   }
+   size_t h = (size_t)id & (g_seen.cap - 1);
+   while (g_seen.nums[h]) {
+      if (g_seen.ids[h] == id) {
+         return g_seen.nums[h];
+      }
+      h = (h + 1) & (g_seen.cap - 1);
+   }
+   g_seen.ids[h] = id;
+   g_seen.nums[h] = ++g_seen.count;
+   return g_seen.nums[h];
+}
+
 static const doc_set *g_docs; // the documents being dumped, to name the owner of a resolved reference
 
 static void dump_value(anvl_value v, int depth);
@@ -278,6 +335,14 @@ static void dump_value(anvl_value v, int depth) {
       break;
    default:
       break;
+   }
+   if (g_identity) {
+      size_t number = identity_number(v);
+      if (number) {
+         printf(" id=%zu", number);
+      } else {
+         fputs(" id=none", stdout);
+      }
    }
    putchar('\n');
 
@@ -597,6 +662,10 @@ static int dump_one(const char *path, bool fragment) {
    if (g_limit_set) {
       printf("limit max-expanded=%llu\n", (unsigned long long)g_max_expanded);
    }
+   if (g_identity) {
+      identity_reset();
+      puts("identity first-visit");
+   }
    printf("input-bytes %zu\n", len);
    if (g_failed_document) {
       puts("failed-document exposed");
@@ -618,6 +687,7 @@ static int dump_one(const char *path, bool fragment) {
 
    anvil_dispose(doc);
    free(bytes);
+   identity_reset();
    return 0;
 }
 
@@ -632,6 +702,8 @@ int main(int argc, char **argv) {
    for (int i = 1; i < argc; i++) {
       if (strcmp(argv[i], "--fragment") == 0) {
          fragment = true;
+      } else if (strcmp(argv[i], "--identity") == 0) {
+         g_identity = true;
       } else if (strcmp(argv[i], "--writer-script") == 0) {
          writer_script = true;
       } else if (strcmp(argv[i], "--writer-output") == 0) {
@@ -699,7 +771,7 @@ int main(int argc, char **argv) {
    }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] [--max-expanded N] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
             "       anvil-dump --schema-script <script>\n", stderr);

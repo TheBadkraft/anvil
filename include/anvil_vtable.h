@@ -121,7 +121,9 @@ typedef struct anvil_value_i {
    anvil_numeric_t (*get_numeric)(
       anvil_value val); // appended: existing field offsets are unchanged
    size_t (*get_bytes)(anvil_value val, void *buf, size_t buflen);    // appended, same reason
-   size_t (*get_blob_tag)(anvil_value val, char *buf, size_t buflen); // appended last, same reason
+   size_t (*get_blob_tag)(anvil_value val, char *buf, size_t buflen); // appended, same reason
+   bool (*same_as)(anvil_value a, anvil_value b);                     // appended, same reason
+   bool (*get_id)(anvil_value val, uint64_t *out);                    // appended last, same reason
 } anvil_value_i;
 extern const anvil_value_i Value;
 

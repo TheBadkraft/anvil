@@ -428,6 +428,37 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index);
 anvil_statement anvil_value_find_statement(anvil_value val, const char *key);
 
 /**
+ * @brief Whether two value handles denote the same resolved value of the same loaded document: the
+ * identity a walker needs to memoise a shared `$` target. Two references to one target are the same
+ * value, and so is each of them with the target's own handle; a reference to a reference, a scalar
+ * target and a field inherited from a base resolve the same way (the inherited field is one value in
+ * the base and in every derived object). Transparent through a resolved VarRef, like every other
+ * value reader. Equal but distinct values (`a := 5; b := 5;`) are not the same, nor are values of two
+ * documents, including two loads of the same text. O(1); never fails and allocates nothing.
+ * @param a First handle. NULL gives false.
+ * @param b Second handle. NULL gives false.
+ * @return true when both denote the same resolved value. A handle is the same as itself, even an
+ * unresolved reference (which has no id); two different unresolved references are not the same.
+ * Both handles must belong to documents that are still loaded, the same rule as every accessor.
+ */
+bool anvil_value_same_as(anvil_value a, anvil_value b);
+
+/**
+ * @brief An opaque 64-bit identity of the resolved value a handle denotes, for keying a hash table
+ * in a memoising walk. Two handles of one load have equal ids exactly when anvil_value_same_as is
+ * true, and ids of values of different live documents differ. Stable while the document lives.
+ * The number is a keyed scramble of the value's identity, not an address: it carries no meaning, is
+ * not dense or ordered, and is different on every run of the process. Never store one, compare one
+ * across processes, send one back as a handle, or compute with one; use it only as a key within the
+ * life of the document it came from. (A host may still pass one to an untrusted client: it reveals
+ * no address.) Transparent through a resolved VarRef. Thread safe.
+ * @param val The handle. NULL, or an unresolved reference (no value to identify) gives false.
+ * @param out Receives the id. Written only when true is returned. NULL gives false.
+ * @return true when `val` denotes a value and *out was written.
+ */
+bool anvil_value_get_id(anvil_value val, uint64_t *out);
+
+/**
  * @brief The value parsed by anvil_parse_value_fragment.
  * @param doc The document to read. NULL, a document from anvil_load/
  * anvil_load_buffer (never a fragment), or a fragment that failed to parse

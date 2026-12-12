@@ -1,0 +1,29 @@
+anvil-dump 2
+mode document
+identity first-visit
+input-bytes 56
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=56
+  include decl-span=0-22 decl="include \"sib_a/s.anvl\"" path-span=8-22 path="\"sib_a/s.anvl\"" resolved=1
+  include decl-span=24-46 decl="include \"sib_b/s.anvl\"" path-span=32-46 path="\"sib_b/s.anvl\"" resolved=3
+  stmt kind=ASSIGN name="z" name-span=48-49 base="" base-span=none attrs=0
+    value type=NUMERIC span=53-54 text="1" kind=integer overflow=0 i64=1 id=1
+doc 1 path="sib_a/s.anvl" dialect=AML bytes=21
+  include decl-span=0-19 decl="include \"leaf.anvl\"" path-span=8-19 path="\"leaf.anvl\"" resolved=2
+doc 2 path="sib_a/leaf.anvl" dialect=AML bytes=27
+  stmt kind=ASSIGN name="v" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-16 text="{ x := 1; }" count=1 id=2
+      stmt kind=ASSIGN name="x" name-span=7-8 base="" base-span=none attrs=0
+        value type=NUMERIC span=12-13 text="1" kind=integer overflow=0 i64=1 id=3
+  stmt kind=ASSIGN name="r" name-span=18-19 base="" base-span=none attrs=0
+    value type=VARREF span=23-25 text="$v" target="v" public=OBJECT resolved=1 resolved-doc=2 resolved-span=5-16 id=2
+doc 3 path="sib_b/s.anvl" dialect=AML bytes=21
+  include decl-span=0-19 decl="include \"leaf.anvl\"" path-span=8-19 path="\"leaf.anvl\"" resolved=4
+doc 4 path="sib_b/leaf.anvl" dialect=AML bytes=27
+  stmt kind=ASSIGN name="w" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-16 text="{ x := 1; }" count=1 id=4
+      stmt kind=ASSIGN name="x" name-span=7-8 base="" base-span=none attrs=0
+        value type=NUMERIC span=12-13 text="1" kind=integer overflow=0 i64=1 id=5
+  stmt kind=ASSIGN name="q" name-span=18-19 base="" base-span=none attrs=0
+    value type=VARREF span=23-25 text="$w" target="w" public=OBJECT resolved=1 resolved-doc=4 resolved-span=5-16 id=4

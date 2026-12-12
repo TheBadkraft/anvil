@@ -235,6 +235,48 @@ whatever the reference resolved *to*, transparently (see `language-reference.md`
 A document whose references lead back to a value that contains them is refused at load (error 4054), so a walk
 through references always ends.
 
+### Telling shared values apart
+
+Several references can lead to one value (`a := $t; b := $t;`), and a walk that expands each of
+them does the work again every time: `w1 := { and := [ $w0, $w0 ]; };` repeated to depth 20 is a
+746-byte document with over a million paths. Two calls let a walker notice that it has been here:
+
+- `anvil_value_same_as(a, b)` is true exactly when both handles denote the same resolved value of
+  the same loaded document. Two references to one target are the same, and so is each of them with
+  the target's own handle; a field inherited from a base is one value in the base and in every
+  derived object. Equal but distinct values (`a := 5; b := 5;`), values of two documents, and two
+  loads of the same text are not the same.
+- `anvil_value_get_id(val, &id)` writes a 64-bit identity, so a walk can keep visited values in a
+  hash table. Handles of one load have equal ids exactly when `same_as` is true, and live documents never
+  share an id. The number is opaque: it is a keyed scramble, not an address, so it reveals nothing about
+  memory and can be handed to an untrusted client. It is not dense, not ordered and different on every
+  run, and it is valid only while its document lives: never store one, compare one across processes or
+  compute with one. Use it as a key and nothing more. It returns `false` and writes nothing for a handle with no value to identify (an
+  unresolved reference) and for a `NULL` handle or `NULL` `out`.
+
+Both are error-free: a `NULL` argument gives `false`, and neither allocates. In this document `$t` is
+shared three times:
+
+```c
+const char *text = "#!aml\nt := { k := 1; };\nu := [ $t, $t, { x := $t; } ];\n";
+anvil_document d = anvil_load_buffer(text, strlen(text));
+anvil_value u = anvil_statement_get_value(anvil_document_find_statement(d, "u"));
+anvil_value first = anvil_value_get_element(u, 0);
+anvil_value second = anvil_value_get_element(u, 1);
+uint64_t id1 = 0, id2 = 0;
+anvil_value_get_id(first, &id1);
+anvil_value_get_id(second, &id2);
+printf("same: %d, ids equal: %d\n", anvil_value_same_as(first, second), id1 == id2);
+printf("not the object: %d\n", !anvil_value_same_as(first, anvil_value_get_element(u, 2)));
+anvil_dispose(d);
+```
+
+<!-- example: output -->
+```
+same: 1, ids equal: 1
+not the object: 1
+```
+
 ## 6. Looking Up a Statement by Name
 
 When you know what you want, skip the walk:
