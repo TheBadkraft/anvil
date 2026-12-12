@@ -1,0 +1,2 @@
+include "include_middle.anvl";
+x := 1;

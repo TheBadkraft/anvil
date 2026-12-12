@@ -1,0 +1,3 @@
+include "syntax_mid_body.anvl";
+q := 1;
+r := 2 2;

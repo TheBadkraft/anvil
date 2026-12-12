@@ -1,0 +1,2 @@
+include "child_syntax_error.anvl";
+m := 1;

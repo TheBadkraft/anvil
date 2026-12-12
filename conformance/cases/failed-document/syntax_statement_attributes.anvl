@@ -1,0 +1,4 @@
+a @[doc="first", flag] := 1;
+b @[k=2] := { n @[deep] := 1; };
+c @[never] := 3 3;
+d := 4;
