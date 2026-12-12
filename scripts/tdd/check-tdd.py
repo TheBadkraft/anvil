@@ -413,8 +413,15 @@ def parse_junit_xml(texts):
 
 
 class GradleAdapter(Adapter):
-    """STUB (RED): a Gradle/JUnit repo."""
+    """A Gradle/JUnit repo (anvil.java): product is src/main/ and the vendored native pin, tests are src/test/.
+    Runs the repo's own test task (`./gradlew --no-daemon test`, or --gradle BIN for a repo without a wrapper) in the scratch
+    clone and reads the JUnit XML reports it leaves in build/test-results/<task>/. A build that fails without a failing
+    test (the sources do not compile, a missing class, a test JVM that crashed) is one `<build>` failure of kind build: a
+    RED has to compile (stubs, not missing symbols). The pin is built by the repo's own build, from that commit's gitlink."""
     name = "gradle"
+    product = ["src/main/", "vendor/anvil"]
+    tests = ["src/test/"]
+    test_inputs = ["vendor/anvil"]
 
     def run(self, work, opts):
         return {"ran": False, "tests": {}, "note": "gradle adapter not implemented"}
@@ -436,6 +443,8 @@ def detect_adapter(repo, changed, head=None):
         return "node"
     if has("pyproject.toml") and has("tests") and not has("test/unit"):
         return "pypackage"
+    if (has("build.gradle.kts") or has("build.gradle")) and has("src/test"):
+        return "gradle"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
@@ -446,7 +455,7 @@ def pick_adapter(repo, name, changed=None, head=None):
     detected = detect_adapter(repo, changed, head)
     if name == "auto":
         if not detected:
-            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python)" % repo)
+            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle)" % repo)
         return ADAPTERS[detected]()
     if detected and detected != name:
         raise SystemExit("check-tdd: --adapter %s contradicts the detection: this repo and range need %s. Running %s here would "
@@ -531,6 +540,9 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
         parts.append("m" + h)
     elif adapter_name == "pypackage":
         parts.append("y" + hashlib.sha1((getattr(opts, "python", None) or "").encode()).hexdigest()[:10])
+    elif adapter_name == "gradle":
+        h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])))).encode()).hexdigest()[:10]
+        parts.append("g" + h)
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
@@ -560,6 +572,10 @@ def test_names(tid):
             names |= {file, rest, func, last, last + "[" + params}
         else:
             names |= {file, rest, rest.rsplit(".", 1)[-1]}
+            if rest.endswith(")") and "/" not in file and not file.endswith((".py", ".js")):
+                # a JUnit id `pkg.Class::method()`: the class (full or simple name: all its tests), `Class::method()`, `method()`, `method`
+                simple = file.rsplit(".", 1)[-1]
+                names |= {simple, simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
     return names
 
 
