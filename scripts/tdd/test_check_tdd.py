@@ -1768,6 +1768,16 @@ class GradleSuite(GrBase):
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("(error)", " | ".join(rec["reasons"]))
 
+    def test_a_red_that_does_not_compile_is_not_a_red(self):
+        rec = self.red_with("assertEquals(6, Calc.nope(2, 3));", stub=False)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (build)", " | ".join(rec["reasons"]))
+
+    def test_a_red_with_a_missing_class_is_not_a_red(self):
+        rec = self.red_with("assertEquals(6, new Missing().mul(2, 3));")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("(build)", " | ".join(rec["reasons"]))
+
     def test_a_plain_assertion_error_is_an_assertion(self):
         rec = self.red_with("throw new AssertionError(\"no\");")
         self.assertEqual(rec["status"], "PASS", rec)
@@ -1783,6 +1793,66 @@ class GradleSuite(GrBase):
         rc, rec = self.last_gr(b)
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_green_flips_its_named_test(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: MulTest::mul()]", {"src/main/java/fx/Calc.java": CALC_J_REAL})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc, rec["data"]["flipped"]), ("PASS", 0, 1), rec)
+
+    def test_a_green_may_name_the_method_or_the_class(self):
+        for name in ("mul", "MulTest", "fx.MulTest"):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.gr_base()
+            self.fx.commit("T-1: RED. mul", MUL_RED)
+            self.fx.commit("T-1: GREEN. mul [tests: %s]" % name, {"src/main/java/fx/Calc.java": CALC_J_REAL})
+            rc, rec = self.last_gr(b)
+            self.assertEqual((rec["status"], rc), ("PASS", 0), (name, rec))
+
+    def test_a_green_that_breaks_a_passing_test_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL.replace("a + b", "a - b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("passed at the parent fail", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_leaves_the_tests_not_compiling_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL.replace("mul", "times")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+
+    def test_a_skipped_test_is_not_a_pass_so_a_green_cannot_flip_to_it(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        disabled = MUL_RED["src/test/java/fx/MulTest.java"].replace("@Test", "@Test @Disabled")
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/test/java/fx/MulTest.java": disabled})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+
+    def test_a_red_that_adds_only_a_disabled_test_has_no_newly_failing_test(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")).replace("@Test", "@Test @Disabled")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("no test newly fails", " | ".join(rec["reasons"]))
+
+    def test_the_users_checkout_is_untouched(self):
+        self.red_with("assertEquals(6, Calc.mul(2, 3));")
+        self.assertFalse(os.path.exists(os.path.join(self.fx.dir, "build")))
+        self.assertFalse(os.path.exists(os.path.join(self.fx.dir, ".gradle")))
+
+    def test_a_second_run_is_served_from_the_cache(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        _, _, s1 = self.check_gr(b)
+        _, _, s2 = self.check_gr(b)
+        self.assertEqual((s1["suite_runs"] > 0, s2["suite_runs"], s2["cache_hits"] > 0), (True, 0, True), (s1, s2))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
