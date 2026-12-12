@@ -1,0 +1,24 @@
+anvil-dump 2
+mode document
+input-bytes 60
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=60
+  include decl-span=0-19 decl="include \"leaf.anvl\"" path-span=8-19 path="\"leaf.anvl\"" resolved=1
+  include decl-span=21-50 decl="include \"include_middle.anvl\"" path-span=29-50 path="\"include_middle.anvl\"" resolved=2
+  stmt kind=ASSIGN name="x" name-span=52-53 base="" base-span=none attrs=0
+    value type=NUMERIC span=57-58 text="1" kind=integer overflow=0 i64=1
+doc 1 path="leaf.anvl" dialect=AML bytes=20
+  stmt kind=ASSIGN name="k" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="l" name-span=8-9 base="" base-span=none attrs=0
+    value type=STRING span=14-17 text="two" decoded="two"
+doc 2 path="include_middle.anvl" dialect=AML bytes=43
+  include decl-span=0-33 decl="include \"child_syntax_error.anvl\"" path-span=8-33 path="\"child_syntax_error.anvl\"" resolved=3
+  stmt kind=ASSIGN name="m" name-span=35-36 base="" base-span=none attrs=0
+    value type=NUMERIC span=40-41 text="1" kind=integer overflow=0 i64=1
+doc 3 path="child_syntax_error.anvl" dialect=AML bytes=41
+  stmt kind=ASSIGN name="p" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=2 column=15 source="child_syntax_error.anvl" message="Expected ';' to end the statement"

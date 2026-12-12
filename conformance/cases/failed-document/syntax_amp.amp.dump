@@ -1,0 +1,12 @@
+anvil-dump 2
+mode document
+input-bytes 38
+failed-document exposed
+status error
+dialect AMP
+doc 0 path="<root>" dialect=AMP bytes=38
+  stmt kind=ASSIGN name="x" name-span=6-7 base="" base-span=none attrs=0
+    value type=NUMERIC span=11-12 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="y" name-span=14-15 base="" base-span=none attrs=0
+    value type=STRING span=20-23 text="two" decoded="two"
+error code=3007 name=ANVL_ERR_PARSER_MISSING_COMMA_IN_ARRAY category=4 category-name=ANVIL_ERR_SYNTAX line=4 column=11 source="" message="Missing ',' in array"

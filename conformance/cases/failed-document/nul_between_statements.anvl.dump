@@ -1,0 +1,12 @@
+anvil-dump 2
+mode document
+input-bytes 26
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=26
+  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=8-9 base="" base-span=none attrs=0
+    value type=NUMERIC span=13-14 text="2" kind=integer overflow=0 i64=2
+error code=5001 name=ANVL_ERR_PARSER_UNEXPECTED_CHAR category=4 category-name=ANVIL_ERR_SYNTAX line=3 column=1 source="" message="Unexpected character"

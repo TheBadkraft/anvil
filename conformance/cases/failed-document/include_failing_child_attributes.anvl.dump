@@ -1,0 +1,17 @@
+anvil-dump 2
+mode document
+input-bytes 53
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=53
+  include decl-span=0-43 decl="include \"child_with_module_attributes.anvl\"" path-span=8-43 path="\"child_with_module_attributes.anvl\"" resolved=1
+  stmt kind=ASSIGN name="x" name-span=45-46 base="" base-span=none attrs=0
+    value type=NUMERIC span=50-51 text="1" kind=integer overflow=0 i64=1
+doc 1 path="child_with_module_attributes.anvl" dialect=AML bytes=38
+  attr key="owner" key-span=2-7 raw="\"me\"" raw-span=8-12 flag=0
+    value type=STRING span=9-11 text="me" decoded="me"
+  attr key="flag" key-span=14-18 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="m" name-span=20-21 base="" base-span=none attrs=0
+    value type=NUMERIC span=25-26 text="1" kind=integer overflow=0 i64=1
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=3 column=8 source="child_with_module_attributes.anvl" message="Expected ';' to end the statement"

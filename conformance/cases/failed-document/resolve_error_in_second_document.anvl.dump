@@ -1,0 +1,20 @@
+anvil-dump 2
+mode document
+input-bytes 47
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=47
+  include decl-span=0-37 decl="include \"resolve_duplicate_name.anvl\"" path-span=8-37 path="\"resolve_duplicate_name.anvl\"" resolved=1
+  stmt kind=ASSIGN name="q" name-span=39-40 base="" base-span=none attrs=0
+    value type=NUMERIC span=44-45 text="1" kind=integer overflow=0 i64=1
+doc 1 path="resolve_duplicate_name.anvl" dialect=AML bytes=32
+  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=8-9 base="" base-span=none attrs=0
+    value type=NUMERIC span=13-14 text="2" kind=integer overflow=0 i64=2
+  stmt kind=ASSIGN name="a" name-span=16-17 base="" base-span=none attrs=0
+    value type=NUMERIC span=21-22 text="3" kind=integer overflow=0 i64=3
+  stmt kind=ASSIGN name="c" name-span=24-25 base="" base-span=none attrs=0
+    value type=NUMERIC span=29-30 text="4" kind=integer overflow=0 i64=4
+error code=4053 name=ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER category=5 category-name=ANVIL_ERR_RESOLVE line=3 column=1 source="resolve_duplicate_name.anvl" message="Duplicate top-level identifier 'a' (first declared at line 1)"

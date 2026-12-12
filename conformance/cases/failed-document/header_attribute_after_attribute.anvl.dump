@@ -1,0 +1,11 @@
+anvil-dump 2
+mode document
+input-bytes 28
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=28
+  attr key="a" key-span=2-3 raw="1" raw-span=4-5 flag=0
+  attr key="b" key-span=9-10 raw="" raw-span=none flag=1
+  body none
+error code=4004 name=ANVL_ERR_PARSER_ATTRIBUTE_IS_KEYWORD category=2 category-name=ANVIL_ERR_HEADER line=3 column=3 source="" message="Attribute name cannot be a keyword"

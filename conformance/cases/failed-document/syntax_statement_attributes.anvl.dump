@@ -1,0 +1,20 @@
+anvil-dump 2
+mode document
+input-bytes 89
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=89
+  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=2
+    attr key="doc" key-span=4-7 raw="\"first\"" raw-span=8-15 flag=0
+      value type=STRING span=9-14 text="first" decoded="first"
+    attr key="flag" key-span=17-21 raw="" raw-span=none flag=1
+    value type=NUMERIC span=26-27 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=29-30 base="" base-span=none attrs=1
+    attr key="k" key-span=33-34 raw="2" raw-span=35-36 flag=0
+      value type=NUMERIC span=35-36 text="2" kind=integer overflow=0 i64=2
+    value type=OBJECT span=41-60 text="{ n @[deep] := 1; }" count=1
+      stmt kind=ASSIGN name="n" name-span=43-44 base="" base-span=none attrs=1
+        attr key="deep" key-span=47-51 raw="" raw-span=none flag=1
+        value type=NUMERIC span=56-57 text="1" kind=integer overflow=0 i64=1
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=3 column=17 source="" message="Expected ';' to end the statement"

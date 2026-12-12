@@ -1,0 +1,4 @@
+a := $nothere;
+b := 1;
+c : nobase := { q := 1; };
+d := 2;

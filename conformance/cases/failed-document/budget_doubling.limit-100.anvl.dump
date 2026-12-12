@@ -1,0 +1,69 @@
+anvil-dump 2
+mode document
+limit max-expanded=100
+input-bytes 318
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=318
+  stmt kind=ASSIGN name="w0" name-span=0-2 base="" base-span=none attrs=0
+    value type=OBJECT span=6-17 text="{ a := 1; }" count=1
+      stmt kind=ASSIGN name="a" name-span=8-9 base="" base-span=none attrs=0
+        value type=NUMERIC span=13-14 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="w1" name-span=19-21 base="" base-span=none attrs=0
+    value type=OBJECT span=25-49 text="{ and := [ $w0, $w0 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=27-30 base="" base-span=none attrs=0
+        value type=ARRAY span=34-46 text="[ $w0, $w0 ]" count=2
+          value type=VARREF span=36-39 text="$w0" target="w0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=6-17
+          value type=VARREF span=41-44 text="$w0" target="w0" public=OBJECT resolved=1 resolved-doc=0 resolved-span=6-17
+  stmt kind=ASSIGN name="w2" name-span=51-53 base="" base-span=none attrs=0
+    value type=OBJECT span=57-81 text="{ and := [ $w1, $w1 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=59-62 base="" base-span=none attrs=0
+        value type=ARRAY span=66-78 text="[ $w1, $w1 ]" count=2
+          value type=VARREF span=68-71 text="$w1" target="w1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=25-49
+          value type=VARREF span=73-76 text="$w1" target="w1" public=OBJECT resolved=1 resolved-doc=0 resolved-span=25-49
+  stmt kind=ASSIGN name="w3" name-span=83-85 base="" base-span=none attrs=0
+    value type=OBJECT span=89-113 text="{ and := [ $w2, $w2 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=91-94 base="" base-span=none attrs=0
+        value type=ARRAY span=98-110 text="[ $w2, $w2 ]" count=2
+          value type=VARREF span=100-103 text="$w2" target="w2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=57-81
+          value type=VARREF span=105-108 text="$w2" target="w2" public=OBJECT resolved=1 resolved-doc=0 resolved-span=57-81
+  stmt kind=ASSIGN name="w4" name-span=115-117 base="" base-span=none attrs=0
+    value type=OBJECT span=121-145 text="{ and := [ $w3, $w3 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=123-126 base="" base-span=none attrs=0
+        value type=ARRAY span=130-142 text="[ $w3, $w3 ]" count=2
+          value type=VARREF span=132-135 text="$w3" target="w3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=89-113
+          value type=VARREF span=137-140 text="$w3" target="w3" public=OBJECT resolved=1 resolved-doc=0 resolved-span=89-113
+  stmt kind=ASSIGN name="w5" name-span=147-149 base="" base-span=none attrs=0
+    value type=OBJECT span=153-177 text="{ and := [ $w4, $w4 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=155-158 base="" base-span=none attrs=0
+        value type=ARRAY span=162-174 text="[ $w4, $w4 ]" count=2
+          value type=VARREF span=164-167 text="$w4" target="w4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=121-145
+          value type=VARREF span=169-172 text="$w4" target="w4" public=OBJECT resolved=1 resolved-doc=0 resolved-span=121-145
+  stmt kind=ASSIGN name="w6" name-span=179-181 base="" base-span=none attrs=0
+    value type=OBJECT span=185-209 text="{ and := [ $w5, $w5 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=187-190 base="" base-span=none attrs=0
+        value type=ARRAY span=194-206 text="[ $w5, $w5 ]" count=2
+          value type=VARREF span=196-199 text="$w5" target="w5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=153-177
+          value type=VARREF span=201-204 text="$w5" target="w5" public=OBJECT resolved=1 resolved-doc=0 resolved-span=153-177
+  stmt kind=ASSIGN name="w7" name-span=211-213 base="" base-span=none attrs=0
+    value type=OBJECT span=217-241 text="{ and := [ $w6, $w6 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=219-222 base="" base-span=none attrs=0
+        value type=ARRAY span=226-238 text="[ $w6, $w6 ]" count=2
+          value type=VARREF span=228-231 text="$w6" target="w6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=185-209
+          value type=VARREF span=233-236 text="$w6" target="w6" public=OBJECT resolved=1 resolved-doc=0 resolved-span=185-209
+  stmt kind=ASSIGN name="w8" name-span=243-245 base="" base-span=none attrs=0
+    value type=OBJECT span=249-273 text="{ and := [ $w7, $w7 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=251-254 base="" base-span=none attrs=0
+        value type=ARRAY span=258-270 text="[ $w7, $w7 ]" count=2
+          value type=VARREF span=260-263 text="$w7" target="w7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=217-241
+          value type=VARREF span=265-268 text="$w7" target="w7" public=OBJECT resolved=1 resolved-doc=0 resolved-span=217-241
+  stmt kind=ASSIGN name="w9" name-span=275-277 base="" base-span=none attrs=0
+    value type=OBJECT span=281-305 text="{ and := [ $w8, $w8 ]; }" count=1
+      stmt kind=ASSIGN name="and" name-span=283-286 base="" base-span=none attrs=0
+        value type=ARRAY span=290-302 text="[ $w8, $w8 ]" count=2
+          value type=VARREF span=292-295 text="$w8" target="w8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=249-273
+          value type=VARREF span=297-300 text="$w8" target="w8" public=OBJECT resolved=1 resolved-doc=0 resolved-span=249-273
+  stmt kind=ASSIGN name="last" name-span=307-311 base="" base-span=none attrs=0
+    value type=NUMERIC span=315-316 text="1" kind=integer overflow=0 i64=1
+error code=4055 name=ANVL_ERR_RESOLVER_EXPANSION_LIMIT category=5 category-name=ANVIL_ERR_RESOLVE line=5 column=1 source="" message="The document expands to more values than the load option allows"

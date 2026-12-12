@@ -1,0 +1,28 @@
+anvil-dump 2
+mode document
+input-bytes 97
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=97
+  stmt kind=ASSIGN name="ok" name-span=0-2 base="" base-span=none attrs=0
+    value type=NUMERIC span=6-7 text="7" kind=integer overflow=0 i64=7
+  stmt kind=ASSIGN name="r" name-span=9-10 base="" base-span=none attrs=0
+    value type=VARREF span=14-17 text="$ok" target="ok" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=6-7
+  stmt kind=ASSIGN name="gone" name-span=19-23 base="" base-span=none attrs=0
+    value type=VARREF span=27-35 text="$nothere" target="nothere" public=NULL resolved=0
+  stmt kind=ASSIGN name="a" name-span=37-38 base="" base-span=none attrs=0
+    value type=OBJECT span=42-54 text="{ x := $c; }" count=1
+      stmt kind=ASSIGN name="x" name-span=44-45 base="" base-span=none attrs=0
+        value type=VARREF span=49-51 text="$c" target="c" public=OBJECT resolved=1 resolved-doc=0 resolved-span=83-95
+  stmt kind=ASSIGN name="b" name-span=56-57 base="a" base-span=60-61 attrs=0
+    value type=OBJECT span=65-76 text="{ y := 1; }" count=2
+      stmt kind=ASSIGN name="y" name-span=67-68 base="" base-span=none attrs=0
+        value type=NUMERIC span=72-73 text="1" kind=integer overflow=0 i64=1
+      stmt kind=ASSIGN name="x" name-span=44-45 base="" base-span=none attrs=0
+        value type=VARREF span=49-51 text="$c" target="c" public=OBJECT resolved=1 resolved-doc=0 resolved-span=83-95
+  stmt kind=ASSIGN name="c" name-span=78-79 base="" base-span=none attrs=0
+    value type=OBJECT span=83-95 text="{ z := $b; }" count=1
+      stmt kind=ASSIGN name="z" name-span=85-86 base="" base-span=none attrs=0
+        value type=VARREF span=90-92 text="$b" target="b" public=OBJECT resolved=1 resolved-doc=0 resolved-span=65-76
+error code=4054 name=ANVL_ERR_RESOLVER_REFERENCE_CYCLE category=5 category-name=ANVIL_ERR_RESOLVE line=4 column=13 source="" message="A reference leads back to a value that contains it"

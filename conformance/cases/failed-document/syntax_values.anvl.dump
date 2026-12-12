@@ -1,0 +1,29 @@
+anvil-dump 2
+mode document
+input-bytes 102
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=102
+  stmt kind=ASSIGN name="n" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-7 text="42" kind=integer overflow=0 i64=42
+  stmt kind=ASSIGN name="f" name-span=9-10 base="" base-span=none attrs=0
+    value type=NUMERIC span=14-17 text="1.5" kind=float overflow=0 f64=0x3ff8000000000000
+  stmt kind=ASSIGN name="s" name-span=19-20 base="" base-span=none attrs=0
+    value type=STRING span=25-29 text="text" decoded="text"
+  stmt kind=ASSIGN name="t" name-span=32-33 base="" base-span=none attrs=0
+    value type=BOOL span=37-41 text="true" bool=true
+  stmt kind=ASSIGN name="z" name-span=43-44 base="" base-span=none attrs=0
+    value type=NULL span=48-52 text="null"
+  stmt kind=ASSIGN name="l" name-span=54-55 base="" base-span=none attrs=0
+    value type=ARRAY span=59-68 text="[1, 2, 3]" count=3
+      value type=NUMERIC span=60-61 text="1" kind=integer overflow=0 i64=1
+      value type=NUMERIC span=63-64 text="2" kind=integer overflow=0 i64=2
+      value type=NUMERIC span=66-67 text="3" kind=integer overflow=0 i64=3
+  stmt kind=ASSIGN name="u" name-span=70-71 base="" base-span=none attrs=0
+    value type=TUPLE span=75-81 text="(1, 2)" count=2
+      value type=NUMERIC span=76-77 text="1" kind=integer overflow=0 i64=1
+      value type=NUMERIC span=79-80 text="2" kind=integer overflow=0 i64=2
+  stmt kind=ASSIGN name="r" name-span=83-84 base="" base-span=none attrs=0
+    value type=VARREF span=88-90 text="$n" target="n" public=NULL resolved=0
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=9 column=8 source="" message="Expected ';' to end the statement"

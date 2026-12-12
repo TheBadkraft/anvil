@@ -394,6 +394,72 @@ seeded by `seed/gen_expansion_budget.py`) has the doubling shape at depth 10 to 
 above 2^64 - 1, and the largest size that still fits), inherited fields that multiply, the position and include cases, the cycle order, and the
 no-option and `0` cases.
 
+## A failed document
+
+A load that fails still returns a document, and the document keeps **whatever the load captured before the error**. The public
+API says so (`anvil_document_get_statements`: the pipeline freezes what was captured rather than discarding it), a binding
+exposes it, and a port must too. A plain dump of a failed load prints only the error records, so the corpus could not see it.
+`anvil-dump --failed-document <file|->` (document mode only; it combines with `--max-expanded`, `--identity` and `--batch`) is
+the opt-in mode that does: for a failed load it prints the document records of what the public API exposes, then the errors.
+Without the flag every dump is byte for byte what it was. A load that succeeds prints what it always did, plus the one
+announce record.
+
+**Record order** (the records that are present, in this order):
+
+```
+anvil-dump 2
+mode document
+limit max-expanded=N          (with --max-expanded)
+identity first-visit          (with --identity)
+input-bytes N
+failed-document exposed       (with --failed-document, for a failed load or not)
+status error
+dialect AML
+doc 0 path="<root>" ...       the document records, exactly as in "The tree", for every document the root reaches
+  attr ...                    the module attributes captured (header)
+  include ... resolved=1      only an include that resolved
+  stmt ... / body none        the statements captured, or `body none`
+doc 1 path=...
+error code=...                the error records, as in "Errors"
+```
+
+With `--identity` the `value` records carry `id=N` as in "Identity mode" (numbered over the records printed, in order).
+
+**What a failed document exposes** (each rule is pinned by the corpus, `cases/failed-document/`, and by the unit suite
+`test_failed_document`, which reads the same documents through the public API only):
+
+- **Statements**: a top-level statement is captured when it parsed completely, and not before. The statement that failed
+  and every statement after it are not exposed, not even the part of it that parsed (`b := { x := 1; y := 2 z := 3; };` leaves no `b`).
+  A captured statement is whole: its value, its attributes, its base. With nothing captured the body is empty: a real body to
+  iterate, no `stmt` records.
+- **Errors found after the parse** (the resolver: `4051` a missing base, `4053` a duplicate name, `4054` a reference cycle, `4055` the
+  expansion budget, `4020` inheritance from a non-object) leave the **whole** body captured, including the statements after the
+  one that failed. A reference stays unresolved (`resolved=0`) or resolved as the resolver left it. After `4054` the references
+  of the cycle stay resolved to each other: a walk that follows references never ends on such a document, which is why a
+  dump prints a reference as its target only (`resolved-doc`, `resolved-span`).
+- **Errors of the parse** (syntax, an unexpected `}`, a NUL byte, `4022` a nested base, `4023` nesting too deep, `4201` an include
+  after a statement) leave the statements before the failing one.
+- **Header errors** (a shebang, a module attribute, an include that failed: `2xxx` header, `4004`, `4013`, `4204`, `4206`, `9002`) leave the
+  module attributes captured before the error, and **no body at all**: the body phase never ran, which the dump prints as
+  `body none` (the public statement iterator is `NULL`, which differs from an empty body). The same holds for an include
+  whose body was not reached.
+- **Includes**: an include that resolved before the failure is exposed as a document (`doc N`), with its own attributes and the
+  statements it captured. One that did not resolve is not (no `include` record, no document). The documents of a load are
+  parsed in this order: the root's body first, then each include's in order, stopping at the first that fails. So after an error in the root's
+  body, every include shows `body none`. After a failing child, the children before it are complete, the child that failed
+  shows what it captured (its public handle reports no error: the error belongs to the load), and the ones after it show `body none`.
+  A failing grandchild is the same, one level down.
+- The `error` records are the ones of a plain dump, last. `source` names the document of the error as always.
+
+`make check-conformance` runs every input of `cases/failed-document/` with `--failed-document` (and `--max-expanded N` for an input
+named `<name>.limit-<N>.<ext>`), and `make check-dump-valgrind` runs the same options (`scripts/conformance-opts.sh` holds the options of every
+directory for both). The inputs are written by `seed/gen_failed_document.py` (NUL bytes, a path of 1100 characters, nesting of 257), one case per
+way a load fails: syntax errors mid-body, in an object, at the end of input, with statement attributes, in AMP and in an included document;
+an unexpected `}`; a NUL byte in a name, a comment, between statements and first (and inside a string, which is data); a missing base, a duplicate name, a
+reference cycle with resolved and unresolved references, inheritance from a non-object, and an error in an included document; a nested base; the expansion
+budget (an exact size, over it, and the cycle winning); every include failure (missing, self, a cycle, a path over the limit, with and without a
+leaf before it, an include after a statement) and failing children and grandchildren; header errors after module attributes; and nesting of 257.
+
 ## Corpus layout
 
 ```
@@ -411,6 +477,7 @@ conformance/
   is the dialect hint native uses (`.amp` for AMP).
 - An input directly under `cases/` (no group directory) is run with a **bare file name** as its root: the `bare_*.anvl`
   inputs there are the include cycles through a bare root (BR-2610-anvl-004; `seed/gen_bare.py`).
+- `cases/failed-document/` inputs are run with `--failed-document` ("A failed document"), and with `--max-expanded N` too when named `*.limit-<N>.*`.
 - `cases/expansion-budget/` inputs named `*.limit-<N>.*` are run with `--max-expanded N` ("The expansion budget").
 - Groups: `handmade` (written before the tool, TDD), `fixtures` (a verbatim copy of `test/fixtures`; the check
   fails if the two differ), `unit` (the inline inputs of the unit tests, extracted), `grammar` (generated
@@ -1087,6 +1154,7 @@ so on) and in `include/internal/module.h`, `keywords` (`word reserved|value`), `
 anvil-dump <file>             a file: includes resolve, the extension is the dialect hint
 anvil-dump -                  stdin, loaded as a buffer
 anvil-dump --fragment <file|->  a standalone value expression
+anvil-dump --failed-document <file|->  a failed load also prints what the public API exposes ("A failed document", above)
 anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)
 anvil-dump --writer-script <script>   run a writer script ("The writer script", above)
 anvil-dump --writer-output <script>   the same, printing only the output bytes

@@ -1,0 +1,13 @@
+anvil-dump 2
+mode document
+input-bytes 50
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=50
+  include decl-span=0-30 decl="include \"syntax_mid_body.anvl\"" path-span=8-30 path="\"syntax_mid_body.anvl\"" resolved=1
+  stmt kind=ASSIGN name="q" name-span=32-33 base="" base-span=none attrs=0
+    value type=NUMERIC span=37-38 text="1" kind=integer overflow=0 i64=1
+doc 1 path="syntax_mid_body.anvl" dialect=AML bytes=44
+  body none
+error code=4017 name=ANVL_ERR_PARSER_UNTERMINATED_STATEMENT category=4 category-name=ANVIL_ERR_SYNTAX line=3 column=8 source="" message="Expected ';' to end the statement"

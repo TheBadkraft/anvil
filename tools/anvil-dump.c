@@ -3,7 +3,7 @@
  * Anvil Native parsed. The output format is the contract in               *
  * conformance/FORMAT.md (version 1).                                      *
  *                                                                         *
- *   anvil-dump [--fragment] [--max-expanded N] <file | ->                 *
+ *   anvil-dump [--fragment] [--max-expanded N] [--failed-document] <file | -> *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
  * A file is loaded with anvil_load (so includes resolve, and the file     *
@@ -11,6 +11,10 @@
  * --fragment parses the input as a standalone value expression.           *
  * --max-expanded N loads a document with the expansion budget N           *
  * (anvil_load_options.max_expanded_nodes) and prints a `limit` record.     *
+ * --failed-document, for a load that failed, also prints what the public  *
+ * API exposes of the document (statements captured before the error,     *
+ * module attributes, resolved includes) before the error records           *
+ * (conformance/FORMAT.md, "A failed document").                           *
  * --writer-script runs a writer script through the native writer and      *
  * prints the run; --writer-output prints only the output bytes            *
  * (tools/writer-script.c; FORMAT.md, "The writer script").                *
@@ -189,6 +193,7 @@ typedef struct {
    size_t count;
    size_t cap;
 } doc_set;
+static bool g_failed_document; // --failed-document: a failed load prints what it exposes before its errors
 static const doc_set *g_docs; // the documents being dumped, to name the owner of a resolved reference
 
 static void dump_value(anvl_value v, int depth);
@@ -398,7 +403,7 @@ static void dump_document(const doc_set *set, size_t index) {
    module_document root = set->docs[0];
    printf("doc %zu path=", index);
    put_doc_path(d, root);
-   printf(" dialect=%s bytes=%zu\n", dialect_name(d->source->dialect), (size_t)d->source->length);
+   printf(" dialect=%s bytes=%zu\n", d->source ? dialect_name(d->source->dialect) : "ERROR", d->source ? (size_t)d->source->length : (size_t)0);
 
    if (d->header && d->header->attributes) {
       usize n = List.size(d->header->attributes);
@@ -415,8 +420,8 @@ static void dump_document(const doc_set *set, size_t index) {
       for (usize i = 0; i < n; i++) {
          anvl_include inc = NULL;
          List.get(d->header->includes, i, (object *)&inc);
-         if (!inc) {
-            continue;
+         if (!inc || (g_failed_document && !inc->resolved)) {
+            continue; // a failed document exposes the includes that resolved, as anvil_document_iterator_next does
          }
          put_indent(1);
          fputs("include", stdout);
@@ -437,6 +442,11 @@ static void dump_document(const doc_set *set, size_t index) {
       while (Query.next(&q, &element, NULL)) {
          dump_statement(*(anvl_statement *)element, 1);
       }
+   } else if (g_failed_document) {
+      // the body was never parsed (a header error, or an earlier document of the load failed): anvil_document_get_statements
+      // returns NULL, which is different from a body that parsed no statement
+      put_indent(1);
+      puts("body none");
    }
 }
 
@@ -530,6 +540,18 @@ static char *read_all(FILE *f, size_t *len) {
 static bool g_limit_set;
 static uint64_t g_max_expanded;
 
+// The document records: the root, then every document its includes resolved to.
+static void dump_tree(module_document root) {
+   doc_set set = {0};
+   collect_docs(&set, root);
+   g_docs = &set;
+   for (size_t i = 0; i < set.count; i++) {
+      dump_document(&set, i);
+   }
+   g_docs = NULL;
+   free(set.docs);
+}
+
 // Dumps one input. Returns 0, or 2 when the input cannot even be read for a fragment (a tool error).
 static int dump_one(const char *path, bool fragment) {
    bool from_stdin = strcmp(path, "-") == 0;
@@ -576,23 +598,22 @@ static int dump_one(const char *path, bool fragment) {
       printf("limit max-expanded=%llu\n", (unsigned long long)g_max_expanded);
    }
    printf("input-bytes %zu\n", len);
+   if (g_failed_document) {
+      puts("failed-document exposed");
+   }
    printf("status %s\n", failed ? "error" : "ok");
    if (!fragment && root && root->source) {
       printf("dialect %s\n", dialect_name(root->source->dialect));
    }
    if (failed) {
+      if (g_failed_document && !fragment) {
+         dump_tree(root);
+      }
       dump_errors(doc, ctx, root && root->filepath ? root->filepath : "");
    } else if (fragment) {
       dump_value(anvil_internal_document_fragment(doc), 0);
    } else {
-      doc_set set = {0};
-      collect_docs(&set, root);
-      g_docs = &set;
-      for (size_t i = 0; i < set.count; i++) {
-         dump_document(&set, i);
-      }
-      g_docs = NULL;
-      free(set.docs);
+      dump_tree(root);
    }
 
    anvil_dispose(doc);
@@ -629,6 +650,8 @@ int main(int argc, char **argv) {
             fputs("anvil-dump: --max-expanded needs a decimal number up to 18446744073709551615\n", stderr);
             return 2;
          }
+      } else if (strcmp(argv[i], "--failed-document") == 0) {
+         g_failed_document = true;
       } else if (strcmp(argv[i], "--emit-dir") == 0 && i + 1 < argc && !emit_dir) {
          emit_dir = argv[++i];
       } else if (strcmp(argv[i], "--batch") == 0) {
@@ -670,9 +693,13 @@ int main(int argc, char **argv) {
       fputs("anvil-dump: --max-expanded applies to a document load only\n", stderr);
       return 2;
    }
+   if (g_failed_document && (fragment || writer_script || writer_output || builder_script || schema_script)) {
+      fputs("anvil-dump: --failed-document applies to a document load only\n", stderr);
+      return 2;
+   }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] [--max-expanded N] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--max-expanded N] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
             "       anvil-dump --schema-script <script>\n", stderr);

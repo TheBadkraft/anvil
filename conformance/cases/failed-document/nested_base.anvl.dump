@@ -1,0 +1,12 @@
+anvil-dump 2
+mode document
+input-bytes 70
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=70
+  stmt kind=ASSIGN name="a" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-16 text="{ f := 1; }" count=1
+      stmt kind=ASSIGN name="f" name-span=7-8 base="" base-span=none attrs=0
+        value type=NUMERIC span=12-13 text="1" kind=integer overflow=0 i64=1
+error code=4022 name=ANVL_ERR_PARSER_NESTED_BASE category=4 category-name=ANVIL_ERR_SYNTAX line=4 column=7 source="" message="Only a top-level statement can have a base"

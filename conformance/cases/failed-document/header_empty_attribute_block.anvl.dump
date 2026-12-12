@@ -1,0 +1,10 @@
+anvil-dump 2
+mode document
+input-bytes 21
+failed-document exposed
+status error
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=21
+  attr key="k" key-span=2-3 raw="\"v\"" raw-span=4-7 flag=0
+  body none
+error code=2008 name=ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK category=2 category-name=ANVIL_ERR_HEADER line=2 column=3 source="" message="Attribute blocks cannot be empty"
