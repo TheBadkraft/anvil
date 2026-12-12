@@ -386,6 +386,13 @@ def junit_kind(element, ty):
     return "error" if ty.startswith(("java.", "javax.", "jdk.", "kotlin.")) else "assertion"
 
 
+def junit_message(ty, message):
+    """`type: message`, the type once: Gradle's message often starts with it already."""
+    if not ty or message.startswith(ty):
+        return (message or ty)[:200]
+    return ("%s: %s" % (ty, message) if message else ty)[:200]
+
+
 def parse_junit_xml(texts):
     """JUnit XML report texts (one per test class) -> {"Class::method()": {s, k, m}}.
 
@@ -406,7 +413,7 @@ def parse_junit_xml(texts):
                 if child.tag in ("failure", "error"):
                     k = junit_kind(child.tag, child.get("type", ""))
                     if rank[k] >= rank[key]:
-                        rec = {"s": "fail", "k": k, "m": ((child.get("type") or "") + ": " + (child.get("message") or "")).strip(": ")[:200]}
+                        rec = {"s": "fail", "k": k, "m": junit_message(child.get("type") or "", child.get("message") or "")}
                         key = k
                 elif child.tag == "skipped" and rank[key] < rank["skip"]:
                     rec, key = {"s": "skip"}, "skip"
