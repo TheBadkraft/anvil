@@ -412,7 +412,15 @@ def parse_junit_xml(texts):
     return tests
 
 
-ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
+class GradleAdapter(Adapter):
+    """STUB (RED): a Gradle/JUnit repo."""
+    name = "gradle"
+
+    def run(self, work, opts):
+        return {"ran": False, "tests": {}, "note": "gradle adapter not implemented"}
+
+
+ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter}
 
 
 def detect_adapter(repo, changed, head=None):
@@ -889,7 +897,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-tdd", description="Mechanical checker of the strict-TDD protocol (STANDARDS section 3).")
     ap.add_argument("repo")
     ap.add_argument("range", help="<base>..<head>: the commits reachable from head and not from base")
-    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage"])
+    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle"])
     ap.add_argument("--first-parent", action="store_true", help="walk first-parent commits only (default: every non-merge commit in the range, oldest first)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "check-tdd-cache-%d" % os.getuid()))
@@ -903,6 +911,9 @@ def main(argv=None):
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
     ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")
+    ap.add_argument("--gradle", default=os.environ.get("CHECK_TDD_GRADLE"), help="gradle: a gradle binary for a repo without ./gradlew")
+    ap.add_argument("--gradle-arg", action="append", default=[], help="gradle: extra argument, repeatable (e.g. --gradle-arg=--offline)")
+    ap.add_argument("--gradle-task", default="test", help="gradle: the repo's test task")
     ap.add_argument("--gate-root", default=None, help="directory to look for [gate: path] records not committed to the repo")
     opts = ap.parse_args(argv)
 

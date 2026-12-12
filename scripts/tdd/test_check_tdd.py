@@ -1594,5 +1594,85 @@ class JunitXmlParser(unittest.TestCase):
                          {"fx.T::a()": {"s": "pass"}})
 
 
+class GradleAdapterPaths(unittest.TestCase):
+    def test_classifies_main_test_and_the_vendored_pin(self):
+        a = ct.GradleAdapter()
+        want = {"src/main/java/a/B.java": (False, True, False), "src/test/java/a/BTest.java": (True, False, False),
+                "src/test/resources/x.aml": (True, False, False), "vendor/anvil": (False, True, True),
+                "build.gradle.kts": (False, False, False), "docs/x.md": (False, False, False), "src/other/x": (False, False, False)}
+        self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
+
+    def test_the_names_a_test_may_be_called_by(self):
+        n = ct.test_names("dev.x.FooTest::bar()")
+        for want in ("dev.x.FooTest::bar()", "dev.x.FooTest", "FooTest", "bar()", "bar", "FooTest::bar()"):
+            self.assertIn(want, n)
+        self.assertNotIn("Foo", n)
+
+
+class PickGradleAdapter(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="ctdd-pickgr-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def touch(self, *paths):
+        for p in paths:
+            full = os.path.join(self.d, p)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").close()
+
+    def picked(self, changed, name="auto"):
+        try:
+            return ct.pick_adapter(self.d, name, changed).name
+        except SystemExit as e:
+            return str(e)
+
+    def test_a_build_file_with_src_test_picks_gradle(self):
+        for build in ("build.gradle.kts", "build.gradle"):
+            shutil.rmtree(self.d)
+            os.makedirs(self.d)
+            self.touch(build, "src/test/java/T.java")
+            self.assertEqual(self.picked(["src/main/java/A.java"]), "gradle", build)
+            self.assertEqual(self.picked(None), "gradle", build)
+
+    def test_a_build_file_without_src_test_picks_nothing(self):
+        self.touch("build.gradle.kts", "src/main/java/A.java")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_src_test_without_a_build_file_picks_nothing(self):
+        self.touch("src/test/java/T.java")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_a_package_json_repo_stays_node_and_a_test_unit_repo_stays_native(self):
+        self.touch("build.gradle.kts", "src/test/java/T.java", "package.json")
+        self.assertEqual(self.picked(None), "node")
+        os.remove(os.path.join(self.d, "package.json"))
+        os.remove(os.path.join(self.d, "build.gradle.kts"))
+        self.touch("test/unit/x.c")
+        self.assertEqual(self.picked(["src/a.c"]), "native")
+
+    def test_detection_reads_the_tree_of_the_head_commit(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"build.gradle": "", "src/test/java/T.java": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "gradle")
+
+    def test_an_explicit_node_name_is_refused_for_a_gradle_repo(self):
+        self.touch("build.gradle.kts", "src/test/java/T.java")
+        self.assertIn("contradicts", self.picked(None, "node"))
+
+
+class GradleCacheKey(unittest.TestCase):
+    class O:
+        gradle = "/a/gradle"
+        gradle_arg = []
+        gradle_task = "test"
+
+    def test_the_binary_the_arguments_and_the_task_are_in_the_key(self):
+        k = ct.cache_key("gradle", "abc", self.O)
+        for attr, val in (("gradle", "/b/gradle"), ("gradle_arg", ["--offline"]), ("gradle_task", "integrationTest")):
+            o = type("O2", (self.O,), {attr: val})
+            self.assertNotEqual(k, ct.cache_key("gradle", "abc", o), attr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
