@@ -1557,6 +1557,67 @@ class PackageOutputAndPlugin(PkgBase):
         self.assertIn("-11", " | ".join(rec["reasons"]))
 
 
+# ---------------------------------------------------------------------------------------------
+# gradle adapter (FR-2611-anvl-java-006)
+# ---------------------------------------------------------------------------------------------
+def find_gradle():
+    """A gradle binary that needs no network: CHECK_TDD_GRADLE, else a distribution the wrapper already unpacked in ~/.gradle."""
+    import glob
+    cands = [os.environ.get("CHECK_TDD_GRADLE")] + sorted(glob.glob(os.path.expanduser("~/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle")), reverse=True)
+    for c in cands:
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+GRADLE_BUILD = ('plugins { `java-library` }\njava { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }\nrepositories { mavenCentral() }\n'
+                'dependencies {\n  testImplementation(platform("org.junit:junit-bom:5.9.2"))\n  testImplementation("org.junit.jupiter:junit-jupiter-api")\n'
+                '  testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")\n  testRuntimeOnly("org.junit.platform:junit-platform-launcher")\n}\n'
+                'tasks.test { useJUnitPlatform() }\n')
+CALC_J = "package fx;\npublic class Calc {\n  public static int add(int a, int b) { return a + b; }\n}\n"
+CALC_J_STUB = ("package fx;\npublic class Calc {\n  public static int add(int a, int b) { return a + b; }\n"
+               "  public static int mul(int a, int b) { return 0; }\n}\n")
+CALC_J_REAL = CALC_J_STUB.replace("return 0;", "return a * b;")
+JT = "package fx;\nimport org.junit.jupiter.api.*;\nimport static org.junit.jupiter.api.Assertions.*;\n"
+
+
+def jtest(cls, *methods):
+    """A test class: (name, body) is a @Test method; ("@", text) is raw member text."""
+    return JT + "class %s {\n%s}\n" % (cls, "".join("  %s\n" % b if n == "@" else "  @Test void %s() { %s }\n" % (n, b) for n, b in methods))
+
+
+MUL_RED = {"src/main/java/fx/Calc.java": CALC_J_STUB, "src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))}
+
+
+class GrBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.gradle = find_gradle()
+        if not self.gradle:
+            self.fail("no gradle found, so the gradle adapter is not being tested: set CHECK_TDD_GRADLE to a gradle binary (a skip would hide it)")
+
+    def gr_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": CALC_J,
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    def check_gr(self, base, *extra):
+        return self.check(base, "--adapter", "gradle", "--gradle", self.gradle, "--gradle-arg=--offline", *extra)
+
+    def last_gr(self, base, *extra):
+        rc, commits, _ = self.check_gr(base, *extra)
+        self.assertTrue(commits, "no commits reported (rc=%s)" % rc)
+        return rc, commits[-1]
+
+    def red_with(self, body, stub=True):
+        b = self.gr_base()
+        files = {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", body))}
+        if stub:
+            files["src/main/java/fx/Calc.java"] = CALC_J_STUB
+        self.fx.commit("T-1: RED. mul", files)
+        return self.last_gr(b)[1]
+
+
 class JunitXmlParser(unittest.TestCase):
     def parse(self, body):
         return ct.parse_junit_xml(['<testsuite name="fx.T" tests="1">%s</testsuite>' % body])
@@ -1673,6 +1734,55 @@ class GradleCacheKey(unittest.TestCase):
             o = type("O2", (self.O,), {attr: val})
             self.assertNotEqual(k, ct.cache_key("gradle", "abc", o), attr)
 
+
+class GradleSetup(GrBase):
+    def test_a_missing_gradle_binary_is_a_setup_error(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check(b, "--adapter", "gradle", "--gradle", "/nonexistent/gradle")
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("gradle", err.getvalue())
+
+    def test_the_repos_wrapper_is_used_when_it_has_one(self):
+        self.fx.commit("wrapper", {"gradlew": '#!/bin/sh\nexec %s "$@"\n' % self.gradle})
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        rc, commits, _ = self.check(b, "--adapter", "gradle", "--gradle", "/nonexistent/gradle", "--gradle-arg=--offline")
+        self.assertEqual((rc, [c["status"] for c in commits]), (0, ["PASS"]), commits)  # --gradle does not exist: only the wrapper can have run the suite
+
+
+class GradleSuite(GrBase):
+    def test_a_red_that_asserts_is_a_genuine_red(self):
+        rec = self.red_with("assertEquals(6, Calc.mul(2, 3));")
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_a_red_that_throws_an_exception_is_not_a_red(self):
+        rec = self.red_with("throw new IllegalStateException(\"boom\");")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_that_dereferences_null_is_not_a_red(self):
+        rec = self.red_with("String s = null; s.length();")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("(error)", " | ".join(rec["reasons"]))
+
+    def test_a_plain_assertion_error_is_an_assertion(self):
+        rec = self.red_with("throw new AssertionError(\"no\");")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_an_assertall_failure_is_an_assertion(self):
+        rec = self.red_with("assertAll(() -> assertEquals(6, Calc.mul(2, 3)), () -> assertEquals(1, Calc.mul(1, 2)));")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_a_failing_beforeall_is_an_error(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "@BeforeAll static void up() { throw new IllegalStateException(\"setup\"); }"), ("mul", "assertEquals(0, Calc.add(0, 0));"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
