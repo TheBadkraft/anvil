@@ -59,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BR-2612-anvl-api-001 (behaviour change for failed documents: `anvil_document_find_statement` finds nothing after a failed load).** The
+  header always said it returns NULL when the document failed to load, but it answered from the resolver's name map: NULL after a failure of
+  the parse (syntax, nested base, nesting, an include after a statement, the header, an include), yet every name after a resolver failure
+  (missing base 4051, reference cycle 4054, expansion budget 4055, inheritance from a non-object 4020) and the names up to the duplicate
+  after 4053. It now returns NULL for every name whenever the load failed, whatever the phase, also from the handle of an included document.
+  The statements captured before the error stay available through `anvil_document_get_statements`. Successful loads are unchanged,
+  including the lookup across the documents of a load from an included document's handle. Public ABI unchanged.
+
 - **BR-2611-anvl-parser-002 (the reader refuses nesting deeper than 256 levels).** A document nested about 50000 levels deep (a few
   hundred kilobytes of `[`) overflowed the C stack and crashed the loader (v0.14.0-rc and v0.14.1-rc); depth 5000 was fine. The reader
   now counts the levels of array, tuple and object (both object forms, in any mix) and refuses a document or value fragment nested
