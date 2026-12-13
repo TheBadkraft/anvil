@@ -18,8 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **FR-2611-anvl-java-006 (check-tdd `gradle` adapter, JAVA-H4).** `scripts/tdd/check-tdd.py` checks Gradle/JUnit repos (anvil.java and the pure-Java port),
-  so STANDARDS section 3 item 8 applies to them. Auto-detected from `build.gradle(.kts)` plus `src/test/`; product is `src/main/` and the
-  `vendor/anvil` pin, tests are `src/test/`. It runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone and reads
+  so STANDARDS section 3 item 8 applies to them. Auto-detected from `build.gradle(.kts)` plus `src/test/`; product is every source set under `src/` except
+  `src/test/` (`src/main/`, `src/harness/`, `src/testFixtures/`) and the `vendor/anvil` pin, tests are `src/test/` only. It runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone and reads
   `build/test-results/*/` (every Test task: `test`, `conformance`, `fuzz`): an assertion failure (`AssertionFailedError` and subclasses, `AssertionError`) is a RED, any other
   throwable is an error, and a build failure (test sources that do not compile, a missing class, a crashed test JVM) is a build error,
   never a RED. Skipped and `@Disabled` tests are never passes. Options `--gradle BIN` (for a repo without a wrapper), `--gradle-task`,
