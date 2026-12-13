@@ -427,9 +427,32 @@ def parse_junit_xml(texts):
     return tests
 
 
+DOTNET_ASSERTION_TYPES = ("NUnit.Framework.AssertionException", "Microsoft.VisualStudio.TestTools.UnitTesting.AssertFailedException")
+XUNIT_NOT_ASSERTIONS = ("Xunit.Sdk.TestTimeoutException", "Xunit.Sdk.TestClassException", "Xunit.Sdk.TestPipelineException")
+TRX_TYPE = re.compile(r"^(?:(?:OneTime)?(?:SetUp|TearDown): )?([A-Za-z_][\w+`]*(?:\.[A-Za-z_][\w+`]*)*) :(?:\s|$)")  # `Type : message` (xunit, NUnit)
+TRX_MSTEST_TYPE = re.compile(r"threw exception[.:]?\s+([A-Za-z_][\w+`]*(?:\.[A-Za-z_][\w+`]*)*):")  # MSTest: `... threw exception: \nType: message`
+TRX_ELIDED_ERRORS = tuple(re.compile(p) for p in (
+    r"^Test execution timed out after", r"^(?:Class|Collection|Assembly) fixture type '", r"^The following constructor parameters did not have matching fixture data",
+    r"^A test class may only define a single public constructor"))  # what xunit says without a type and is not an assertion
+
+
 def trx_kind(message, stack=""):
-    """k of a failed TRX result: assertion | error."""
-    return None
+    """k of a failed TRX result. The TRX has no field for the exception type; the message carries it. xunit and NUnit write `Type : message`
+    for an exception and leave the type out of their own assertion exceptions (Xunit.Sdk.*, AssertionException); MSTest names the type
+    after `threw exception:`. A named type is an assertion only when it is a known assertion type, by exact name (Xunit.Sdk.*Exception,
+    NUnit.Framework.AssertionException, MSTest's AssertFailedException); any other type, a custom or a framework exception, is an error.
+    With no type in the message the exception was an assertion, unless the message is one of the infrastructure failures xunit reports
+    the same way, or is empty. The hierarchy is not consulted. An assertion whose own message starts `Type : ` reads as that type
+    (an error): strict."""
+    lines = [ln.strip() for ln in (message or "").splitlines() if ln.strip()]
+    if not lines:
+        return "error"
+    m = TRX_TYPE.match(lines[0]) or TRX_MSTEST_TYPE.search(message)
+    if m:
+        ty = m.group(1)
+        known = (ty.startswith("Xunit.Sdk.") and ty.endswith("Exception") and ty not in XUNIT_NOT_ASSERTIONS and ty.count(".") == 2) or ty in DOTNET_ASSERTION_TYPES
+        return "assertion" if known else "error"
+    return "error" if any(p.match(lines[0]) for p in TRX_ELIDED_ERRORS) else "assertion"
 
 
 TRX_SKIPPED = ("NotExecuted", "Inconclusive", "Pending", "NotRunnable")  # an outcome that ran no assertion: never a pass
@@ -492,11 +515,13 @@ def parse_trx(texts):
             elif outcome in TRX_SKIPPED:
                 put(tid, {"s": "skip"})
             else:
-                msg = ""
+                msg, stack = "", ""
                 for info in res.iter():
                     if trx_local(info) == "Message":
                         msg = info.text or ""
-                put(tid, {"s": "fail", "k": "error", "m": msg[:200]})
+                    elif trx_local(info) == "StackTrace":
+                        stack = info.text or ""
+                put(tid, {"s": "fail", "k": trx_kind(msg, stack), "m": msg[:200]})
 
         for results in root.iter():
             if trx_local(results) == "Results":
