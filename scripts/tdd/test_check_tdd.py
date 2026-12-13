@@ -2501,6 +2501,46 @@ class DotnetRunOutcomes(unittest.TestCase):
         self.assertIn("no test report", res["note"])
 
 
+    # --- a run that says nothing about the commit (6b) ---
+    def test_a_killed_dotnet_is_not_a_verdict(self):
+        for script in ("exit 137", "kill -9 $$", "exit 143"):
+            res, _, _ = self.run_script(script)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (script, res))
+
+    def test_a_crashed_test_host_is_not_a_verdict_even_with_the_results_of_the_tests_that_ran(self):
+        text = "The active test run was aborted. Reason: Test host process crashed : Process terminated."
+        for script in ("echo '%s' >&2; exit 1" % text, fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed"))) + "echo '%s'; echo 'Test Run Aborted.'; exit 1" % text):
+            res, _, _ = self.run_script(script)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (script, res))
+            self.assertIn("crashed", res["note"])
+
+    def test_a_restore_that_cannot_be_done_offline_is_a_setup_error(self):
+        for text in ("error NU1101: Unable to find package Nope.Pkg. No packages exist with this id in source(s): /tmp/x",
+                     "error NU1102: Unable to find package Nope.Pkg with version (>= 1.2.3)",
+                     "error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json."):
+            with self.assertRaises(ct.SetupError, msg=text):
+                self.run_script("echo '%s' >&2; exit 1" % text)
+
+    def test_a_network_failure_is_not_a_verdict(self):
+        for text in ("System.Net.Http.HttpRequestException: Name or service not known (api.nuget.org:443)",
+                     "System.Net.Sockets.SocketException (111): Connection refused", "Temporary failure in name resolution"):
+            res, _, _ = self.run_script("echo '%s' >&2; exit 1" % text)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (text, res))
+
+    def test_a_missing_dotnet_binary_is_a_setup_error(self):
+        d = tempfile.mkdtemp(prefix="ctdd-fakedn-")
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "test", "A"))
+        open(os.path.join(d, "test", "A", "A.csproj"), "w").close()
+        try:
+            ct.DotnetAdapter().run(d, type("O2", (self.O,), {"dotnet": "/nonexistent/dotnet"}))
+        except ct.SetupError:
+            return
+        except Exception as e:
+            self.fail("raised %s, not a SetupError: %s" % (type(e).__name__, e))
+        self.fail("no SetupError")
+
+
 class DotnetMain(Base):
     """The options of the run reach the adapter, and what makes a run what it is is part of its cache entry."""
 
@@ -2565,9 +2605,9 @@ class DnBase(Base):
         if not self.dotnet:
             self.fail("no dotnet found, so the dotnet adapter is not being tested: put dotnet on the PATH or set CHECK_TDD_DOTNET (a skip would hide it)")
 
-    def dn_base(self):
+    def dn_base(self, test_csproj=DN_TEST):
         return self.fx.commit("init", {"fx.sln": "", "src/Fx/Fx.csproj": DN_LIB, "src/Fx/Calc.cs": CALC_CS,
-                                       "test/Fx.Tests/Fx.Tests.csproj": DN_TEST,
+                                       "test/Fx.Tests/Fx.Tests.csproj": test_csproj,
                                        "test/Fx.Tests/CalcTests.cs": xtest("CalcTests", xfact("Add", "Assert.Equal(3, Calc.Add(1, 2));"))})
 
     def check_dn(self, base, *extra):
@@ -2598,6 +2638,154 @@ class DotnetSuite(DnBase):
         self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL})
         rc, rec = self.last_dn(b)
         self.assertEqual((rec["status"], rc, rec["data"]["flipped"]), ("PASS", 0, 1), rec)
+
+    def test_a_crashed_test_host_is_not_a_red_and_is_not_cached(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", {"test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", 'Environment.FailFast("boom");'))})
+        rc, rec = self.last_dn(b)
+        self.assertEqual((rc, rec["status"]), (1, "FAIL"), rec)
+        self.assertIn("did not run", " | ".join(rec["reasons"]))
+        self.assertIn("crashed", " | ".join(rec["reasons"]))
+        _, _, again = self.check_dn(b)
+        self.assertEqual(again["suite_runs"], 1, again)  # the base commit is cached; the crashed one is run again
+
+    def test_a_package_the_local_cache_lacks_is_a_setup_error_and_not_a_verdict(self):
+        b = self.dn_base(DN_TEST.replace("</ItemGroup>", '  <PackageReference Include="Nope.Missing.Pkg" Version="1.2.3" />\n  </ItemGroup>', 1))
+        self.fx.commit("T-1: REFACTOR. x", {"src/Fx/Calc.cs": CALC_CS + "// c\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check_dn(b)
+        self.assertEqual((rc, commits), (2, []), err.getvalue())
+        self.assertIn("setup error", err.getvalue())
+        self.assertIn("NU1101", err.getvalue())
+
+    def test_a_red_that_throws_a_custom_exception_is_not_a_red(self):
+        rec = self.red_with("throw new MyEx();", pre="public class MyEx : Exception { }\n\n")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_whose_stub_throws_a_framework_exception_is_not_a_red(self):
+        for exc in ('ArgumentOutOfRangeException("b")', "NotImplementedException()"):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.dn_base()
+            self.fx.commit("T-1: RED. mul", {"src/Fx/Calc.cs": CALC_CS_STUB.replace("=> 0;", "=> throw new %s;" % exc),
+                                             "test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Equal(6, Calc.Mul(2, 3));"))})
+            rc, rec = self.last_dn(b)
+            self.assertEqual(rec["status"], "FAIL", (exc, rec))
+            self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_that_does_not_compile_is_not_a_red(self):
+        rec = self.red_with("Assert.Equal(6, Calc.Nope(2, 3));", stub=False)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (build)", " | ".join(rec["reasons"]))
+
+    def test_an_assert_fail_and_a_failed_assert_throws_are_assertions(self):
+        for body in ('Assert.Fail("not yet");', "Assert.Throws<ArgumentException>(() => Calc.Mul(2, 3));", "Assert.True(Calc.Mul(2, 3) == 6);"):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            rec = self.red_with(body)
+            self.assertEqual(rec["status"], "PASS", (body, rec))
+
+    def test_a_green_that_breaks_a_passing_test_fails(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", DN_MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL.replace("a + b", "a - b")})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("passed at the parent fail", " | ".join(rec["reasons"]))
+
+    def test_a_green_may_name_its_test_in_every_form(self):
+        for name in ("Mul", "MulTests", "Fx.Tests.MulTests", "MulTests.Mul", "Fx.Tests.MulTests.Mul", "MulTests::Mul"):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.dn_base()
+            self.fx.commit("T-1: RED. mul", DN_MUL_RED)
+            self.fx.commit("T-1: GREEN. mul [tests: %s]" % name, {"src/Fx/Calc.cs": CALC_CS_REAL})
+            rc, rec = self.last_dn(b)
+            self.assertEqual((rec["status"], rc), ("PASS", 0), (name, rec))
+
+    def test_a_green_may_name_the_rows_of_a_theory_by_the_method_or_one_by_its_display_name(self):
+        theory = xtest("MulTests", "    [Theory]\n    [InlineData(2, 3, 6)]\n    [InlineData(3, 3, 9)]\n    public void Mul(int a, int b, int e) { Assert.Equal(e, Calc.Mul(a, b)); }\n")
+        for names, rows in (("MulTests.Mul", 2), ("MulTests.Mul(a: 2, b: 3, e: 6), MulTests.Mul(a: 3, b: 3, e: 9)", 2), ("MulTests", 2)):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.dn_base()
+            self.fx.commit("T-1: RED. mul", {"src/Fx/Calc.cs": CALC_CS_STUB, "test/Fx.Tests/MulTests.cs": theory})
+            self.fx.commit("T-1: GREEN. mul [tests: %s]" % names, {"src/Fx/Calc.cs": CALC_CS_REAL})
+            rc, rec = self.last_dn(b)
+            self.assertEqual((rec["status"], rec["data"]["flipped"]), ("PASS", rows), (names, rec))
+
+    def test_a_green_that_edits_an_unrelated_test_file_fails(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", DN_MUL_RED)
+        weak = xtest("CalcTests", xfact("Add", "Assert.Equal(3, 3);"))
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL, "test/Fx.Tests/CalcTests.cs": weak})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s): test/Fx.Tests/CalcTests.cs", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_adds_a_test_support_file_fails_too(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", DN_MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL, "test/Fx.Tests/Support.cs": "namespace Fx.Tests;\n\ninternal class Support { }\n"})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s)", " | ".join(rec["reasons"]))
+
+    ENABLED = ("namespace Fx;\n\npublic static class Calc\n{\n    public static bool Enabled => %s;\n    public static int Add(int a, int b) => a + b;\n"
+               "    public static int Mul(int a, int b) => %s;\n}\n")
+    ONLY_IF_ENABLED = ("namespace Fx.Tests;\n\npublic sealed class IfEnabledAttribute : FactAttribute\n{\n"
+                       "    public IfEnabledAttribute() { if (!Fx.Calc.Enabled) Skip = \"disabled\"; }\n}\n")
+
+    def enabled_base(self):
+        return self.fx.commit("init", {"fx.sln": "", "src/Fx/Fx.csproj": DN_LIB, "src/Fx/Calc.cs": self.ENABLED % ("true", "0"),
+                                       "test/Fx.Tests/Fx.Tests.csproj": DN_TEST, "test/Fx.Tests/IfEnabled.cs": self.ONLY_IF_ENABLED,
+                                       "test/Fx.Tests/CalcTests.cs": xtest("CalcTests", xfact("Add", "Assert.Equal(3, Calc.Add(1, 2));", attr="IfEnabled"))})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Equal(6, Calc.Mul(2, 3));"))})
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": self.ENABLED % ("false", "a * b")})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"]["regressed"], 1, rec)
+
+    def test_a_skipped_test_is_not_a_pass_so_a_green_cannot_flip_to_it(self):
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Equal(6, Calc.Mul(2, 3));", attr="IfEnabled"))})
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": self.ENABLED % ("false", "0")})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("named test(s) did not flip", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"]["flipped"], 0, rec)
+
+    def test_a_red_whose_only_new_test_is_skipped_has_no_newly_failing_test_and_reports_the_skip(self):
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Fail(\"x\");", attr="Fact(Skip = \"later\")"))})
+        rc, rec = self.last_dn(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("no test newly fails", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"].get("skipped"), 1, rec)
+
+    def test_a_harness_source_tree_is_product_in_a_red_and_in_a_green(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", dict(DN_MUL_RED, **{"harness/notes.txt": "stub\n"}))
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL, "harness/notes.txt": "".join("line %d\n" % i for i in range(20))})
+        rc, rec = self.last_dn(b, "--max-green-lines", "10")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("product diff of", " | ".join(rec["reasons"]))
+        self.assertNotIn("open RED changed", " | ".join(rec["reasons"]))
+
+    def test_the_users_checkout_is_untouched_and_a_second_run_is_served_from_the_cache(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/Fx/Calc.cs": CALC_CS + "// c\n"})
+        _, _, s1 = self.check_dn(b)
+        _, _, s2 = self.check_dn(b)
+        self.assertEqual((s1["suite_runs"] > 0, s2["suite_runs"], s2["cache_hits"] > 0), (True, 0, True), (s1, s2))
+        for d in ("bin", "obj", os.path.join("src", "Fx", "bin"), os.path.join("test", "Fx.Tests", "obj")):
+            self.assertFalse(os.path.exists(os.path.join(self.fx.dir, d)), d)
 
 
 if __name__ == "__main__":
