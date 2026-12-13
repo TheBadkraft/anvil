@@ -133,19 +133,52 @@ def read_pin(path, branch=None):
 
 def resolve_commit(native, ref):
     """The full sha of a commit, tag or branch in the Native repo, or None when it has none such."""
-    return None
+    return git(native, "rev-parse", "--verify", "-q", "%s^{commit}" % ref)
 
 
 def check_entries(native, entries):
     """The entries whose commit the Native repo does not have."""
-    return []
+    return [e for e in entries if resolve_commit(native, e.commit) is None]
+
+
+def is_ancestor(native, older, newer):
+    """True when `older` is `newer` or reachable from it (git merge-base --is-ancestor)."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    p = subprocess.run(["git", "-C", native, "merge-base", "--is-ancestor", older, newer], env=env, capture_output=True)
+    return p.returncode == 0
 
 
 def compute_matrix(native, entries, variants):
     """The matrix as a plain dict (see README): native info, entries, and per variant its pin and one state per
     entry (mirrored, missing or unknown) with the missing count (None when the pin is unusable)."""
-    pin = {"status": "", "sha": None, "ref": None, "detail": "", "describe": ""}
-    return {"native": {}, "entries": [], "variants": [{"states": [], "missing": None, "pin": pin}]}
+    head = git(native, "rev-parse", "HEAD") or ""
+    rows = []
+    for e in entries:
+        full = resolve_commit(native, e.commit)
+        rows.append({"commit": full or e.commit, "known": full is not None, "tickets": list(e.tickets),
+                     "kinds": list(e.kinds), "summary": e.summary})
+    out = []
+    for v in variants:
+        pin = read_pin(v.path, v.branch)
+        info = {"status": pin.status, "sha": pin.sha, "ref": pin.ref, "detail": pin.detail, "describe": ""}
+        if pin.status == "ok":
+            full = resolve_commit(native, pin.sha)
+            if full is None:
+                info["status"] = "unknown-pin"
+                info["detail"] = "the Native repo has no commit %s" % pin.sha
+            else:
+                info["sha"] = full
+                info["describe"] = git(native, "describe", "--tags", "--always", full) or ""
+        states = []
+        for r in rows:
+            if info["status"] != "ok" or not r["known"]:
+                states.append("unknown")
+            else:
+                states.append("mirrored" if is_ancestor(native, r["commit"], info["sha"]) else "missing")
+        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "pin": info, "states": states,
+                    "missing": None if info["status"] != "ok" else states.count("missing")})
+    return {"native": {"path": native, "head": head, "describe": git(native, "describe", "--tags", "--always", "HEAD") or ""},
+            "entries": rows, "variants": out}
 
 
 def strict_failures(matrix, native, ref):
