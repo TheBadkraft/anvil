@@ -424,6 +424,10 @@ def parse_junit_xml(texts):
     return tests
 
 
+NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
+                    "Could not HEAD", "Network is unreachable", "No route to host", "Temporary failure in name resolution")
+
+
 class GradleAdapter(Adapter):
     """A Gradle/JUnit repo (anvil.java): product is every source set under src/ except src/test/ (src/main/, a src/harness/, src/testFixtures/) and the vendored native pin,
     tests are src/test/ only.
@@ -465,6 +469,9 @@ class GradleAdapter(Adapter):
                         texts.append(f.read())
         tests = parse_junit_xml(texts)
         out = (p.stdout or "") + (p.stderr or "")
+        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or (not tests and any(m in out for m in NETWORK_FAILURES))):
+            # killed (OOM, cap, signal) or the network failed: nothing to say about this commit, so ran False and nothing is cached
+            return {"ran": False, "tests": {}, "note": "gradle did not finish (exit %d, killed or a network failure): %s" % (p.returncode, out[-300:].strip())}
         if p.returncode != 0 and "There were failing tests" not in out:
             tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
             tests["<build>"] = {"s": "fail", "k": "build", "m": "gradle exit %d without a failing test (compile error, crash, setup): %s" % (p.returncode, tail)}
@@ -586,7 +593,8 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
     elif adapter_name == "pypackage":
         parts.append("y" + hashlib.sha1((getattr(opts, "python", None) or "").encode()).hexdigest()[:10])
     elif adapter_name == "gradle":
-        h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])))).encode()).hexdigest()[:10]
+        env = [os.environ.get(v, "") for v in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")]  # the toolchain and its memory settings
+        h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])) + env)).encode()).hexdigest()[:10]
         parts.append("g" + h)
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
