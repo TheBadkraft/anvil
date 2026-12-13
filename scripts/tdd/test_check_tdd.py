@@ -1975,20 +1975,41 @@ class GradleSuite(GrBase):
         rc, rec = self.last_gr(b)
         self.assertEqual(rec["status"], "FAIL", rec)
 
+    def enabled_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": self.CALC_READY % ("true", "0"),
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    ASSUMING_MUL = jtest("MulTest", ("mul", "Assumptions.assumeTrue(Calc.enabled()); assertEquals(6, Calc.mul(2, 3));"))
+
     def test_a_skipped_test_is_not_a_pass_so_a_green_cannot_flip_to_it(self):
-        b = self.gr_base()
-        self.fx.commit("T-1: RED. mul", MUL_RED)
-        disabled = MUL_RED["src/test/java/fx/MulTest.java"].replace("@Test", "@Test @Disabled")
-        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/test/java/fx/MulTest.java": disabled})
+        # the GREEN touches only product code: enabled() turns false, the RED's test is skipped by its own assumption.
+        # Under the mutation "a skipped test counts as a pass" it would flip and this GREEN would pass.
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": self.ASSUMING_MUL})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("false", "0")})
         rc, rec = self.last_gr(b)
         self.assertEqual(rec["status"], "FAIL", rec)
+        reasons = " | ".join(rec["reasons"])
+        self.assertIn("named test(s) did not flip", reasons)
+        self.assertIn("no test that failed at the parent passes now", reasons)
+        self.assertEqual(rec["data"]["flipped"], 0, rec)
 
-    def test_a_red_that_adds_only_a_disabled_test_has_no_newly_failing_test(self):
-        b = self.gr_base()
-        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")).replace("@Test", "@Test @Disabled")})
+    def test_a_red_whose_only_new_test_is_skipped_has_no_newly_failing_test_and_reports_the_skip(self):
+        b = self.enabled_base()
+        skipped = jtest("MulTest", ("mul", "Assumptions.assumeTrue(false); fail();"))
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": skipped})
         rc, rec = self.last_gr(b)
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("no test newly fails", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"].get("skipped"), 1, rec)
+        self.assertIn("1 test(s) skipped", " | ".join(rec["notes"] + rec["reasons"]))
+
+    def test_a_disabled_test_is_reported_as_skipped_too(self):
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")).replace("@Test", "@Test @Disabled")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["data"].get("skipped"), 1, rec)
 
     def test_the_users_checkout_is_untouched(self):
         self.red_with("assertEquals(6, Calc.mul(2, 3));")
