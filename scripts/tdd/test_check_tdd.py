@@ -1613,7 +1613,7 @@ def find_gradle():
 
 
 GRADLE_BUILD = ('plugins { `java-library` }\njava { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }\nrepositories { mavenCentral() }\n'
-                'dependencies {\n  testImplementation(platform("org.junit:junit-bom:5.9.2"))\n  testImplementation("org.junit.jupiter:junit-jupiter-api")\n'
+                'dependencies {\n  testImplementation(platform("org.junit:junit-bom:5.9.2"))\n  testImplementation("org.junit.jupiter:junit-jupiter-api")\n  testImplementation("org.junit.jupiter:junit-jupiter-params")\n'
                 '  testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")\n  testRuntimeOnly("org.junit.platform:junit-platform-launcher")\n}\n'
                 'tasks.test { useJUnitPlatform() }\n')
 CALC_J = "package fx;\npublic class Calc {\n  public static int add(int a, int b) { return a + b; }\n}\n"
@@ -1728,6 +1728,20 @@ class GradleAdapterPaths(unittest.TestCase):
                 "src/test/java/a/Support.java": (True, False, False), "src/main/resources/x": (False, True, False), "README.md": (False, False, False)}
         self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
 
+    def test_a_display_named_test_may_be_called_by_its_simple_class(self):
+        # parameterised, dynamic and @DisplayName tests are reported by display name: the method is not in the XML
+        for tid in ("fx.MulTest::case 2, 6", "fx.MulTest::[1] 2, 6", "dev.badkraft.anvil.VtableDriftTests::Error declares the members of anvil_error_i",
+                    "dev.badkraft.anvil.ErrorSourceTests::a_missing_include_names_the_document_that_holds_it(Path)"):
+            simple = tid.split("::")[0].rsplit(".", 1)[-1]
+            n = ct.test_names(tid)
+            self.assertIn(simple, n, tid)
+            self.assertIn(tid.split("::")[0], n, tid)
+            self.assertIn(tid, n, tid)
+
+    def test_two_display_names_are_joined_back_when_they_hold_a_comma(self):
+        tests = {"fx.MulTest::[1] 2, 6": {"s": "pass"}, "fx.MulTest::[2] 3, 9": {"s": "pass"}}
+        self.assertEqual(ct.join_names(["[1] 2", "6", "MulTest"], tests), ["[1] 2, 6", "MulTest"])
+
     def test_the_names_a_test_may_be_called_by(self):
         n = ct.test_names("dev.x.FooTest::bar()")
         for want in ("dev.x.FooTest::bar()", "dev.x.FooTest", "FooTest", "bar()", "bar", "FooTest::bar()"):
@@ -1819,6 +1833,16 @@ class GradleSetup(GrBase):
 
 
 class GradleSuite(GrBase):
+    def test_a_green_may_name_a_parameterised_test_by_its_class(self):
+        b = self.gr_base()
+        param = ("package fx;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\n"
+                 "import static org.junit.jupiter.api.Assertions.*;\nclass MulTest {\n  @ParameterizedTest @CsvSource({\"2,3,6\", \"3,3,9\"})\n"
+                 "  void mul(int a, int b, int e) { assertEquals(e, Calc.mul(a, b)); }\n}\n")
+        self.fx.commit("T-1: RED. mul", {"src/main/java/fx/Calc.java": CALC_J_STUB, "src/test/java/fx/MulTest.java": param})
+        self.fx.commit("T-1: GREEN. mul [tests: MulTest]", {"src/main/java/fx/Calc.java": CALC_J_REAL})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rec["data"]["flipped"]), ("PASS", 2), rec)
+
     def test_a_green_that_edits_an_unrelated_test_file_fails(self):
         b = self.gr_base()
         self.fx.commit("T-1: RED. mul", MUL_RED)
