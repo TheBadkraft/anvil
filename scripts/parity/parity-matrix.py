@@ -238,7 +238,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Print which parity-ledger entries each variant's vendor/anvil pin lacks.")
     ap.add_argument("--native", default=os.path.dirname(os.path.dirname(here)), help="the Native repo (default: this one)")
     ap.add_argument("--ledger", help="default: <native>/conformance/parity-ledger.txt")
-    ap.add_argument("--config", default=os.path.join(here, "variants.txt"))
+    ap.add_argument("--config", default=os.path.join(here, "variants.conf"))
     ap.add_argument("--variant", action="append", default=[], metavar="NAME=PATH", help="override a variant's repo path")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--summary-only", action="store_true")

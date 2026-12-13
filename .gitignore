@@ -89,4 +89,5 @@ __pycache__/
 
 # The conformance drift tables are a committed contract, not build output.
 !conformance/drift-tables.txt
+!conformance/parity-ledger.txt
 !conformance/*-roundtrip-known.txt
