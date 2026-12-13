@@ -620,6 +620,26 @@ REAL_MUL = "def add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a *
 
 
 class PythonSuite(PyBase):
+    def skip_base(self):
+        return self.fx.commit("init", {
+            "scripts/lib.py": "def ready():\n    return True\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return 0\n",
+            "scripts/test_lib.py": PYTEST + pycase("add", "if not lib.ready():\n            self.skipTest('off')\n        self.assertEqual(lib.add(1, 2), 3)")})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"scripts/lib.py": "def ready():\n    return False\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a * b\n"})
+        rc, rec = self.last_py(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+
+    def test_a_refactor_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: REFACTOR. off", {"scripts/lib.py": "def ready():\n    return False\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return 0\n"})
+        rc, rec = self.last_py(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("skipped", " | ".join(rec["reasons"]))
+
     def test_red_on_an_assertion_passes(self):
         b = self.py_base()
         self.fx.commit("T-1: RED. mul", {"scripts/lib.py": STUB_MUL, "scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
@@ -1261,6 +1281,20 @@ def vendor_repo(versions):
 
 
 class PackageSuite(PkgBase):
+    def skip_base(self):
+        calc = CALC + "\n\ndef ready():\n    return True\n\n\ndef mul(a, b):\n    return 0\n"
+        return self.fx.commit("init", {"pyproject.toml": PYPROJECT, "src/calc.py": calc,
+                                       "tests/test_calc.py": PT + "def test_add():\n    if not calc.ready():\n        pytest.skip('off')\n    assert calc.add(1, 2) == 3\n"})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"tests/test_mul.py": PT + ptest("mul", "assert calc.mul(2, 3) == 6")})
+        real = CALC + "\n\ndef ready():\n    return False\n\n\ndef mul(a, b):\n    return a * b\n"
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"src/calc.py": real})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+
     def test_a_red_that_asserts_is_a_genuine_red(self):
         b = self.pk_base()
         self.red_mul()
@@ -1777,6 +1811,31 @@ class GradleSetup(GrBase):
 
 
 class GradleSuite(GrBase):
+    CALC_READY = ("package fx;\npublic class Calc {\n  public static boolean enabled() { return %s; }\n"
+                  "  public static int add(int a, int b) { return a + b; }\n  public static int mul(int a, int b) { return %s; }\n}\n")
+    ADD_ASSUMING = jtest("CalcTest", ("add", "Assumptions.assumeTrue(Calc.enabled()); assertEquals(3, Calc.add(1, 2));"))
+
+    def skip_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": self.CALC_READY % ("true", "0"),
+                                       "src/test/java/fx/CalcTest.java": self.ADD_ASSUMING})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("false", "a * b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"]["regressed"], 1, rec)
+
+    def test_a_green_that_keeps_the_other_tests_running_still_passes(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("true", "a * b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
     def test_a_red_that_asserts_is_a_genuine_red(self):
         rec = self.red_with("assertEquals(6, Calc.mul(2, 3));")
         self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
