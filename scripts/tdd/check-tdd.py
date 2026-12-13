@@ -427,9 +427,77 @@ def parse_junit_xml(texts):
     return tests
 
 
+TRX_SKIPPED = ("NotExecuted", "Inconclusive", "Pending", "NotRunnable")  # an outcome that ran no assertion: never a pass
+
+
+def trx_local(el):
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def trx_children(el, name):
+    return [c for c in el if trx_local(c) == name]
+
+
+def trx_id(display, cls):
+    """`Class::display name`: the display name of xunit and NUnit starts with the class, MSTest's may not."""
+    if not cls:
+        head = display.split("(", 1)[0]
+        cls = head.rsplit(".", 1)[0] if "." in head else ""
+    rest = display[len(cls) + 1:] if cls and display.startswith(cls + ".") else display
+    return "%s::%s" % (cls, rest) if cls else display
+
+
 def parse_trx(texts):
-    """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}."""
-    return {}
+    """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}.
+
+    Passed is a pass; NotExecuted, Inconclusive and the like are a skip, never a pass; every other outcome, a name this parser does
+    not know included, is a failure of kind error. A failure of a name is never hidden by another record of that name. A data-driven
+    parent (MSTest, NUnit) is not a test: its rows are."""
+    import xml.etree.ElementTree as ET
+    rank = {"pass": 0, "skip": 1, "fail": 2}
+    tests = {}
+
+    def put(tid, rec):
+        if tid not in tests or rank[rec["s"]] > rank[tests[tid]["s"]]:
+            tests[tid] = rec
+
+    for text in texts:
+        try:
+            root = ET.fromstring(text.lstrip("﻿") if isinstance(text, str) else text)
+        except ET.ParseError:
+            continue
+        classes = {}
+        for defn in root.iter():
+            if trx_local(defn) == "UnitTest":
+                for ex in trx_children(defn, "Execution"):
+                    for m in trx_children(defn, "TestMethod"):
+                        classes[ex.get("id")] = m.get("className") or ""
+
+        def walk(res, inherited):
+            cls = classes.get(res.get("executionId"), inherited)
+            rows = [r for inner in trx_children(res, "InnerResults") for r in trx_children(inner, "UnitTestResult")]
+            if rows:
+                for row in rows:
+                    walk(row, cls)
+                return
+            outcome = res.get("outcome", "")
+            tid = trx_id(res.get("testName", ""), cls)
+            if outcome == "Passed":
+                put(tid, {"s": "pass"})
+            elif outcome in TRX_SKIPPED:
+                put(tid, {"s": "skip"})
+            else:
+                msg = ""
+                for info in res.iter():
+                    if trx_local(info) == "Message":
+                        msg = info.text or ""
+                put(tid, {"s": "fail", "k": "error", "m": msg[:200]})
+
+        for results in root.iter():
+            if trx_local(results) == "Results":
+                for res in trx_children(results, "UnitTestResult"):
+                    walk(res, "")
+    return tests
 
 
 NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
