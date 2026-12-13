@@ -427,6 +427,11 @@ def parse_junit_xml(texts):
     return tests
 
 
+def parse_trx(texts):
+    """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}."""
+    return {}
+
+
 NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
                     "Could not HEAD", "Network is unreachable", "No route to host", "Temporary failure in name resolution")
 LOST_RUNS = ("Gradle build daemon disappeared unexpectedly",)  # the daemon was killed mid-run (the OOM killer): rc 1, so the exit status does not say it

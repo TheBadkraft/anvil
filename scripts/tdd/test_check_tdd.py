@@ -8,6 +8,7 @@ Run (under the cap, STANDARDS section 8):
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import shutil
@@ -2129,6 +2130,86 @@ class GradleSuite(GrBase):
         _, _, s1 = self.check_gr(b)
         _, _, s2 = self.check_gr(b)
         self.assertEqual((s1["suite_runs"] > 0, s2["suite_runs"], s2["cache_hits"] > 0), (True, 0, True), (s1, s2))
+
+
+# ---------------------------------------------------------------------------------------------
+# dotnet adapter (FR-2612-anvl-001)
+# ---------------------------------------------------------------------------------------------
+TRX_NS = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+XUNIT_EXECUTOR = "executor://xunit/VsTestRunner2/netcoreapp"
+
+
+TRX_IDS = itertools.count(1)
+
+
+def trx_result(cls, method, outcome, display=None, message=None, stack="", executor=XUNIT_EXECUTOR):
+    """One result and its definition, as the VSTest TRX logger writes them: -> (result xml, definition xml)."""
+    n = next(TRX_IDS)
+    eid = "e%d" % n
+    display = display or "%s.%s" % (cls, method)
+    err = ""
+    if message is not None:
+        err = "<Output><ErrorInfo><Message>%s</Message><StackTrace>%s</StackTrace></ErrorInfo></Output>" % (message, stack)
+    res = '<UnitTestResult executionId="%s" testName="%s" outcome="%s">%s</UnitTestResult>' % (eid, display, outcome, err)
+    defn = ('<UnitTest name="%s" id="t%d"><Execution id="%s" /><TestMethod className="%s" name="%s" adapterTypeName="%s" /></UnitTest>'
+            % (display, n, eid, cls, method, executor))
+    return res, defn
+
+
+def trx_doc(*results, bom=False):
+    """A TRX file of (result, definition) pairs."""
+    res = "".join(r for r, _ in results)
+    defs = "".join(d for _, d in results)
+    return ('\ufeff' if bom else "") + ('<?xml version="1.0" encoding="utf-8"?><TestRun id="x" xmlns="%s"><Results>%s</Results>'
+                                        '<TestDefinitions>%s</TestDefinitions><ResultSummary outcome="Completed"/></TestRun>' % (TRX_NS, res, defs))
+
+
+class TrxParser(unittest.TestCase):
+    def parse(self, *results, **kw):
+        return ct.parse_trx([trx_doc(*results, **kw)])
+
+    def test_a_passed_result_is_a_pass_named_by_its_class_and_its_method(self):
+        self.assertEqual(self.parse(trx_result("Fx.CalcTests", "Add", "Passed")), {"Fx.CalcTests::Add": {"s": "pass"}})
+
+    def test_a_not_executed_result_is_a_skip_never_a_pass(self):
+        self.assertEqual(self.parse(trx_result("Fx.CalcTests", "Add", "NotExecuted", message="no")), {"Fx.CalcTests::Add": {"s": "skip"}})
+
+    def test_a_failed_result_is_a_failure_that_keeps_its_message(self):
+        t = self.parse(trx_result("Fx.CalcTests", "Add", "Failed", message="Assert.Equal() Failure"))
+        self.assertEqual((t.get("Fx.CalcTests::Add", {}).get("s"), t.get("Fx.CalcTests::Add", {}).get("m")), ("fail", "Assert.Equal() Failure"))
+
+    def test_a_theory_row_is_named_by_its_display_name_under_its_class(self):
+        t = self.parse(trx_result("Fx.MulTests", "Mul", "Passed", display="Fx.MulTests.Mul(a: 2, b: 3, e: 6)"),
+                       trx_result("Fx.MulTests", "Mul", "Passed", display="Fx.MulTests.Mul(a: 3, b: 3, e: 9)"))
+        self.assertEqual(sorted(t), ["Fx.MulTests::Mul(a: 2, b: 3, e: 6)", "Fx.MulTests::Mul(a: 3, b: 3, e: 9)"])
+
+    def test_a_fact_with_a_display_name_is_named_by_it_under_its_class(self):
+        t = self.parse(trx_result("Fx.CalcTests", "Add", "Passed", display="adds two numbers"))
+        self.assertEqual(sorted(t), ["Fx.CalcTests::adds two numbers"])
+
+    def test_every_other_outcome_is_a_skip_or_a_failure_never_a_pass(self):
+        for outcome, want in (("Inconclusive", "skip"), ("Pending", "skip"), ("NotRunnable", "skip"), ("Timeout", "fail"), ("Aborted", "fail"),
+                              ("Error", "fail"), ("Disconnected", "fail"), ("Weird", "fail")):
+            t = self.parse(trx_result("Fx.T", "A", outcome, message="m"))
+            self.assertEqual(t.get("Fx.T::A", {}).get("s"), want, outcome)
+
+    def test_a_failure_wins_over_a_repeated_pass_of_the_same_name(self):
+        for order in (("Passed", "Failed"), ("Failed", "Passed")):
+            t = self.parse(*[trx_result("Fx.T", "A", o, message="m") for o in order])
+            self.assertEqual(t.get("Fx.T::A", {}).get("s"), "fail", order)
+
+    def test_a_byte_order_mark_and_the_namespace_are_read_and_malformed_xml_is_skipped(self):
+        one = trx_result("Fx.T", "A", "Passed")
+        self.assertEqual(ct.parse_trx(["<TestRun", trx_doc(one, bom=True)]), {"Fx.T::A": {"s": "pass"}})
+        self.assertEqual(ct.parse_trx([trx_doc(one, bom=True).encode("utf-8")]), {"Fx.T::A": {"s": "pass"}})
+
+    def test_a_data_driven_parent_is_not_a_test_its_rows_are(self):
+        row = '<UnitTestResult executionId="r1" testName="Add (1,2)" outcome="Failed"><Output><ErrorInfo><Message>Assert.AreEqual failed.</Message></ErrorInfo></Output></UnitTestResult>'
+        parent = ('<UnitTestResult executionId="p1" testName="Add" outcome="Failed" resultType="DataDrivenTest"><InnerResults>%s</InnerResults></UnitTestResult>' % row)
+        defn = '<UnitTest name="Add" id="t1"><Execution id="p1" /><TestMethod className="Fx.CalcTests" name="Add" adapterTypeName="executor://mstestadapter/v2" /></UnitTest>'
+        t = self.parse((parent, defn))
+        self.assertEqual(sorted(t), ["Fx.CalcTests::Add (1,2)"])
+        self.assertEqual(t["Fx.CalcTests::Add (1,2)"]["s"], "fail")
 
 
 if __name__ == "__main__":
