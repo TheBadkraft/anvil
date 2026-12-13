@@ -1,0 +1,48 @@
+# parity-ledger.txt: the Native changes every variant (port or binding) must mirror (STANDARDS section 10).
+#
+# One line per change that has a public effect: behaviour, ABI (calls, vtable slots, structs), error codes, or a
+# new corpus or dump mode. Internal refactors, speed-only work, tooling and docs get no line.
+# The Principal Engineer adds the line when the change merges. Read by scripts/parity/parity-matrix.py.
+#
+# Format (whitespace-separated; the summary is the rest of the line):
+#   parity-ledger 1                                  first non-comment line
+#   <commit> <ticket>[,<ticket>...] <kind>[,<kind>...] <summary>
+# commit   the merge commit on main that brought the change in (7 to 40 hex digits). A variant "has" the entry
+#          when git merge-base --is-ancestor <commit> <its vendor/anvil pin> holds.
+# ticket   the Native Rivet ticket (BR, FR or SR id). A ticket appears once per commit; a merge that brought in
+#          several tickets has one line each.
+# kind     behaviour | abi | error-code | corpus-mode (comma-separated when a change is several)
+# Order: oldest first, the order of `git log --first-parent --reverse`. Back-filled from v0.11.0-rc (8025289).
+parity-ledger 1
+a8ffae9a6d FR-2610-anvl-conformance-001 corpus-mode anvil-dump (reader dump, --fragment, --batch), the native-owned reader corpus conformance/cases, the differential fuzz harness and conformance/drift-tables.txt
+e904609e73 BR-2610-anvl-parser-005 behaviour,error-code duplicate object fields 4001 and attribute keys 4013 are errors; a non-object base is 4020; a keyword attribute key is 4004; many errors report a more specific code; writer and builder refuse the same (DUPLICATE_FIELD, DUPLICATE_ATTRIBUTE_KEY, RESERVED_WORD)
+acb460250a BR-2610-anvl-parser-007 behaviour an attribute value must be a scalar: a value starting with [ ( { or a blob is 2006; writer and builder refuse it (INVALID_ATTRIBUTE_VALUE)
+acb460250a BR-2610-anvl-writer-002 behaviour the builder refuses a same-document non-object base at write and emit (INHERITANCE_REQUIRES_OBJECT)
+acb460250a BR-2610-anvl-resolver-001 behaviour a $ident reference to a block-form statement resolves to its object value
+a9dda14c02 BR-2610-anvl-asl-001 error-code 5106 ANVL_ERR_ASL_NESTING_TOO_DEEP (WITH_ASL builds only; the code is in the drift tables)
+c85108d02b FR-2610-anvl-conformance-003 corpus-mode the writer conformance corpus: anvil-writer-script 1, anvil-dump --writer-script and --writer-output, 764 scripts
+c85108d02b BR-2610-anvl-writer-003 behaviour anvil_writer_include after a module attribute fails with ANVIL_WRITER_ERR_STATE; the builder emits every include before the module attributes
+10e5fa0974 FR-2610-anvl-conformance-004 corpus-mode the builder conformance corpus (915 scripts) and its script format
+10e5fa0974 BR-2610-anvl-writer-004 error-code,behaviour builder write and emit refuse a base cycle (ANVIL_WRITER_ERR_INHERITANCE_CYCLE 19) and a missing base when no include is held (MISSING_BASE 20)
+10e5fa0974 BR-2610-anvl-writer-005 behaviour a member handle from another builder is refused (ANVIL_WRITER_ERR_INVALID_ARGUMENT)
+6bf1a6648a FR-2610-anvl-001 corpus-mode the schema and type-registry conformance corpus: anvil-schema-script 1, 549 cases
+64a1bdd4c5 BR-2610-anvl-io-001 behaviour anvil_load of an unreadable root records its specific code: 1002 not found, 1001 directory or unreadable, 1003 NULL or empty path; an include of a directory is an include error
+64a1bdd4c5 BR-2610-anvl-004 behaviour an include cycle is found through a bare root name and ./ or .. spellings (normalised path identity, 4206)
+64a1bdd4c5 BR-2610-anvl-schema-004 behaviour integer := true rejects an overflowed decimal or exponent literal such as 1e400
+64a1bdd4c5 BR-2610-anvl-schema-005 behaviour anvil_type_registry_load_from_includes merges the root document's own @[types] last (it wins)
+c3fc1d68c8 BR-2610-anvl-errors-002 behaviour anvl_error_code_name spells the three IO codes as their identifiers (ANVL_ERR_IO_FILE_READ, ANVL_ERR_IO_FILE_NOT_FOUND, ANVL_ERR_IO_INVALID_PATH); drift-enforced
+c3fc1d68c8 BR-2610-anvl-schema-006 behaviour integer := true decides whole-ness from the literal text (1e-999 and 1.0000000000000001 fail)
+c3fc1d68c8 FR-2610-anvl-schema-009 abi,error-code anvil_schema_load_ex and anvil_type_registry_load_ex report why a load failed; ANVIL_SCHEMA_ERR_ATTRIBUTE_MISSING 11, ANVIL_TYPE_ERR_ATTRIBUTE_MISSING 1; schema and type err code name and message calls, in the Schema and TypeRegistry vtables
+2288cd898c BR-2611-anvl-errors-001 behaviour an include error (4204, 4206, 9002) is positioned at the include keyword in the document that holds it, not at 1:1 of the root
+2288cd898c FR-2611-anvl-errors-001 abi,corpus-mode anvil_error_get_source and Error.get_source (the document an error occurred in); reader dump format 2 prints source on every error record
+2288cd898c BR-2611-anvl-writer-001 abi,error-code anvil_writer_statement_block and anvil_builder_set_block (the block form, vtable slots appended); ANVIL_WRITER_ERR_BLOCK_REQUIRES_OBJECT 21 and ANVIL_WRITER_ERR_BASE_IS_BLOCK_FORM 22
+c9b32288b1 BR-2611-anvl-resolver-001 behaviour,error-code only a top-level statement may have a base: reader 4022 ANVL_ERR_PARSER_NESTED_BASE, writer and builder ANVIL_WRITER_ERR_NESTED_BASE 23
+cb79b8ebd5 BR-2611-anvl-resolver-002 behaviour,error-code a $ reference that leads back to a container holding it is resolver error 4054 (position rule in FORMAT.md); builder and writer code 24
+cdc9f1fd79 FR-2611-anvl-errors-002 abi,error-code anvl_err_code is stable public ABI (anvil_error_codes.h); anvil_error_get_code and anvil_error_get_name in the flat API and the Error vtable
+bee9bb83a5 BR-2611-anvl-include-001 behaviour an include cycle is a file reaching itself however its path is spelled (absolute, symlink, hard link): identity is (st_dev, st_ino), 4206 at the include keyword
+e6c3a3a399 BR-2611-anvl-parser-002 behaviour,error-code the reader refuses nesting deeper than 256 levels with 4023 ANVL_ERR_PARSER_NESTING_TOO_DEEP at the level-257 bracket
+acc9f154bd FR-2611-anvl-js-v014-002 abi,error-code anvil_load_options { size; max_expanded_nodes } with anvil_load_ex and anvil_load_buffer_ex (vtable slots appended); 4055 ANVL_ERR_RESOLVER_EXPANSION_LIMIT; 4054 wins over it
+da715a11bb BR-2611-anvl-include-002 behaviour an included document is shared only when it is the same file (st_dev, st_ino), never because two files have equal bytes; a buffer is its own document
+7151e408af FR-2612-anvl-conformance-003 corpus-mode anvil-dump --failed-document and the failed-document corpus: what a failed load exposes through the public API (statements captured before the error, resolved includes, body none)
+575ab678d6 BR-2612-anvl-api-001 behaviour anvil_document_find_statement finds nothing on a failed load, whatever the phase and from any document's handle
+cd048d5851 FR-2611-anvl-api-001 abi,corpus-mode anvil_value_same_as and anvil_value_get_id (element identity; flat API and Value vtable, appended); anvil-dump --identity and the value-identity corpus

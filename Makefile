@@ -125,7 +125,7 @@ LIB_RELEASE = $(RELEASE_DIR)/libanvil.a
 SO_DEBUG   = $(DEBUG_DIR)/libanvil.so
 SO_RELEASE = $(RELEASE_DIR)/libanvil.so
 
-.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-cxx check-32bit check-tsan check-test-release-fresh check-version
+.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-cxx check-32bit check-tsan check-test-release-fresh check-version
 
 all: lib so
 
@@ -343,6 +343,11 @@ check-writer-roundtrip: $(DUMP_BIN)
 # The drift tables (conformance/drift-tables.txt) are generated from include/*.h; stale ones fail.
 check-drift-tables:
 	sh scripts/check-drift-tables.sh
+
+# The parity matrix (STANDARDS section 10): which conformance/parity-ledger.txt entries each variant's vendor/anvil pin
+# lacks. Read-only. PARITY_ARGS passes options, e.g. make parity-matrix PARITY_ARGS="--json" or "--strict v0.14.1-rc".
+parity-matrix:
+	python3 scripts/parity/parity-matrix.py $(PARITY_ARGS)
 
 # Rewrites the expected dumps. Only alongside a deliberate native change, committed with it.
 update-conformance: $(DUMP_BIN)
