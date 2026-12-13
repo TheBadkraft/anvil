@@ -425,7 +425,8 @@ def parse_junit_xml(texts):
 class GradleAdapter(Adapter):
     """A Gradle/JUnit repo (anvil.java): product is src/main/ and the vendored native pin, tests are src/test/.
     Runs the repo's own test task (`./gradlew --no-daemon test`, or --gradle BIN for a repo without a wrapper) in the scratch
-    clone and reads the JUnit XML reports it leaves in build/test-results/<task>/. A build that fails without a failing
+    clone and reads the JUnit XML reports of every Test task in build/test-results/*/ (test, and
+    any conformance or fuzz task the test task is finalized by). A build that fails without a failing
     test (the sources do not compile, a missing class, a test JVM that crashed) is one `<build>` failure of kind build: a
     RED has to compile (stubs, not missing symbols). The pin is built by the repo's own build, from that commit's gitlink."""
     name = "gradle"
@@ -447,12 +448,13 @@ class GradleAdapter(Adapter):
         env = dict(os.environ)
         env.setdefault("GRADLE_OPTS", "-Xmx1g -XX:MaxMetaspaceSize=512m")
         p = run_suite(self.command(work, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
-        results = os.path.join(work, "build", "test-results", opts.gradle_task.rsplit(":", 1)[-1])
+        root = os.path.join(work, "build", "test-results")  # every Test task has its own directory: test, conformance, fuzz, ...
         texts = []
-        if os.path.isdir(results):
-            for name in sorted(os.listdir(results)):
+        for sub in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+            d = os.path.join(root, sub)
+            for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
                 if name.endswith(".xml"):
-                    with open(os.path.join(results, name), encoding="utf-8", errors="replace") as f:
+                    with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
                         texts.append(f.read())
         tests = parse_junit_xml(texts)
         out = (p.stdout or "") + (p.stderr or "")
