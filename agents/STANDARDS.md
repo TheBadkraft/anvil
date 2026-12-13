@@ -61,7 +61,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
    - Before you report a branch, run the checker over its whole range, in the foreground under the
      cap: `systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 --
      taskset -c <your cores> python3 scripts/tdd/check-tdd.py <worktree> <base>..HEAD`
-     (it picks the adapter, native, python, node, pypackage or gradle, from the repo). Report its verdict line.
+     (it picks the adapter, native, python, node, pypackage, gradle or dotnet, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
      it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
      commits touch no tests.
@@ -91,6 +91,24 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. A killed gradle or a
      network failure is not cached as a verdict; only a compile failure is. `GRADLE_OPTS` defaults to `-Xmx1g`; `JAVA_HOME`,
      `GRADLE_OPTS` and `GRADLE_USER_HOME` are part of the cache key.
+   - `dotnet` (a .NET solution repo with a `*.sln` at its root and a test project under `test/`, as anvil.net): product is `src/`, `harness/` and the
+     `vendor/anvil` pin; tests are `test/` only. It runs `dotnet test --logger trx` on every project under `test/` in the checker's scratch clone and reads the
+     TRX. Restore is offline: the restore source is an empty directory, so only the NuGet global packages folder can satisfy it, and a package that
+     folder lacks is a setup error (exit 2), never a verdict. The TRX has no field for the exception type, so the message decides: xunit and NUnit write
+     `Type : message` for an exception and leave the type out of their own assertion exceptions, MSTest names it after `threw exception:`. A failure is an
+     assertion (a valid RED) only when no type is named (an elided assertion exception) or the named type is exactly `Xunit.Sdk.*Exception`,
+     `NUnit.Framework.AssertionException` or MSTest's `AssertFailedException`; any other type (a custom exception, `ArgumentOutOfRangeException` or
+     `NotImplementedException` from a stub), an infrastructure failure xunit reports without a type (a test timeout, a fixture that threw, constructor
+     parameters with no fixture), an empty message, a build failure (a `<build:project>` entry, the sources do not compile) and any outcome the parser does not know is an
+     error: a .NET RED compiles, with stubs instead of missing symbols. An assertion whose own message starts `Name : ` reads as the type `Name` and is an
+     error: strict. A `NotExecuted` or `Inconclusive` test is reported (`data.skipped`, a note) and never counts as a pass; in every adapter a test that
+     passed at the parent and is skipped after a GREEN, PERF or REFACTOR is a regression. A GREEN changes no test file at all. `[tests: ...]` names a test as
+     `Class.Method`, `Class::Method`, the bare method, or the simple or full class name; a theory's rows (named `Class.Method(a: 1, b: 2)`) and a `DisplayName`
+     test are named by any of those, or by their display name. A killed `dotnet`, a crashed test host and a network failure are not cached as a verdict. The SDK
+     version (`dotnet --version`, run in the repo), the `dotnet` binary, `--dotnet-arg` and every `DOTNET_*` and `NUGET_*` variable are part of the cache key.
+     Options `--dotnet BIN` (or `CHECK_TDD_DOTNET`) and `--dotnet-arg` (e.g. `--dotnet-arg=-c --dotnet-arg=Release`). The fixture tests in
+     `scripts/tdd/test_check_tdd.py` generate a tiny xunit project per case and need the .NET SDK and xunit 2.9.2, Microsoft.NET.Test.Sdk 17.12.0,
+     xunit.runner.visualstudio 2.8.2 and coverlet.collector 6.0.2 in `~/.nuget/packages` (offline).
    - A branch that touches `scripts/tdd/` runs the checker's own tooling suite, whose `pypackage` fixture tests need that
      python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvl-py-binding's `.venv/bin/python`). Without it those
      tests fail, naming the variable.
