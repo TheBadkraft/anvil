@@ -423,16 +423,20 @@ def parse_junit_xml(texts):
 
 
 class GradleAdapter(Adapter):
-    """A Gradle/JUnit repo (anvil.java): product is src/main/ and the vendored native pin, tests are src/test/.
+    """A Gradle/JUnit repo (anvil.java): product is every source set under src/ except src/test/ (src/main/, a src/harness/, src/testFixtures/) and the vendored native pin,
+    tests are src/test/ only.
     Runs the repo's own test task (`./gradlew --no-daemon test`, or --gradle BIN for a repo without a wrapper) in the scratch
     clone and reads the JUnit XML reports of every Test task in build/test-results/*/ (test, and
     any conformance or fuzz task the test task is finalized by). A build that fails without a failing
     test (the sources do not compile, a missing class, a test JVM that crashed) is one `<build>` failure of kind build: a
     RED has to compile (stubs, not missing symbols). The pin is built by the repo's own build, from that commit's gitlink."""
     name = "gradle"
-    product = ["src/main/", "vendor/anvil"]
+    product = ["vendor/anvil"]  # and every source set under src/ but src/test/ (is_product): main, harness, testFixtures, ...
     tests = ["src/test/"]
     test_inputs = ["vendor/anvil"]
+
+    def is_product(self, path):
+        return (path.startswith("src/") and not under(path, self.tests)) or under(path, self.product)
 
     def command(self, work, opts):
         wrapper = os.path.join(work, "gradlew")
