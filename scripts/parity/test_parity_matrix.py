@@ -139,5 +139,65 @@ class ConfigTests(unittest.TestCase):
             pm.apply_overrides(pm.parse_config(CONFIG), ["nope=/x"])
 
 
+class PinTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+
+    def test_reads_the_committed_gitlink(self):
+        path = make_variant(self.root, "v", A)
+        pin = pm.read_pin(path)
+        self.assertEqual((pin.status, pin.sha), ("ok", A))
+
+    def test_a_staged_but_uncommitted_pin_is_ignored(self):
+        path = make_variant(self.root, "v", A)
+        git(path, "update-index", "--cacheinfo", "160000,%s,vendor/anvil" % B)
+        self.assertEqual(pm.read_pin(path).sha, A)
+
+    def test_reads_the_default_branch_not_the_checked_out_one(self):
+        path = make_variant(self.root, "v", A)
+        git(path, "checkout", "-q", "-b", "feature")
+        git(path, "update-index", "--cacheinfo", "160000,%s,vendor/anvil" % B)
+        git(path, "commit", "-q", "-m", "repin")
+        self.assertEqual(pm.read_pin(path).sha, A)
+
+    def test_master_is_found_when_there_is_no_main(self):
+        path = make_variant(self.root, "v", A, branch="master")
+        pin = pm.read_pin(path)
+        self.assertEqual((pin.status, pin.sha), ("ok", A))
+
+    def test_a_named_branch_is_honoured(self):
+        path = make_variant(self.root, "v", A)
+        git(path, "checkout", "-q", "-b", "release")
+        git(path, "update-index", "--cacheinfo", "160000,%s,vendor/anvil" % B)
+        git(path, "commit", "-q", "-m", "repin")
+        self.assertEqual(pm.read_pin(path, "release").sha, B)
+
+    def test_a_named_branch_that_does_not_exist_is_reported(self):
+        path = make_variant(self.root, "v", A)
+        self.assertEqual(pm.read_pin(path, "nope").status, "no-branch")
+
+    def test_missing_repo_is_reported_not_raised(self):
+        pin = pm.read_pin(os.path.join(self.root, "absent"))
+        self.assertEqual(pin.status, "no-repo")
+        self.assertTrue(pin.detail)
+
+    def test_a_directory_that_is_not_a_repo_is_reported(self):
+        os.makedirs(os.path.join(self.root, "plain"))
+        self.assertEqual(pm.read_pin(os.path.join(self.root, "plain")).status, "no-repo")
+
+    def test_a_repo_without_vendor_anvil_has_no_pin(self):
+        path = make_variant(self.root, "v", None)
+        self.assertEqual(pm.read_pin(path).status, "no-pin")
+
+    def test_reading_leaves_the_repo_untouched(self):
+        path = make_variant(self.root, "v", A)
+        before = (sorted(os.listdir(os.path.join(path, ".git"))), git(path, "status", "--porcelain"), git(path, "rev-parse", "HEAD"))
+        self.assertEqual(pm.read_pin(path).status, "ok")
+        after = (sorted(os.listdir(os.path.join(path, ".git"))), git(path, "status", "--porcelain"), git(path, "rev-parse", "HEAD"))
+        self.assertEqual(before, after)
+
+
 if __name__ == "__main__":
     unittest.main()
