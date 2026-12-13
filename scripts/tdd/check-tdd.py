@@ -595,6 +595,9 @@ class DotnetAdapter(Adapter):
     test_inputs = ["vendor/anvil"]
     strict_green_tests = True  # measured: 0 of the tagged GREENs of the anvil.net parity and harness branches touch a test file
 
+    def run(self, work, opts):
+        return {"ran": False, "tests": {}, "note": ""}
+
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter, "dotnet": DotnetAdapter}
 
@@ -1136,6 +1139,8 @@ def main(argv=None):
     ap.add_argument("--gradle", default=os.environ.get("CHECK_TDD_GRADLE"), help="gradle: a gradle binary for a repo without ./gradlew")
     ap.add_argument("--gradle-arg", action="append", default=[], help="gradle: extra argument, repeatable (e.g. --gradle-arg=--offline)")
     ap.add_argument("--gradle-task", default="test", help="gradle: the repo's test task")
+    ap.add_argument("--dotnet", default=os.environ.get("CHECK_TDD_DOTNET"), help="dotnet: the dotnet binary (default: dotnet on the PATH)")
+    ap.add_argument("--dotnet-arg", action="append", default=[], help="dotnet: extra argument of `dotnet test`, repeatable (e.g. --dotnet-arg=-c --dotnet-arg=Release)")
     ap.add_argument("--gate-root", default=None, help="directory to look for [gate: path] records not committed to the repo")
     opts = ap.parse_args(argv)
 

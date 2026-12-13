@@ -2420,5 +2420,185 @@ class DotnetCacheKey(unittest.TestCase):
                 self.assertEqual(k, ct.cache_key("dotnet", "abc", self.O))
 
 
+FAKE_RESULTS_DIR = 'dir=""; prev=""; for a in "$@"; do if [ "$prev" = "--results-directory" ]; then dir="$a"; fi; prev="$a"; done\n'
+
+
+def fake_trx(text):
+    """Shell for a fake dotnet that writes this TRX where the run asked for its results."""
+    return FAKE_RESULTS_DIR + 'mkdir -p "$dir"; cat > "$dir/fake.trx" <<\'EOF_TRX\'\n' + text + "\nEOF_TRX\n"
+
+
+class DotnetRunOutcomes(unittest.TestCase):
+    """What a dotnet run is worth, without a real SDK: a script stands in for `dotnet`. A compile failure is deterministic and is cached as a
+    build failure of its project."""
+
+    class O:
+        dotnet = None
+        dotnet_arg = []
+        dotnet_sdk = ""
+        run_timeout = 60
+
+    def run_script(self, script, projects=("A/A.csproj",), arg=()):
+        d = tempfile.mkdtemp(prefix="ctdd-fakedn-")
+        self.addCleanup(shutil.rmtree, d, True)
+        fake = os.path.join(d, "dotnet")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n" + script.replace("@D@", d) + "\n")
+        os.chmod(fake, 0o755)
+        work = os.path.join(d, "work")
+        for p in projects:
+            os.makedirs(os.path.join(work, "test", os.path.dirname(p)), exist_ok=True)
+            open(os.path.join(work, "test", p), "w").close()
+        o = type("O2", (self.O,), {"dotnet": fake, "dotnet_arg": list(arg)})
+        return ct.DotnetAdapter().run(work, o), d, work
+
+    def test_the_run_is_dotnet_test_of_the_project_with_trx_no_build_servers_and_an_offline_restore(self):
+        script = ('printf "%s\\n" "$@" > @D@/argv\nenv > @D@/env\nfor a in "$@"; do case "$a" in -p:RestoreSources=*) '
+                  'if [ -d "${a#-p:RestoreSources=}" ]; then echo restore-dir >> @D@/argv; fi;; esac; done\n')
+        _, d, work = self.run_script(script, arg=["-c", "Release"])
+        self.assertTrue(os.path.exists(os.path.join(d, "argv")), "the fake dotnet was not run")
+        with open(os.path.join(d, "argv")) as f:
+            argv = f.read().splitlines()
+        argv += [""] * 11
+        self.assertEqual(argv[0:5], ["test", os.path.join(work, "test", "A", "A.csproj"), "--logger", "trx;LogFilePrefix=ctdd", "--results-directory"])
+        self.assertTrue(argv[5].startswith(tempfile.gettempdir()), argv)
+        self.assertEqual(argv[6:8], ["--disable-build-servers", "-p:NuGetAudit=false"])
+        self.assertEqual(argv[8:10], ["-c", "Release"])
+        self.assertTrue(argv[10].startswith("-p:RestoreSources=") and "restore-dir" in argv, argv)
+        self.assertTrue(os.path.exists(os.path.join(d, "env")), "the fake dotnet was not run")
+        with open(os.path.join(d, "env")) as f:
+            env = f.read().splitlines()
+        self.assertIn("DOTNET_CLI_TELEMETRY_OPTOUT=1", env)
+        self.assertIn("DOTNET_NOLOGO=1", env)
+
+    def test_the_results_of_the_trx_are_the_tests_of_the_run_failed_tests_or_not(self):
+        pass_, fail = trx_result("Fx.T", "A", "Passed"), trx_result("Fx.T", "B", "Failed", message="Assert.Equal() Failure")
+        res, _, _ = self.run_script(fake_trx(trx_doc(pass_, fail)) + "exit 1")
+        self.assertEqual((res["ran"], res["tests"].get("Fx.T::A"), res["tests"].get("Fx.T::B", {}).get("k")), (True, {"s": "pass"}, "assertion"), res)
+
+    def test_a_compile_failure_is_a_cached_build_failure_of_its_project(self):
+        res, _, _ = self.run_script("echo 'T.cs(1,37): error CS0029: Cannot implicitly convert type' >&2; exit 1")
+        self.assertEqual((res["ran"], res["tests"].get("<build:A.csproj>", {}).get("k")), (True, "build"), res)
+
+    def test_a_failing_run_whose_report_has_no_failed_test_is_a_build_failure_too(self):
+        res, _, _ = self.run_script(fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed"))) + "echo 'error MSB4018: The task failed' >&2; exit 1")
+        self.assertEqual((res["ran"], res["tests"].get("<build:A.csproj>", {}).get("k")), (True, "build"), res)
+
+    def test_every_test_project_is_run_and_one_that_does_not_build_is_its_own_failure(self):
+        script = ('case "$2" in *B.csproj) echo "error CS1002: ; expected" >&2; exit 1;; esac\n'
+                  + fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed"))))
+        res, _, _ = self.run_script(script, projects=("A/A.csproj", "B/B.csproj"))
+        self.assertEqual((res["ran"], sorted(res["tests"])), (True, ["<build:B.csproj>", "Fx.T::A"]), res)
+
+    def test_no_test_project_is_no_run(self):
+        res, _, _ = self.run_script("exit 0", projects=())
+        self.assertEqual((res["ran"], res["tests"]), (False, {}), res)
+        self.assertIn("no test project", res["note"])
+
+    def test_a_run_that_reports_no_test_is_no_run(self):
+        res, _, _ = self.run_script("exit 0")
+        self.assertEqual((res["ran"], res["tests"]), (False, {}), res)
+        self.assertIn("no test report", res["note"])
+
+
+class DotnetMain(Base):
+    """The options of the run reach the adapter, and what makes a run what it is is part of its cache entry."""
+
+    def fake(self, d):
+        fake = os.path.join(d, "dotnet")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nif [ "$1" = "--version" ]; then cat ' + d + '/version; exit 0; fi\nprintf "%s\\n" "$@" >> ' + d + "/argv\n"
+                    + fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed"))))
+        os.chmod(fake, 0o755)
+        return fake
+
+    def test_the_sdk_version_and_the_arguments_are_part_of_a_cached_run_and_reach_dotnet(self):
+        d = tempfile.mkdtemp(prefix="ctdd-fakedn-")
+        self.addCleanup(shutil.rmtree, d, True)
+        fake = self.fake(d)
+        b = self.fx.commit("init", {"x.sln": "", "test/A/A.csproj": "", "src/A.cs": "a"})
+        self.fx.commit("T-1: REFACTOR. x", {"src/A.cs": "b"})
+
+        def runs(version, *extra):
+            with open(os.path.join(d, "version"), "w") as f:
+                f.write(version + "\n")
+            rc, commits, summary = self.check(b, "--adapter", "dotnet", "--dotnet", fake, *extra)
+            return rc, [c["status"] for c in commits], summary["suite_runs"]
+
+        self.assertEqual(runs("10.0.116"), (0, ["PASS"], 2))
+        self.assertEqual(runs("10.0.116"), (0, ["PASS"], 0))  # the same SDK, the same arguments: from the cache
+        self.assertEqual(runs("10.0.117"), (0, ["PASS"], 2))  # another SDK is another run
+        self.assertEqual(runs("10.0.117", "--dotnet-arg=-c", "--dotnet-arg=Release"), (0, ["PASS"], 2))
+        with open(os.path.join(d, "argv")) as f:
+            self.assertIn("Release", f.read().splitlines())
+
+
+DN_LIB = ('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net9.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n'
+          '    <Nullable>enable</Nullable>\n  </PropertyGroup>\n</Project>\n')
+DN_TEST = ('<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net9.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n'
+           '    <Nullable>enable</Nullable>\n    <IsPackable>false</IsPackable>\n    <RollForward>LatestMajor</RollForward>\n  </PropertyGroup>\n'
+           '  <ItemGroup>\n    <PackageReference Include="coverlet.collector" Version="6.0.2" />\n'
+           '    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />\n    <PackageReference Include="xunit" Version="2.9.2" />\n'
+           '    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />\n  </ItemGroup>\n'
+           '  <ItemGroup>\n    <Using Include="Xunit" />\n    <ProjectReference Include="..\\..\\src\\Fx\\Fx.csproj" />\n  </ItemGroup>\n</Project>\n')
+CALC_CS = "namespace Fx;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a + b;\n}\n"
+CALC_CS_STUB = CALC_CS.replace("}\n", "    public static int Mul(int a, int b) => 0;\n}\n")
+CALC_CS_REAL = CALC_CS_STUB.replace("=> 0;", "=> a * b;")
+
+
+def xfact(name, body, attr="Fact"):
+    return "    [%s]\n    public void %s() { %s }\n" % (attr, name, body)
+
+
+def xtest(cls, *members, pre=""):
+    """A test class of Fx.Tests: members are xfact texts or raw member text; pre is text before the class."""
+    return "namespace Fx.Tests;\n\n%spublic class %s\n{\n%s}\n" % (pre, cls, "".join(members))
+
+
+DN_MUL_RED = {"src/Fx/Calc.cs": CALC_CS_STUB, "test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Equal(6, Calc.Mul(2, 3));"))}
+
+
+class DnBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.dotnet = shutil.which(os.environ.get("CHECK_TDD_DOTNET") or "dotnet")
+        if not self.dotnet:
+            self.fail("no dotnet found, so the dotnet adapter is not being tested: put dotnet on the PATH or set CHECK_TDD_DOTNET (a skip would hide it)")
+
+    def dn_base(self):
+        return self.fx.commit("init", {"fx.sln": "", "src/Fx/Fx.csproj": DN_LIB, "src/Fx/Calc.cs": CALC_CS,
+                                       "test/Fx.Tests/Fx.Tests.csproj": DN_TEST,
+                                       "test/Fx.Tests/CalcTests.cs": xtest("CalcTests", xfact("Add", "Assert.Equal(3, Calc.Add(1, 2));"))})
+
+    def check_dn(self, base, *extra):
+        return self.check(base, "--adapter", "dotnet", *extra)
+
+    def last_dn(self, base, *extra):
+        rc, commits, _ = self.check_dn(base, *extra)
+        self.assertTrue(commits, "no commits reported (rc=%s)" % rc)
+        return rc, commits[-1]
+
+    def red_with(self, body, stub=True, pre=""):
+        b = self.dn_base()
+        files = {"test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", body), pre=pre)}
+        if stub:
+            files["src/Fx/Calc.cs"] = CALC_CS_STUB
+        self.fx.commit("T-1: RED. mul", files)
+        return self.last_dn(b)[1]
+
+
+class DotnetSuite(DnBase):
+    def test_a_red_that_asserts_is_a_genuine_red(self):
+        rec = self.red_with("Assert.Equal(6, Calc.Mul(2, 3));")
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_a_green_flips_its_named_test(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. mul", DN_MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx/Calc.cs": CALC_CS_REAL})
+        rc, rec = self.last_dn(b)
+        self.assertEqual((rec["status"], rc, rec["data"]["flipped"]), ("PASS", 0, 1), rec)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
