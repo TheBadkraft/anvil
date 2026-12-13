@@ -429,6 +429,7 @@ def parse_junit_xml(texts):
 
 NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
                     "Could not HEAD", "Network is unreachable", "No route to host", "Temporary failure in name resolution")
+LOST_RUNS = ("Gradle build daemon disappeared unexpectedly",)  # the daemon was killed mid-run (the OOM killer): rc 1, so the exit status does not say it
 
 
 class GradleAdapter(Adapter):
@@ -472,8 +473,9 @@ class GradleAdapter(Adapter):
                         texts.append(f.read())
         tests = parse_junit_xml(texts)
         out = (p.stdout or "") + (p.stderr or "")
-        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or (not tests and any(m in out for m in NETWORK_FAILURES))):
-            # killed (OOM, cap, signal) or the network failed: nothing to say about this commit, so ran False and nothing is cached
+        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or any(m in out for m in LOST_RUNS)
+                                  or (not tests and any(m in out for m in NETWORK_FAILURES))):
+            # killed (OOM, cap, signal, a daemon that disappeared) or the network failed: nothing to say about this commit, so ran False and nothing is cached
             return {"ran": False, "tests": {}, "note": "gradle did not finish (exit %d, killed or a network failure): %s" % (p.returncode, out[-300:].strip())}
         if p.returncode != 0 and "There were failing tests" not in out:
             tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
