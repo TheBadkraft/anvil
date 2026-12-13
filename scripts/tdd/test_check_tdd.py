@@ -2254,9 +2254,11 @@ class TrxKinds(unittest.TestCase):
                     "A test class may only define a single public constructor."):
             self.assertEqual(self.kind(msg), "error", msg)
 
-    def test_no_message_says_nothing_so_it_is_an_error(self):
+    def test_an_empty_message_is_an_assertion_whose_type_and_text_xunit_left_out(self):
+        # every other exception is written `Type : message`, even one with no message of its own: only an elided assertion exception
+        # can have no message at all (Assert.True(cond, "") of xunit: the failing CrossProcessIdTests of anvil.net's harness branch)
         for msg in ("", "  \n", None):
-            self.assertEqual(self.kind(msg), "error", repr(msg))
+            self.assertEqual(self.kind(msg), "assertion", repr(msg))
 
     def test_mstest_names_the_type_of_an_exception_after_threw_exception(self):
         self.assertEqual(self.kind("Test method Fx.CalcTests.Mul threw exception: \nSystem.InvalidOperationException: boom"), "error")
@@ -2658,6 +2660,10 @@ class DotnetSuite(DnBase):
         self.assertEqual((rc, commits), (2, []), err.getvalue())
         self.assertIn("setup error", err.getvalue())
         self.assertIn("NU1101", err.getvalue())
+
+    def test_a_red_whose_assert_has_an_empty_message_is_a_genuine_red(self):
+        rec = self.red_with('Assert.True(Calc.Mul(2, 3) == 6, "");')
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
 
     def test_a_red_that_throws_a_custom_exception_is_not_a_red(self):
         rec = self.red_with("throw new MyEx();", pre="public class MyEx : Exception { }\n\n")
