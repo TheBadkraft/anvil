@@ -654,7 +654,8 @@ def judge(kind, parent, cur, facts, state, opts):
     p_fail = {t for t, r in pt.items() if r["s"] == "fail"}
     c_fail = {t for t, r in ct.items() if r["s"] == "fail"}
     c_pass = {t for t, r in ct.items() if r["s"] == "pass"}
-    regress = {t for t in p_pass if t not in ct or ct[t]["s"] == "fail"}
+    skipped_now = {t for t in p_pass if t in ct and ct[t]["s"] == "skip"}  # passed at the parent, skipped now: it no longer proves anything
+    regress = {t for t in p_pass if t not in ct or ct[t]["s"] == "fail"} | skipped_now
     removed = {t for t in pt if t not in ct}
     newfail = {t for t in c_fail if t not in pt or pt[t]["s"] != "fail"}
     flipped = {t for t in p_fail if t in ct and ct[t]["s"] == "pass"}
@@ -696,7 +697,7 @@ def judge(kind, parent, cur, facts, state, opts):
 
     if kind == "GREEN":
         if regress:
-            reasons.append("%d test(s) that passed at the parent fail or are gone: %s" % (len(regress), summarize(regress)))
+            reasons.append("%d test(s) that passed at the parent fail, are skipped or are gone: %s" % (len(regress), summarize(regress)))
         if not flipped:
             reasons.append("no test that failed at the parent passes now")
         locked = set()
@@ -730,6 +731,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("suite not green at the parent (%d failing)" % len(p_fail))
         if c_fail:
             reasons.append("suite not green at the commit (%d failing)" % len(c_fail))
+        if skipped_now:
+            reasons.append("%d test(s) that passed at the parent are skipped: %s" % (len(skipped_now), summarize(skipped_now)))
         if facts["test_files"]:
             reasons.append("test file(s) changed: %s" % ", ".join(sorted(facts["test_files"])[:4]))
         g = facts["gate"]
@@ -745,6 +748,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("suite not green (parent %d, commit %d failing)" % (len(p_fail), len(c_fail)))
         if facts["test_files"]:
             reasons.append("test file(s) changed: %s" % ", ".join(sorted(facts["test_files"])[:4]))
+        if skipped_now:
+            reasons.append("%d test(s) that passed at the parent are skipped: %s" % (len(skipped_now), summarize(skipped_now)))
         if set(pt) != set(ct):
             reasons.append("the test set differs (%d removed, %d added)" % (len(set(pt) - set(ct)), len(set(ct) - set(pt))))
 
