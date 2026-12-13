@@ -226,3 +226,27 @@ behaviour on its own.
 8. **AnvilScript is out of scope until Native finishes it.** Ports cover the data dialects (AML, AMP). Until
    then, a port refuses a `#!asl` document exactly as a `WITH_ASL=0` Native build does: the same code,
    `ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`.
+
+## 10. Parity across every variant (bindings and ports)
+
+Owner ruling, 2026-12-12: "we need bindings and ports to all be on the same page ... when ANVL Native gets an
+update, enhancement, fix, etc, we need to be able to know we are working from parity across all variants."
+A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and the
+coming pure anvil.java and anvil.net) and the native-backed bindings (anvl-py-binding, the .NET and Java FFM
+bindings, anvil.node, anvil.wasm).
+
+1. **A pin is a parity claim.** A variant's `vendor/anvil` pin (or the Native commit its harness runs against)
+   moves only after the variant passes 100% of its harness there and mirrors every public change up to it:
+   new calls, vtable slots, error codes, behaviour. Section 9 rules 2-4 apply to bindings as well as ports.
+   A pin that includes a Native change therefore means "this variant has it".
+2. **The parity ledger.** `conformance/parity-ledger.txt` in Native has one line for every Native change that a
+   variant must mirror: public behaviour, ABI (calls, vtable slots, structs), error codes, or a new corpus mode.
+   The Principal Engineer adds the line when the change merges. Internal refactors, speed work and tooling with
+   no public effect get no line.
+3. **The parity matrix** is generated from the ledger and each variant's pin (`scripts/parity/`). For each
+   variant it lists the ledger entries its pin does not include. It is the one place to see who lacks what.
+4. **Mirror tickets at merge time.** When a ledger line is added, every variant that lacks it gets a Rivet
+   ticket in its project, linked to the Native ticket. A variant whose pin is behind has open mirror tickets,
+   never a silent gap.
+5. **Releases state parity.** A Native release's notes carry the matrix at its tag. A variant release names its
+   Native tag and passes everything there (section 9 rule 1).
