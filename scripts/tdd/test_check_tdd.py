@@ -2794,5 +2794,65 @@ class DotnetSuite(DnBase):
             self.assertFalse(os.path.exists(os.path.join(self.fx.dir, d)), d)
 
 
+class DotnetNativePin(DnBase):
+    """vendor/anvil is built from the pin of each commit, parent and commit alike, as its own TESTING.md says (`make so-release anvil-dump`):
+    the harness tests need Native's anvil-dump, and a missing tool is a failure of the run (FileNotFoundException), never a skip."""
+
+    MAKEFILE = ("so-release:\n\tmkdir -p lib/release\n\techo v1 > lib/release/libanvil.so\n"
+                "anvil-dump:\n\tmkdir -p build/tools\n\techo tool > build/tools/anvil-dump\n")
+    TOOL_TEST = xtest("ToolTests", xfact("The_tool_is_built", 'Assert.True(File.Exists(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, '
+                                       '"..", "..", "..", "..", "..", "vendor", "anvil", "build", "tools", "anvil-dump"))), "no anvil-dump");'))
+
+    def setUp(self):
+        super().setUp()
+        self.vdir = tempfile.mkdtemp(prefix="ctdd-vendor-")
+        self.addCleanup(shutil.rmtree, self.vdir, True)
+        subprocess.run(["git", "-C", self.vdir, "init", "-q", "-b", "main"], check=True)
+        self.vsha = self.vendor_commit(self.MAKEFILE)
+        mods = os.path.join(self.fx.dir, ".git", "modules", "vendor")
+        os.makedirs(mods)
+        subprocess.run(["git", "clone", "-q", "--bare", self.vdir, os.path.join(mods, "anvil")], check=True)
+
+    def vendor_commit(self, makefile):
+        with open(os.path.join(self.vdir, "Makefile"), "w") as f:
+            f.write(makefile)
+        subprocess.run(["git", "-C", self.vdir, "add", "-A"], check=True)
+        subprocess.run(["git", "-C", self.vdir, *GIT_ID, "commit", "-q", "-m", "v"], check=True)
+        return subprocess.run(["git", "-C", self.vdir, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def pin(self, sha, subject):
+        """Commit a new vendor/anvil gitlink (fx.commit's `add -A` would drop it: the directory is not in the work tree)."""
+        self.fx.run("update-index", "--add", "--cacheinfo", "160000,%s,vendor/anvil" % sha)
+        self.fx.run("commit", "-q", "-m", subject)
+
+    def test_the_library_and_anvil_dump_are_built_from_the_pin_of_the_commit(self):
+        b = self.dn_base()
+        self.fx.commit("T-1: RED. the tool is there", {"test/Fx.Tests/ToolTests.cs": self.TOOL_TEST})
+        self.pin(self.vsha, "T-1: GREEN. pin native [tests: ToolTests.The_tool_is_built]")
+        rc, commits, _ = self.check_dn(b)
+        self.assertEqual([(c["status"], c["kind"]) for c in commits], [("PASS", "RED"), ("PASS", "GREEN")], commits)
+        self.assertEqual(commits[-1]["data"]["flipped"], 1, commits[-1])
+
+    def test_a_pin_that_will_not_build_is_a_setup_error_not_a_verdict(self):
+        b = self.dn_base()
+        bad = self.vendor_commit("so-release:\n\tfalse\n")
+        subprocess.run(["git", "-C", os.path.join(self.fx.dir, ".git", "modules", "vendor", "anvil"), "fetch", "-q", self.vdir, "main"], check=True)
+        self.pin(bad, "T-1: REFACTOR. pin broken")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check_dn(b)
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("vendor/anvil", err.getvalue())
+        self.assertIn("so-release", err.getvalue())
+
+    def test_a_pin_without_an_anvil_dump_target_is_still_run(self):
+        b = self.dn_base()
+        only_library = self.vendor_commit("so-release:\n\tmkdir -p lib/release\n\techo v1 > lib/release/libanvil.so\n")
+        subprocess.run(["git", "-C", os.path.join(self.fx.dir, ".git", "modules", "vendor", "anvil"), "fetch", "-q", self.vdir, "main"], check=True)
+        self.pin(only_library, "T-1: REFACTOR. pin a native that has no anvil-dump")
+        rc, commits, _ = self.check_dn(b)
+        self.assertEqual((rc, [c["status"] for c in commits]), (0, ["PASS"]), commits)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
