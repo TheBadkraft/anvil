@@ -20,6 +20,12 @@ each commit and at its parent, classifies each commit by its subject tag and che
 Adapters (--adapter, default auto): node (package.json), native (test/unit), python (tooling: scripts/ and .claude/hooks/),
 pypackage (a pyproject.toml repo with tests/, as anvil.py: product src/ and the vendor/anvil pin, tests tests/ under pytest;
 it builds vendor/anvil from each commit's pin and needs an interpreter with pytest: --python, CHECK_TDD_PYTHON, <repo>/.venv).
+gradle (a Gradle/JUnit repo, as anvil.java: build.gradle(.kts) and src/test; product is every source set under src/ except src/test/ (src/main/,
+src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; runs `./gradlew --no-daemon test` (or --gradle BIN, --gradle-task,
+--gradle-arg=--offline) in the scratch clone and reads build/test-results/*/*.xml, every Test task. A failure is an assertion only when its type
+name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
+*AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
+and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
 
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
@@ -220,6 +226,7 @@ class Adapter:
     product = []
     tests = []
     test_inputs = []  # product-side paths that are also test input (a vendored corpus): moving them can make a RED
+    strict_green_tests = False  # a GREEN may not change any test file (only adapters whose histories were measured to need none)
 
     def run(self, work, opts):
         """-> {"ran": bool, "tests": {id: {s,k,m}}, "note": str}"""
@@ -368,7 +375,114 @@ class PyPackageAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
-ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter}
+ASSERTION_TYPES = ("AssertionError", "AssertionFailedError", "ComparisonFailure", "MultipleFailuresError")  # name endings
+
+
+def junit_kind(element, ty):
+    """k of a failed JUnit XML case. Gradle writes every failed test as <failure> (never <error>), so the element says
+    nothing: the type does. A failure is an assertion only when its type is a known assertion type, by name:
+    java.lang.AssertionError, org.opentest4j.AssertionFailedError, MultipleFailuresError (opentest4j, AssertJ), junit's
+    ComparisonFailure, or any type whose name ends in AssertionError or AssertionFailedError (a project's own subclass of
+    those, hamcrest's, AssertJ's). Everything else is an error: a custom runtime or checked exception, a JUnit
+    infrastructure exception (ParameterResolutionException, PreconditionViolationException), a JDK exception, an empty
+    type. The hierarchy is not consulted: an assertion subclass with another name is reported as an error (strict)."""
+    if element == "failure" and ty.endswith(ASSERTION_TYPES):
+        return "assertion"
+    return "error"
+
+
+def junit_message(ty, message):
+    """`type: message`, the type once: Gradle's message often starts with it already."""
+    if not ty or message.startswith(ty):
+        return (message or ty)[:200]
+    return ("%s: %s" % (ty, message) if message else ty)[:200]
+
+
+def parse_junit_xml(texts):
+    """JUnit XML report texts (one per test class) -> {"Class::method()": {s, k, m}}.
+
+    pass | skip | fail; a failure of any case is never hidden by another record of the same id (a repeated or a teardown
+    record), and an error is not downgraded to an assertion. A skipped or disabled case is `skip`: never a pass."""
+    import xml.etree.ElementTree as ET
+    rank = {"pass": 0, "skip": 1, "assertion": 2, "error": 3}
+    tests, strength = {}, {}
+    for text in texts:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            continue
+        for case in root.iter("testcase"):
+            tid = "%s::%s" % (case.get("classname", ""), case.get("name", ""))
+            rec, key = {"s": "pass"}, "pass"
+            for child in case:
+                if child.tag in ("failure", "error"):
+                    k = junit_kind(child.tag, child.get("type", ""))
+                    if rank[k] >= rank[key]:
+                        rec = {"s": "fail", "k": k, "m": junit_message(child.get("type") or "", child.get("message") or "")}
+                        key = k
+                elif child.tag == "skipped" and rank[key] < rank["skip"]:
+                    rec, key = {"s": "skip"}, "skip"
+            if tid not in tests or rank[key] > strength[tid]:
+                tests[tid], strength[tid] = rec, rank[key]
+    return tests
+
+
+NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
+                    "Could not HEAD", "Network is unreachable", "No route to host", "Temporary failure in name resolution")
+
+
+class GradleAdapter(Adapter):
+    """A Gradle/JUnit repo (anvil.java): product is every source set under src/ except src/test/ (src/main/, a src/harness/, src/testFixtures/) and the vendored native pin,
+    tests are src/test/ only.
+    Runs the repo's own test task (`./gradlew --no-daemon test`, or --gradle BIN for a repo without a wrapper) in the scratch
+    clone and reads the JUnit XML reports of every Test task in build/test-results/*/ (test, and
+    any conformance or fuzz task the test task is finalized by). A build that fails without a failing
+    test (the sources do not compile, a missing class, a test JVM that crashed) is one `<build>` failure of kind build: a
+    RED has to compile (stubs, not missing symbols). The pin is built by the repo's own build, from that commit's gitlink."""
+    name = "gradle"
+    product = ["vendor/anvil"]  # and every source set under src/ but src/test/ (is_product): main, harness, testFixtures, ...
+    tests = ["src/test/"]
+    test_inputs = ["vendor/anvil"]
+    strict_green_tests = True  # measured: 0 of 7 tagged GREENs of the gradle history touch a test file (native: 3 of 105, so not there)
+
+    def is_product(self, path):
+        return (path.startswith("src/") and not under(path, self.tests)) or under(path, self.product)
+
+    def command(self, work, opts):
+        wrapper = os.path.join(work, "gradlew")
+        if os.path.isfile(wrapper):
+            base = ["sh", wrapper]
+        elif opts.gradle and os.path.isfile(opts.gradle):
+            base = [opts.gradle]
+        else:
+            raise SetupError("the repo has no ./gradlew at this commit and --gradle %s (CHECK_TDD_GRADLE) is not a gradle binary" % (opts.gradle or "is not given"))
+        return base + ["--no-daemon", "--no-build-cache", "--no-configuration-cache", "--console=plain"] + list(opts.gradle_arg) + [opts.gradle_task]
+
+    def run(self, work, opts):
+        env = dict(os.environ)
+        env.setdefault("GRADLE_OPTS", "-Xmx1g -XX:MaxMetaspaceSize=512m")
+        p = run_suite(self.command(work, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+        root = os.path.join(work, "build", "test-results")  # every Test task has its own directory: test, conformance, fuzz, ...
+        texts = []
+        for sub in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+            d = os.path.join(root, sub)
+            for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                if name.endswith(".xml"):
+                    with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                        texts.append(f.read())
+        tests = parse_junit_xml(texts)
+        out = (p.stdout or "") + (p.stderr or "")
+        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or (not tests and any(m in out for m in NETWORK_FAILURES))):
+            # killed (OOM, cap, signal) or the network failed: nothing to say about this commit, so ran False and nothing is cached
+            return {"ran": False, "tests": {}, "note": "gradle did not finish (exit %d, killed or a network failure): %s" % (p.returncode, out[-300:].strip())}
+        if p.returncode != 0 and "There were failing tests" not in out:
+            tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
+            tests["<build>"] = {"s": "fail", "k": "build", "m": "gradle exit %d without a failing test (compile error, crash, setup): %s" % (p.returncode, tail)}
+        note = "" if tests else "gradle produced no test report (exit %d): %s" % (p.returncode, out[-300:].strip())
+        return {"ran": bool(tests), "tests": tests, "note": note}
+
+
+ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter}
 
 
 def detect_adapter(repo, changed, head=None):
@@ -384,6 +498,8 @@ def detect_adapter(repo, changed, head=None):
         return "node"
     if has("pyproject.toml") and has("tests") and not has("test/unit"):
         return "pypackage"
+    if (has("build.gradle.kts") or has("build.gradle")) and has("src/test"):
+        return "gradle"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
@@ -394,7 +510,7 @@ def pick_adapter(repo, name, changed=None, head=None):
     detected = detect_adapter(repo, changed, head)
     if name == "auto":
         if not detected:
-            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python)" % repo)
+            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle)" % repo)
         return ADAPTERS[detected]()
     if detected and detected != name:
         raise SystemExit("check-tdd: --adapter %s contradicts the detection: this repo and range need %s. Running %s here would "
@@ -479,6 +595,10 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
         parts.append("m" + h)
     elif adapter_name == "pypackage":
         parts.append("y" + hashlib.sha1((getattr(opts, "python", None) or "").encode()).hexdigest()[:10])
+    elif adapter_name == "gradle":
+        env = [os.environ.get(v, "") for v in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")]  # the toolchain and its memory settings
+        h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])) + env)).encode()).hexdigest()[:10]
+        parts.append("g" + h)
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
@@ -508,6 +628,14 @@ def test_names(tid):
             names |= {file, rest, func, last, last + "[" + params}
         else:
             names |= {file, rest, rest.rsplit(".", 1)[-1]}
+            if "/" not in file and not file.endswith((".py", ".js")):
+                # a JUnit id `pkg.Class::<name>`: the simple class name always (all its tests: a parameterised, dynamic or
+                # @DisplayName test is reported by display name, its method is not in the XML), and for a plain `method()` also
+                # `Class::method()`, `method()` and `method`
+                simple = file.rsplit(".", 1)[-1]
+                names |= {simple}
+                if rest.endswith(")"):
+                    names |= {simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
     return names
 
 
@@ -543,12 +671,17 @@ def judge(kind, parent, cur, facts, state, opts):
     p_fail = {t for t, r in pt.items() if r["s"] == "fail"}
     c_fail = {t for t, r in ct.items() if r["s"] == "fail"}
     c_pass = {t for t, r in ct.items() if r["s"] == "pass"}
-    regress = {t for t in p_pass if t not in ct or ct[t]["s"] == "fail"}
+    skipped_now = {t for t in p_pass if t in ct and ct[t]["s"] == "skip"}  # passed at the parent, skipped now: it no longer proves anything
+    regress = {t for t in p_pass if t not in ct or ct[t]["s"] == "fail"} | skipped_now
     removed = {t for t in pt if t not in ct}
     newfail = {t for t in c_fail if t not in pt or pt[t]["s"] != "fail"}
     flipped = {t for t in p_fail if t in ct and ct[t]["s"] == "pass"}
-    data.update(newly_failing=len(newfail), flipped=len(flipped), regressed=len(regress),
+    c_skip = {t for t, r in ct.items() if r["s"] == "skip"}
+    data.update(newly_failing=len(newfail), flipped=len(flipped), regressed=len(regress), skipped=len(c_skip),
                 product_lines=facts["product_lines"], test_files=len(facts["test_files"]))
+
+    if c_skip:
+        notes.append("%d test(s) skipped at this commit (never a pass): %s" % (len(c_skip), summarize(c_skip)))
 
     if kind in ("RED", "GREEN", "PERF", "REFACTOR") and not cur["ran"]:
         reasons.append("the suite did not run at this commit (%s)" % cur.get("note", ""))
@@ -585,7 +718,7 @@ def judge(kind, parent, cur, facts, state, opts):
 
     if kind == "GREEN":
         if regress:
-            reasons.append("%d test(s) that passed at the parent fail or are gone: %s" % (len(regress), summarize(regress)))
+            reasons.append("%d test(s) that passed at the parent fail, are skipped or are gone: %s" % (len(regress), summarize(regress)))
         if not flipped:
             reasons.append("no test that failed at the parent passes now")
         locked = set()
@@ -593,6 +726,8 @@ def judge(kind, parent, cur, facts, state, opts):
             locked |= {f for f in facts["test_files"] if f in r["files"]}
         if locked:
             reasons.append("test file(s) of an open RED changed: %s" % ", ".join(sorted(locked)))
+        if facts.get("strict_green") and facts["test_files"]:
+            reasons.append("GREEN changes test file(s): %s (a GREEN changes product code only)" % ", ".join(sorted(facts["test_files"])[:4]))
         names = join_names(facts["named"], ct)
         if not names:
             msg = "no [tests: ...] named"
@@ -619,6 +754,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("suite not green at the parent (%d failing)" % len(p_fail))
         if c_fail:
             reasons.append("suite not green at the commit (%d failing)" % len(c_fail))
+        if skipped_now:
+            reasons.append("%d test(s) that passed at the parent are skipped: %s" % (len(skipped_now), summarize(skipped_now)))
         if facts["test_files"]:
             reasons.append("test file(s) changed: %s" % ", ".join(sorted(facts["test_files"])[:4]))
         g = facts["gate"]
@@ -634,6 +771,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("suite not green (parent %d, commit %d failing)" % (len(p_fail), len(c_fail)))
         if facts["test_files"]:
             reasons.append("test file(s) changed: %s" % ", ".join(sorted(facts["test_files"])[:4]))
+        if skipped_now:
+            reasons.append("%d test(s) that passed at the parent are skipped: %s" % (len(skipped_now), summarize(skipped_now)))
         if set(pt) != set(ct):
             reasons.append("the test set differs (%d removed, %d added)" % (len(set(pt) - set(ct)), len(set(ct) - set(pt))))
 
@@ -782,7 +921,7 @@ def commit_facts(repo, adapter, sha, parent):
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
-            "named": named, "gate": gate, "subject": msg.splitlines()[0] if msg else ""}
+            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "subject": msg.splitlines()[0] if msg else ""}
 
 
 def resolve_gate(repo, sha, gate, gate_root):
@@ -845,7 +984,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-tdd", description="Mechanical checker of the strict-TDD protocol (STANDARDS section 3).")
     ap.add_argument("repo")
     ap.add_argument("range", help="<base>..<head>: the commits reachable from head and not from base")
-    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage"])
+    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle"])
     ap.add_argument("--first-parent", action="store_true", help="walk first-parent commits only (default: every non-merge commit in the range, oldest first)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "check-tdd-cache-%d" % os.getuid()))
@@ -859,6 +998,9 @@ def main(argv=None):
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
     ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")
+    ap.add_argument("--gradle", default=os.environ.get("CHECK_TDD_GRADLE"), help="gradle: a gradle binary for a repo without ./gradlew")
+    ap.add_argument("--gradle-arg", action="append", default=[], help="gradle: extra argument, repeatable (e.g. --gradle-arg=--offline)")
+    ap.add_argument("--gradle-task", default="test", help="gradle: the repo's test task")
     ap.add_argument("--gate-root", default=None, help="directory to look for [gate: path] records not committed to the repo")
     opts = ap.parse_args(argv)
 

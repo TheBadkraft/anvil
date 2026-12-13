@@ -620,6 +620,34 @@ REAL_MUL = "def add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a *
 
 
 class PythonSuite(PyBase):
+    def test_a_green_that_edits_an_unrelated_test_file_is_still_allowed_here(self):
+        # measured: 3 of 105 tagged GREENs of the native history change a test file, so only the gradle adapter forbids it
+        b = self.py_base()
+        self.fx.commit("T-1: RED. mul", {"scripts/lib.py": STUB_MUL, "scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"scripts/lib.py": REAL_MUL, "scripts/test_lib.py": PYTEST + pycase("add", "self.assertEqual(lib.add(1, 2), 3)  # same")})
+        rc, rec = self.last_py(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
+    def skip_base(self):
+        return self.fx.commit("init", {
+            "scripts/lib.py": "def ready():\n    return True\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return 0\n",
+            "scripts/test_lib.py": PYTEST + pycase("add", "if not lib.ready():\n            self.skipTest('off')\n        self.assertEqual(lib.add(1, 2), 3)")})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"scripts/lib.py": "def ready():\n    return False\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a * b\n"})
+        rc, rec = self.last_py(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+
+    def test_a_refactor_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: REFACTOR. off", {"scripts/lib.py": "def ready():\n    return False\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return 0\n"})
+        rc, rec = self.last_py(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("skipped", " | ".join(rec["reasons"]))
+
     def test_red_on_an_assertion_passes(self):
         b = self.py_base()
         self.fx.commit("T-1: RED. mul", {"scripts/lib.py": STUB_MUL, "scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
@@ -1261,6 +1289,20 @@ def vendor_repo(versions):
 
 
 class PackageSuite(PkgBase):
+    def skip_base(self):
+        calc = CALC + "\n\ndef ready():\n    return True\n\n\ndef mul(a, b):\n    return 0\n"
+        return self.fx.commit("init", {"pyproject.toml": PYPROJECT, "src/calc.py": calc,
+                                       "tests/test_calc.py": PT + "def test_add():\n    if not calc.ready():\n        pytest.skip('off')\n    assert calc.add(1, 2) == 3\n"})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"tests/test_mul.py": PT + ptest("mul", "assert calc.mul(2, 3) == 6")})
+        real = CALC + "\n\ndef ready():\n    return False\n\n\ndef mul(a, b):\n    return a * b\n"
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"src/calc.py": real})
+        rc, rec = self.last_pk(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+
     def test_a_red_that_asserts_is_a_genuine_red(self):
         b = self.pk_base()
         self.red_mul()
@@ -1555,6 +1597,531 @@ class PackageOutputAndPlugin(PkgBase):
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("do not fail on an assertion (crash)", " | ".join(rec["reasons"]))
         self.assertIn("-11", " | ".join(rec["reasons"]))
+
+
+# ---------------------------------------------------------------------------------------------
+# gradle adapter (FR-2611-anvl-java-006)
+# ---------------------------------------------------------------------------------------------
+def find_gradle():
+    """A gradle binary that needs no network: CHECK_TDD_GRADLE, else a distribution the wrapper already unpacked in ~/.gradle."""
+    import glob
+    cands = [os.environ.get("CHECK_TDD_GRADLE")] + sorted(glob.glob(os.path.expanduser("~/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle")), reverse=True)
+    for c in cands:
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+GRADLE_BUILD = ('plugins { `java-library` }\njava { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }\nrepositories { mavenCentral() }\n'
+                'dependencies {\n  testImplementation(platform("org.junit:junit-bom:5.9.2"))\n  testImplementation("org.junit.jupiter:junit-jupiter-api")\n  testImplementation("org.junit.jupiter:junit-jupiter-params")\n'
+                '  testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")\n  testRuntimeOnly("org.junit.platform:junit-platform-launcher")\n}\n'
+                'tasks.test { useJUnitPlatform() }\n')
+CALC_J = "package fx;\npublic class Calc {\n  public static int add(int a, int b) { return a + b; }\n}\n"
+CALC_J_STUB = ("package fx;\npublic class Calc {\n  public static int add(int a, int b) { return a + b; }\n"
+               "  public static int mul(int a, int b) { return 0; }\n}\n")
+CALC_J_REAL = CALC_J_STUB.replace("return 0;", "return a * b;")
+JT = "package fx;\nimport org.junit.jupiter.api.*;\nimport static org.junit.jupiter.api.Assertions.*;\n"
+
+
+def jtest(cls, *methods):
+    """A test class: (name, body) is a @Test method; ("@", text) is raw member text."""
+    return JT + "class %s {\n%s}\n" % (cls, "".join("  %s\n" % b if n == "@" else "  @Test void %s() { %s }\n" % (n, b) for n, b in methods))
+
+
+MUL_RED = {"src/main/java/fx/Calc.java": CALC_J_STUB, "src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))}
+
+
+class GrBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.gradle = find_gradle()
+        if not self.gradle:
+            self.fail("no gradle found, so the gradle adapter is not being tested: set CHECK_TDD_GRADLE to a gradle binary (a skip would hide it)")
+
+    def gr_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": CALC_J,
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    def check_gr(self, base, *extra):
+        return self.check(base, "--adapter", "gradle", "--gradle", self.gradle, "--gradle-arg=--offline", *extra)
+
+    def last_gr(self, base, *extra):
+        rc, commits, _ = self.check_gr(base, *extra)
+        self.assertTrue(commits, "no commits reported (rc=%s)" % rc)
+        return rc, commits[-1]
+
+    def red_with(self, body, stub=True):
+        b = self.gr_base()
+        files = {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", body))}
+        if stub:
+            files["src/main/java/fx/Calc.java"] = CALC_J_STUB
+        self.fx.commit("T-1: RED. mul", files)
+        return self.last_gr(b)[1]
+
+
+class JunitXmlParser(unittest.TestCase):
+    def parse(self, body):
+        return ct.parse_junit_xml(['<testsuite name="fx.T" tests="1">%s</testsuite>' % body])
+
+    def test_a_passing_case(self):
+        self.assertEqual(self.parse('<testcase name="a()" classname="fx.T" time="0.1"/>'), {"fx.T::a()": {"s": "pass"}})
+
+    def test_a_failure_element_is_an_assertion_and_an_error_element_is_not(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"><failure message="expected: 1" type="org.opentest4j.AssertionFailedError">x</failure></testcase>'
+                       '<testcase name="b()" classname="fx.T"><error message="boom" type="java.lang.IllegalStateException">x</error></testcase>')
+        self.assertEqual((t.get("fx.T::a()", {}).get("s"), t.get("fx.T::a()", {}).get("k")), ("fail", "assertion"))
+        self.assertEqual((t.get("fx.T::b()", {}).get("s"), t.get("fx.T::b()", {}).get("k")), ("fail", "error"))
+
+    def test_the_type_decides_when_a_failure_element_names_a_plain_exception(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="java.lang.NullPointerException">x</failure></testcase>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("k"), "error")
+
+    def test_assertion_error_and_junit_subclasses_are_assertions(self):
+        for ty in ("java.lang.AssertionError", "org.opentest4j.AssertionFailedError", "org.opentest4j.MultipleFailuresError",
+                   "org.junit.ComparisonFailure", "junit.framework.AssertionFailedError", "org.junit.ComparisonFailure"):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "assertion", ty)
+
+    def test_a_failure_of_an_unknown_type_is_an_error_not_an_assertion(self):
+        # Gradle writes every failed test as <failure>, never <error>: only the type says what it is
+        for ty in ("fx.MulTest$MyEx", "dev.badkraft.anvil.AnvilWriterException", "dev.badkraft.anvil.AnvilNativeCallException",
+                   "org.junit.jupiter.api.extension.ParameterResolutionException", "org.junit.platform.commons.PreconditionViolationException",
+                   "java.lang.IllegalStateException", ""):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "error", ty)
+
+    def test_known_assertion_types_and_assertion_suffixes_are_assertions(self):
+        for ty in ("org.assertj.core.error.AssertJMultipleFailuresError", "org.hamcrest.MatcherAssert$AssertionError", "com.acme.CustomAssertionError",
+                   "com.acme.MismatchAssertionFailedError", "org.junit.ComparisonFailure", "org.opentest4j.MultipleFailuresError"):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "assertion", ty)
+
+    def test_a_skipped_case_is_a_skip_never_a_pass(self):
+        self.assertEqual(self.parse('<testcase name="a()" classname="fx.T"><skipped/></testcase>'), {"fx.T::a()": {"s": "skip"}})
+
+    def test_a_failure_wins_over_a_repeated_pass(self):
+        t = self.parse('<testcase name="a()" classname="fx.T"/><testcase name="a()" classname="fx.T"><error type="java.io.IOException"/></testcase>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("s"), "fail")
+        t = self.parse('<testcase name="a()" classname="fx.T"><error type="java.io.IOException"/></testcase><testcase name="a()" classname="fx.T"/>')
+        self.assertEqual(t.get("fx.T::a()", {}).get("s"), "fail")
+
+    def test_malformed_xml_is_skipped_not_fatal(self):
+        self.assertEqual(ct.parse_junit_xml(["<testsuite", '<testsuite><testcase name="a()" classname="fx.T"/></testsuite>']),
+                         {"fx.T::a()": {"s": "pass"}})
+
+    def test_the_message_names_the_type_once(self):
+        both = self.parse('<testcase name="a()" classname="fx.T"><failure message="org.opentest4j.AssertionFailedError: expected: 1" type="org.opentest4j.AssertionFailedError"/></testcase>')
+        self.assertEqual(both["fx.T::a()"]["m"], "org.opentest4j.AssertionFailedError: expected: 1")
+        bare = self.parse('<testcase name="a()" classname="fx.T"><error message="boom" type="java.lang.IllegalStateException"/></testcase>')
+        self.assertEqual(bare["fx.T::a()"]["m"], "java.lang.IllegalStateException: boom")
+
+
+
+class GradleAdapterPaths(unittest.TestCase):
+    def test_classifies_main_test_and_the_vendored_pin(self):
+        a = ct.GradleAdapter()
+        want = {"src/main/java/a/B.java": (False, True, False), "src/test/java/a/BTest.java": (True, False, False),
+                "src/test/resources/x.aml": (True, False, False), "vendor/anvil": (False, True, True),
+                "build.gradle.kts": (False, False, False), "docs/x.md": (False, False, False),
+                "src/harness/java/a/Run.java": (False, True, False), "src/testFixtures/java/a/F.java": (False, True, False),
+                "src/test/java/a/Support.java": (True, False, False), "src/main/resources/x": (False, True, False), "README.md": (False, False, False)}
+        self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
+
+    def test_a_display_named_test_may_be_called_by_its_simple_class(self):
+        # parameterised, dynamic and @DisplayName tests are reported by display name: the method is not in the XML
+        for tid in ("fx.MulTest::case 2, 6", "fx.MulTest::[1] 2, 6", "dev.badkraft.anvil.VtableDriftTests::Error declares the members of anvil_error_i",
+                    "dev.badkraft.anvil.ErrorSourceTests::a_missing_include_names_the_document_that_holds_it(Path)"):
+            simple = tid.split("::")[0].rsplit(".", 1)[-1]
+            n = ct.test_names(tid)
+            self.assertIn(simple, n, tid)
+            self.assertIn(tid.split("::")[0], n, tid)
+            self.assertIn(tid, n, tid)
+
+    def test_two_display_names_are_joined_back_when_they_hold_a_comma(self):
+        tests = {"fx.MulTest::[1] 2, 6": {"s": "pass"}, "fx.MulTest::[2] 3, 9": {"s": "pass"}}
+        self.assertEqual(ct.join_names(["[1] 2", "6", "MulTest"], tests), ["[1] 2, 6", "MulTest"])
+
+    def test_the_names_a_test_may_be_called_by(self):
+        n = ct.test_names("dev.x.FooTest::bar()")
+        for want in ("dev.x.FooTest::bar()", "dev.x.FooTest", "FooTest", "bar()", "bar", "FooTest::bar()"):
+            self.assertIn(want, n)
+        self.assertNotIn("Foo", n)
+
+
+class PickGradleAdapter(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="ctdd-pickgr-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def touch(self, *paths):
+        for p in paths:
+            full = os.path.join(self.d, p)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").close()
+
+    def picked(self, changed, name="auto"):
+        try:
+            return ct.pick_adapter(self.d, name, changed).name
+        except SystemExit as e:
+            return str(e)
+
+    def test_a_build_file_with_src_test_picks_gradle(self):
+        for build in ("build.gradle.kts", "build.gradle"):
+            shutil.rmtree(self.d)
+            os.makedirs(self.d)
+            self.touch(build, "src/test/java/T.java")
+            self.assertEqual(self.picked(["src/main/java/A.java"]), "gradle", build)
+            self.assertEqual(self.picked(None), "gradle", build)
+
+    def test_a_build_file_without_src_test_picks_nothing(self):
+        self.touch("build.gradle.kts", "src/main/java/A.java")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_src_test_without_a_build_file_picks_nothing(self):
+        self.touch("src/test/java/T.java")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_a_package_json_repo_stays_node_and_a_test_unit_repo_stays_native(self):
+        self.touch("build.gradle.kts", "src/test/java/T.java", "package.json")
+        self.assertEqual(self.picked(None), "node")
+        os.remove(os.path.join(self.d, "package.json"))
+        os.remove(os.path.join(self.d, "build.gradle.kts"))
+        self.touch("test/unit/x.c")
+        self.assertEqual(self.picked(["src/a.c"]), "native")
+
+    def test_detection_reads_the_tree_of_the_head_commit(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"build.gradle": "", "src/test/java/T.java": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "gradle")
+
+    def test_an_explicit_node_name_is_refused_for_a_gradle_repo(self):
+        self.touch("build.gradle.kts", "src/test/java/T.java")
+        self.assertIn("contradicts", self.picked(None, "node"))
+
+
+class GradleCacheKey(unittest.TestCase):
+    class O:
+        gradle = "/a/gradle"
+        gradle_arg = []
+        gradle_task = "test"
+
+    def test_the_binary_the_arguments_and_the_task_are_in_the_key(self):
+        k = ct.cache_key("gradle", "abc", self.O)
+        for attr, val in (("gradle", "/b/gradle"), ("gradle_arg", ["--offline"]), ("gradle_task", "integrationTest")):
+            o = type("O2", (self.O,), {attr: val})
+            self.assertNotEqual(k, ct.cache_key("gradle", "abc", o), attr)
+
+
+    def test_the_toolchain_environment_is_in_the_key(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            k = ct.cache_key("gradle", "abc", self.O)
+            for var in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME"):
+                with mock.patch.dict(os.environ, {var: "/x/" + var}):
+                    self.assertNotEqual(k, ct.cache_key("gradle", "abc", self.O), var)
+
+
+class GradleRunOutcomes(unittest.TestCase):
+    """What a gradle run that did not end in test reports is worth: a compile failure is deterministic and is cached as a build
+    failure; a killed process or a network failure says nothing about the commit and is not cached (ran False)."""
+
+    class O:
+        gradle = None
+        gradle_arg = []
+        gradle_task = "test"
+        run_timeout = 60
+
+    def run_script(self, script):
+        d = tempfile.mkdtemp(prefix="ctdd-fakegr-")
+        self.addCleanup(shutil.rmtree, d, True)
+        fake = os.path.join(d, "gradle")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n" + script + "\n")
+        os.chmod(fake, 0o755)
+        work = os.path.join(d, "work")
+        os.makedirs(work)
+        o = type("O2", (self.O,), {"gradle": fake})
+        return ct.GradleAdapter().run(work, o)
+
+    def test_a_compile_failure_is_a_cached_build_failure(self):
+        res = self.run_script("echo 'error: cannot find symbol' >&2; exit 1")
+        self.assertEqual((res["ran"], res["tests"].get("<build>", {}).get("k")), (True, "build"), res)
+
+    def test_a_killed_gradle_is_not_a_verdict(self):
+        for script in ("exit 137", "kill -9 $$", "exit 143"):
+            res = self.run_script(script)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (script, res))
+
+    def test_a_network_failure_is_not_a_verdict(self):
+        for text in ("java.net.UnknownHostException: services.gradle.org", "Could not GET 'https://repo.maven.apache.org/x'. Connection refused",
+                     "Read timed out"):
+            res = self.run_script("echo '%s' >&2; exit 1" % text)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (text, res))
+
+
+class GradleSetup(GrBase):
+    def test_a_missing_gradle_binary_is_a_setup_error(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, commits, _ = self.check(b, "--adapter", "gradle", "--gradle", "/nonexistent/gradle")
+        self.assertEqual((rc, commits), (2, []))
+        self.assertIn("gradle", err.getvalue())
+
+    def test_the_repos_wrapper_is_used_when_it_has_one(self):
+        self.fx.commit("wrapper", {"gradlew": '#!/bin/sh\nexec %s "$@"\n' % self.gradle})
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        rc, commits, _ = self.check(b, "--adapter", "gradle", "--gradle", "/nonexistent/gradle", "--gradle-arg=--offline")
+        self.assertEqual((rc, [c["status"] for c in commits]), (0, ["PASS"]), commits)  # --gradle does not exist: only the wrapper can have run the suite
+
+
+class GradleSuite(GrBase):
+    def test_a_green_may_name_a_parameterised_test_by_its_class(self):
+        b = self.gr_base()
+        param = ("package fx;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\n"
+                 "import static org.junit.jupiter.api.Assertions.*;\nclass MulTest {\n  @ParameterizedTest @CsvSource({\"2,3,6\", \"3,3,9\"})\n"
+                 "  void mul(int a, int b, int e) { assertEquals(e, Calc.mul(a, b)); }\n}\n")
+        self.fx.commit("T-1: RED. mul", {"src/main/java/fx/Calc.java": CALC_J_STUB, "src/test/java/fx/MulTest.java": param})
+        self.fx.commit("T-1: GREEN. mul [tests: MulTest]", {"src/main/java/fx/Calc.java": CALC_J_REAL})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rec["data"]["flipped"]), ("PASS", 2), rec)
+
+    def test_a_green_that_edits_an_unrelated_test_file_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        weak = jtest("CalcTest", ("add", "assertEquals(3, 3);"))
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/test/java/fx/CalcTest.java": weak})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s): src/test/java/fx/CalcTest.java", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_adds_a_test_support_file_fails_too(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/test/java/fx/Support.java": "package fx;\nclass Support {}\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s)", " | ".join(rec["reasons"]))
+
+    def test_the_gradle_adapter_is_strict_about_test_files_in_a_green_and_the_others_are_not(self):
+        self.assertEqual({n: getattr(a, "strict_green_tests", None) for n, a in ((n, c()) for n, c in ct.ADAPTERS.items())},
+                         {"node": False, "native": False, "python": False, "pypackage": False, "gradle": True})
+
+    CALC_READY = ("package fx;\npublic class Calc {\n  public static boolean enabled() { return %s; }\n"
+                  "  public static int add(int a, int b) { return a + b; }\n  public static int mul(int a, int b) { return %s; }\n}\n")
+    ADD_ASSUMING = jtest("CalcTest", ("add", "Assumptions.assumeTrue(Calc.enabled()); assertEquals(3, Calc.add(1, 2));"))
+
+    def skip_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": self.CALC_READY % ("true", "0"),
+                                       "src/test/java/fx/CalcTest.java": self.ADD_ASSUMING})
+
+    def test_a_green_that_turns_a_passing_test_into_a_skipped_one_fails(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("false", "a * b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("are skipped", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"]["regressed"], 1, rec)
+
+    def test_a_green_that_keeps_the_other_tests_running_still_passes(self):
+        b = self.skip_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("true", "a * b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
+    def test_a_red_that_asserts_is_a_genuine_red(self):
+        rec = self.red_with("assertEquals(6, Calc.mul(2, 3));")
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_a_red_that_throws_an_exception_is_not_a_red(self):
+        rec = self.red_with("throw new IllegalStateException(\"boom\");")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_that_dereferences_null_is_not_a_red(self):
+        rec = self.red_with("String s = null; s.length();")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("(error)", " | ".join(rec["reasons"]))
+
+    def test_a_red_that_does_not_compile_is_not_a_red(self):
+        rec = self.red_with("assertEquals(6, Calc.nope(2, 3));", stub=False)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (build)", " | ".join(rec["reasons"]))
+
+    def test_a_red_with_a_missing_class_is_not_a_red(self):
+        rec = self.red_with("assertEquals(6, new Missing().mul(2, 3));")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("(build)", " | ".join(rec["reasons"]))
+
+    def test_a_custom_runtime_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "static class MyEx extends RuntimeException {}"), ("mul", "throw new MyEx();"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_custom_checked_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "static class MyChecked extends Exception {}"), ("@", "@Test void mul() throws Exception { throw new MyChecked(); }"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_junit_infrastructure_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("@", "@Test void mul(int unresolved) { }"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_plain_assertion_error_is_an_assertion(self):
+        rec = self.red_with("throw new AssertionError(\"no\");")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_an_assertall_failure_is_an_assertion(self):
+        rec = self.red_with("assertAll(() -> assertEquals(6, Calc.mul(2, 3)), () -> assertEquals(1, Calc.mul(1, 2)));")
+        self.assertEqual(rec["status"], "PASS", rec)
+
+    def test_a_failing_beforeall_is_an_error(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "@BeforeAll static void up() { throw new IllegalStateException(\"setup\"); }"), ("mul", "assertEquals(0, Calc.add(0, 0));"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def conf_base(self):
+        build = GRADLE_BUILD + ('tasks.register<Test>("conformance") {\n  useJUnitPlatform()\n  testClassesDirs = sourceSets.test.get().output.classesDirs\n'
+                                '  classpath = sourceSets.test.get().runtimeClasspath\n  filter { includeTestsMatching("fx.ConfTest"); isFailOnNoMatchingTests = false }\n}\n'
+                                'tasks.test { filter { excludeTestsMatching("fx.ConfTest") }; finalizedBy("conformance") }\n')
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": build,
+                                       "src/main/java/fx/Calc.java": CALC_J_STUB,
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    def test_the_results_of_every_test_task_are_read(self):
+        b = self.conf_base()
+        self.fx.commit("T-1: RED. conf", {"src/test/java/fx/ConfTest.java": jtest("ConfTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_an_error_in_another_test_task_is_not_a_red(self):
+        b = self.conf_base()
+        self.fx.commit("T-1: RED. conf", {"src/test/java/fx/ConfTest.java": jtest("ConfTest", ("mul", "throw new IllegalStateException(\"x\");"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_harness_source_set_is_product_in_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")), "src/harness/notes.txt": "stub\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "PASS", rec)
+        self.assertIn("product code changed (1 lines)", " | ".join(rec["notes"]))
+
+    def test_a_green_that_changes_a_harness_source_set_counts_it_as_product_diff(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/harness/run.txt": "".join("line %d\n" % i for i in range(20))})
+        rc, rec = self.last_gr(b, "--max-green-lines", "10")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("product diff of", " | ".join(rec["reasons"]))
+        self.assertNotIn("open RED changed", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_changes_a_harness_file_of_an_open_red_is_allowed(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", dict(MUL_RED, **{"src/harness/run.txt": "stub\n"}))
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/harness/run.txt": "real\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
+    def test_a_green_flips_its_named_test(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: MulTest::mul()]", {"src/main/java/fx/Calc.java": CALC_J_REAL})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc, rec["data"]["flipped"]), ("PASS", 0, 1), rec)
+
+    def test_a_green_may_name_the_method_or_the_class(self):
+        for name in ("mul", "MulTest", "fx.MulTest"):
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.gr_base()
+            self.fx.commit("T-1: RED. mul", MUL_RED)
+            self.fx.commit("T-1: GREEN. mul [tests: %s]" % name, {"src/main/java/fx/Calc.java": CALC_J_REAL})
+            rc, rec = self.last_gr(b)
+            self.assertEqual((rec["status"], rc), ("PASS", 0), (name, rec))
+
+    def test_a_green_that_breaks_a_passing_test_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL.replace("a + b", "a - b")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("passed at the parent fail", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_leaves_the_tests_not_compiling_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL.replace("mul", "times")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+
+    def enabled_base(self):
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": GRADLE_BUILD,
+                                       "src/main/java/fx/Calc.java": self.CALC_READY % ("true", "0"),
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    ASSUMING_MUL = jtest("MulTest", ("mul", "Assumptions.assumeTrue(Calc.enabled()); assertEquals(6, Calc.mul(2, 3));"))
+
+    def test_a_skipped_test_is_not_a_pass_so_a_green_cannot_flip_to_it(self):
+        # the GREEN touches only product code: enabled() turns false, the RED's test is skipped by its own assumption.
+        # Under the mutation "a skipped test counts as a pass" it would flip and this GREEN would pass.
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": self.ASSUMING_MUL})
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": self.CALC_READY % ("false", "0")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        reasons = " | ".join(rec["reasons"])
+        self.assertIn("named test(s) did not flip", reasons)
+        self.assertIn("no test that failed at the parent passes now", reasons)
+        self.assertEqual(rec["data"]["flipped"], 0, rec)
+
+    def test_a_red_whose_only_new_test_is_skipped_has_no_newly_failing_test_and_reports_the_skip(self):
+        b = self.enabled_base()
+        skipped = jtest("MulTest", ("mul", "Assumptions.assumeTrue(false); fail();"))
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": skipped})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("no test newly fails", " | ".join(rec["reasons"]))
+        self.assertEqual(rec["data"].get("skipped"), 1, rec)
+        self.assertIn("1 test(s) skipped", " | ".join(rec["notes"] + rec["reasons"]))
+
+    def test_a_disabled_test_is_reported_as_skipped_too(self):
+        b = self.enabled_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")).replace("@Test", "@Test @Disabled")})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["data"].get("skipped"), 1, rec)
+
+    def test_the_users_checkout_is_untouched(self):
+        self.red_with("assertEquals(6, Calc.mul(2, 3));")
+        self.assertFalse(os.path.exists(os.path.join(self.fx.dir, "build")))
+        self.assertFalse(os.path.exists(os.path.join(self.fx.dir, ".gradle")))
+
+    def test_a_second_run_is_served_from_the_cache(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/main/java/fx/Calc.java": CALC_J + "// c\n"})
+        _, _, s1 = self.check_gr(b)
+        _, _, s2 = self.check_gr(b)
+        self.assertEqual((s1["suite_runs"] > 0, s2["suite_runs"], s2["cache_hits"] > 0), (True, 0, True), (s1, s2))
 
 
 if __name__ == "__main__":
