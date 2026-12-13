@@ -16,6 +16,29 @@ SPEC.loader.exec_module(pm)
 A = "a" * 40
 B = "b" * 40
 HEADER = "parity-ledger 1\n"
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+
+
+def git(cwd, *args):
+    p = subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, env=GIT_ENV)
+    if p.returncode != 0:
+        raise RuntimeError("git %s: %s" % (" ".join(args), p.stderr))
+    return p.stdout.strip()
+
+
+def make_variant(root, name, pin, branch="main", extra=()):
+    """A variant repo whose default branch commits the vendor/anvil gitlink `pin` (None: no gitlink)."""
+    path = os.path.join(root, name)
+    os.makedirs(path)
+    git(path, "init", "-q", "-b", branch)
+    with open(os.path.join(path, "README"), "w") as f:
+        f.write(name)
+    git(path, "add", "README")
+    if pin:
+        git(path, "update-index", "--add", "--cacheinfo", "160000,%s,vendor/anvil" % pin)
+    git(path, "commit", "-q", "-m", "init")
+    return path
 
 
 class LedgerParseTests(unittest.TestCase):
@@ -71,6 +94,49 @@ class LedgerParseTests(unittest.TestCase):
     def test_same_commit_may_carry_different_tickets(self):
         es = pm.parse_ledger(HEADER + "%s T-1 abi one\n%s T-2 behaviour two\n" % (A, A))
         self.assertEqual(len(es), 2)
+
+
+CONFIG = """# name kind path [branch]
+anvil.js port ~/anvil.js
+anvl-py-binding binding /abs/py-binding
+anvil.java binding /abs/anvil.java master
+"""
+
+
+class ConfigTests(unittest.TestCase):
+    def test_parse_config_fields(self):
+        vs = pm.parse_config(CONFIG)
+        self.assertEqual([v.name for v in vs], ["anvil.js", "anvl-py-binding", "anvil.java"])
+        self.assertEqual([v.kind for v in vs], ["port", "binding", "binding"])
+        self.assertEqual(vs[1].path, "/abs/py-binding")
+
+    def test_branch_is_optional(self):
+        vs = pm.parse_config(CONFIG)
+        self.assertEqual([v.branch for v in vs], [None, None, "master"])
+
+    def test_tilde_is_expanded(self):
+        vs = pm.parse_config(CONFIG)
+        self.assertEqual(len(vs), 3)
+        self.assertEqual(vs[0].path, os.path.expanduser("~/anvil.js"))
+
+    def test_bad_kind_is_refused(self):
+        with self.assertRaises(pm.ConfigError) as cm:
+            pm.parse_config("x library /p\n")
+        self.assertIn("line 1", str(cm.exception))
+
+    def test_short_line_is_refused(self):
+        with self.assertRaises(pm.ConfigError):
+            pm.parse_config("x port\n")
+
+    def test_override_replaces_a_path(self):
+        vs = pm.apply_overrides(pm.parse_config(CONFIG), ["anvil.js=/elsewhere/js"])
+        self.assertEqual(len(vs), 0 + 3)
+        self.assertEqual(vs[0].path, "/elsewhere/js")
+        self.assertEqual(vs[1].path, "/abs/py-binding")
+
+    def test_override_of_unknown_variant_is_refused(self):
+        with self.assertRaises(pm.ConfigError):
+            pm.apply_overrides(pm.parse_config(CONFIG), ["nope=/x"])
 
 
 if __name__ == "__main__":

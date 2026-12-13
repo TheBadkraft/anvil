@@ -4,6 +4,7 @@
 Reads conformance/parity-ledger.txt and each variant's vendor/anvil pin. See scripts/parity/README.md.
 """
 import collections
+import os
 import re
 import sys
 
@@ -11,7 +12,16 @@ KINDS = ("behaviour", "abi", "error-code", "corpus-mode")
 Entry = collections.namedtuple("Entry", "commit tickets kinds summary line")
 
 
+Variant = collections.namedtuple("Variant", "name kind path branch")
+Pin = collections.namedtuple("Pin", "status sha ref detail")
+VARIANT_KINDS = ("port", "binding")
+
+
 class LedgerError(Exception):
+    pass
+
+
+class ConfigError(Exception):
     pass
 
 
@@ -51,6 +61,22 @@ def parse_ledger(text):
     if not header:
         raise LedgerError("the first line must be 'parity-ledger 1'")
     return entries
+
+
+def parse_config(text):
+    """Parse the variants config: `<name> <port|binding> <path> [<branch>]` per line, `#` comments, `~` expanded."""
+    return []
+
+
+def apply_overrides(variants, overrides):
+    """Replace paths: overrides is a list of 'name=path'. An unknown name raises ConfigError."""
+    return list(variants)
+
+
+def read_pin(path, branch=None):
+    """The vendor/anvil gitlink at the tip of the variant's default branch, read without touching the repo.
+    Returns Pin(status, sha, ref, detail); status is ok, no-repo, no-branch or no-pin."""
+    return Pin("stub", None, None, "")
 
 
 def main(argv=None):
