@@ -73,15 +73,24 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `pypackage` (a repo with `pyproject.toml`, `src/` and `tests/`, as anvil.py; builds `vendor/anvil` from
      each commit's pin). `pypackage` needs a python that has pytest: `--python PATH` or `CHECK_TDD_PYTHON`
      (else `<repo>/.venv/bin/python`).
-   - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvil.java; product is every source set under `src/` except `src/test/` (`src/main/`, a harness set such as `src/harness/`,
-     `src/testFixtures/`) and the `vendor/anvil` pin, tests are `src/test/` only): runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone (never your checkout) and
-     reads the JUnit XML of every Test task in `build/test-results/*/` (`test`, and the `conformance` and `fuzz` tasks it is finalized by). A test that fails on an assertion (`AssertionFailedError` and its subclasses,
-     `java.lang.AssertionError`) is a RED; any other throwable, and any build failure (a compile error in the test sources, a missing
-     class, a crashed test JVM), is an error and not a valid RED: a Java RED compiles, with stubs instead of missing symbols. A
-     skipped or `@Disabled` test is reported and never counts as a pass. A repo without `./gradlew` needs `--gradle BIN` (or
-     `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. Name tests in
-     `[tests: ...]` as `Class::method()`, `method` or the class. Run it under the cap on your own cores; Gradle's `-Xmx` for the
-     scratch build is set by the checker (`GRADLE_OPTS`, unless you set it).
+   - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvil.java): product is every source set under `src/`
+     except `src/test/` (`src/main/`, a harness set such as `src/harness/`, `src/testFixtures/`) and the `vendor/anvil` pin; tests are
+     `src/test/` only. It runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone (never your checkout) and reads
+     the JUnit XML of every Test task, `build/test-results/*/` (`test`, `conformance`, `fuzz`, ...). Gradle writes every failed test the
+     same way, so the exception type decides: a failure is an assertion (a valid RED) only when its type name is `java.lang.AssertionError`,
+     `AssertionFailedError`, `MultipleFailuresError`, `ComparisonFailure`, or ends in `AssertionError` / `AssertionFailedError`.
+     Any other throwable (a custom runtime or checked exception, a JUnit infrastructure exception such as
+     `ParameterResolutionException`, an NPE, a `StackOverflowError`) and any build failure (test sources that do not compile, a
+     missing class, a crashed test JVM) is an error and not a valid RED: a Java RED compiles, with stubs instead of missing symbols. The
+     hierarchy is not consulted, so an assertion subclass with an unrelated name counts as an error. A skipped or `@Disabled` test is
+     reported (`data.skipped`, a note) and never counts as a pass; in every adapter a test that passed at the parent and is skipped after
+     a GREEN, PERF or REFACTOR is a regression. On this adapter a GREEN changes no test file at all (other adapters keep the rule that
+     only a GREEN may not touch the files of an open RED: native GREENs do change tests). `[tests: ...]` names a test as
+     `Class::method()`, `method` (plain tests), the simple or full class name (all its tests: display-named, parameterised and
+     dynamic tests are reported by display name, so the class is their name). A repo without `./gradlew` needs `--gradle BIN` (or
+     `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. A killed gradle or a
+     network failure is not cached as a verdict; only a compile failure is. `GRADLE_OPTS` defaults to `-Xmx1g`; `JAVA_HOME`,
+     `GRADLE_OPTS` and `GRADLE_USER_HOME` are part of the cache key.
    - A branch that touches `scripts/tdd/` runs the checker's own tooling suite, whose `pypackage` fixture tests need that
      python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvl-py-binding's `.venv/bin/python`). Without it those
      tests fail, naming the variable.
