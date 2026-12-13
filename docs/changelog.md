@@ -32,7 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   TRX. The TRX has no exception-type field, so the message decides (xunit and NUnit write `Type : message` and leave out the type of their own assertion
   exceptions; MSTest names it after `threw exception:`): only an elided assertion exception or exactly `Xunit.Sdk.*Exception`, NUnit's `AssertionException` or
   MSTest's `AssertFailedException` is an assertion (a valid RED). A custom exception, `ArgumentOutOfRangeException` or `NotImplementedException` from a
-  stub, a test timeout, a fixture that threw, an empty message, a build failure (`<build:project>`) and an outcome the parser does not know are errors.
+  stub, a test timeout, a fixture that threw, a build failure (`<build:project>`) and an outcome the parser does not know are errors; a failure with no message
+  at all is an assertion (every other exception is written `Type : message`; anvil.net's harness tests fail on `Assert.True(cond, output)` with an empty output).
+  The pin is built first as its harness documents (`make so-release anvil-dump` in `vendor/anvil`; the harness tests fail without Native's `anvil-dump`).
   `NotExecuted` and `Inconclusive` are skips and never a pass (a passing test that is skipped after a GREEN, PERF or REFACTOR is a regression, as in the other
   adapters). A GREEN changes no test file. `[tests: ...]` takes `Class.Method`, `Class::Method`, the bare method, the simple or full class name, a theory
   row's display name, and a theory's method for all its rows. A killed `dotnet`, a crashed test host and a network failure are not cached; the SDK version,
