@@ -721,6 +721,10 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
         env = [os.environ.get(v, "") for v in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")]  # the toolchain and its memory settings
         h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])) + env)).encode()).hexdigest()[:10]
         parts.append("g" + h)
+    elif adapter_name == "dotnet":
+        env = ["%s=%s" % (k, v) for k, v in sorted(os.environ.items()) if k.startswith(("DOTNET_", "NUGET_"))]  # where the SDK and the packages come from
+        h = hashlib.sha1(("\0".join([getattr(opts, "dotnet", None) or "", getattr(opts, "dotnet_sdk", "")] + list(getattr(opts, "dotnet_arg", [])) + env)).encode()).hexdigest()[:10]
+        parts.append("d" + h)
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
