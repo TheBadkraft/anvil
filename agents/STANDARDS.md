@@ -233,7 +233,8 @@ Owner ruling, 2026-12-12: "we need bindings and ports to all be on the same page
 update, enhancement, fix, etc, we need to be able to know we are working from parity across all variants."
 A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and the
 coming pure anvil.java and anvil.net) and the native-backed bindings (anvl-py-binding, the .NET and Java FFM
-bindings, anvil.node, anvil.wasm).
+bindings). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
+covers Node and the browser); they are not variants, get no mirror tickets, and their published downloads stay.
 
 1. **A pin is a parity claim.** A variant's `vendor/anvil` pin (or the Native commit its harness runs against)
    moves only after the variant passes 100% of its harness there and mirrors every public change up to it:
