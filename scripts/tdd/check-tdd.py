@@ -371,19 +371,20 @@ class PyPackageAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
-ASSERTION_TYPES = ("AssertionError", "AssertionFailedError", "ComparisonFailure", "MultipleFailuresError")
+ASSERTION_TYPES = ("AssertionError", "AssertionFailedError", "ComparisonFailure", "MultipleFailuresError")  # name endings
 
 
 def junit_kind(element, ty):
-    """k of a failed JUnit XML case. Gradle writes <failure> for a throwable that is an assertion (java.lang.AssertionError,
-    org.opentest4j.AssertionFailedError and their subclasses) and <error> for any other; the type is read as well, so a
-    report from another writer that puts an NPE in <failure> is still an error. A custom subclass of an assertion error
-    keeps its element: <failure> with a type outside java.*, javax.*, jdk.* and kotlin.* is an assertion."""
-    if element != "failure":
-        return "error"
-    if ty.endswith(ASSERTION_TYPES) or not ty:
+    """k of a failed JUnit XML case. Gradle writes every failed test as <failure> (never <error>), so the element says
+    nothing: the type does. A failure is an assertion only when its type is a known assertion type, by name:
+    java.lang.AssertionError, org.opentest4j.AssertionFailedError, MultipleFailuresError (opentest4j, AssertJ), junit's
+    ComparisonFailure, or any type whose name ends in AssertionError or AssertionFailedError (a project's own subclass of
+    those, hamcrest's, AssertJ's). Everything else is an error: a custom runtime or checked exception, a JUnit
+    infrastructure exception (ParameterResolutionException, PreconditionViolationException), a JDK exception, an empty
+    type. The hierarchy is not consulted: an assertion subclass with another name is reported as an error (strict)."""
+    if element == "failure" and ty.endswith(ASSERTION_TYPES):
         return "assertion"
-    return "error" if ty.startswith(("java.", "javax.", "jdk.", "kotlin.")) else "assertion"
+    return "error"
 
 
 def junit_message(ty, message):
