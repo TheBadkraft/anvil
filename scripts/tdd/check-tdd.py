@@ -659,8 +659,12 @@ def judge(kind, parent, cur, facts, state, opts):
     removed = {t for t in pt if t not in ct}
     newfail = {t for t in c_fail if t not in pt or pt[t]["s"] != "fail"}
     flipped = {t for t in p_fail if t in ct and ct[t]["s"] == "pass"}
-    data.update(newly_failing=len(newfail), flipped=len(flipped), regressed=len(regress),
+    c_skip = {t for t, r in ct.items() if r["s"] == "skip"}
+    data.update(newly_failing=len(newfail), flipped=len(flipped), regressed=len(regress), skipped=len(c_skip),
                 product_lines=facts["product_lines"], test_files=len(facts["test_files"]))
+
+    if c_skip:
+        notes.append("%d test(s) skipped at this commit (never a pass): %s" % (len(c_skip), summarize(c_skip)))
 
     if kind in ("RED", "GREEN", "PERF", "REFACTOR") and not cur["ran"]:
         reasons.append("the suite did not run at this commit (%s)" % cur.get("note", ""))
