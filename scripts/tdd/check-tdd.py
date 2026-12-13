@@ -741,6 +741,15 @@ def test_names(tid):
                 names |= {simple}
                 if rest.endswith(")"):
                     names |= {simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
+                if "." in file or "+" in file or file[:1].isupper():
+                    # a dotnet id `Ns.Class::Method` or `Ns.Class::Method(a: 1, b: 2)` (a theory row; MSTest rows have a space before
+                    # the arguments; a native `suite::name` id is not one): also `Class.Method` and `Ns.Class.Method`, with the row's
+                    # arguments or not, and a nested class (`Outer+Inner`) by its own name
+                    method = re.sub(r"\s*\(.*\)$", "", rest)
+                    inner = simple.rsplit("+", 1)[-1]
+                    names |= {inner, method, simple + "::" + rest}
+                    for cls in (simple, file, inner):
+                        names |= {cls + "." + method, cls + "." + rest}
     return names
 
 
