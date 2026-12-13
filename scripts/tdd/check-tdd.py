@@ -427,6 +427,11 @@ def parse_junit_xml(texts):
     return tests
 
 
+def trx_kind(message, stack=""):
+    """k of a failed TRX result: assertion | error."""
+    return None
+
+
 TRX_SKIPPED = ("NotExecuted", "Inconclusive", "Pending", "NotRunnable")  # an outcome that ran no assertion: never a pass
 
 

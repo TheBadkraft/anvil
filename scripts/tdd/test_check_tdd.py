@@ -2212,5 +2212,65 @@ class TrxParser(unittest.TestCase):
         self.assertEqual(t["Fx.CalcTests::Add (1,2)"]["s"], "fail")
 
 
+class TrxKinds(unittest.TestCase):
+    """What the TRX says about a failure. xunit and NUnit write `Type : message` for an exception and leave the type out for their own
+    assertion exceptions (Xunit.Sdk.*, NUnit's AssertionException): the type is named, or it is an elided assertion. Only a known
+    assertion type, by exact name, is an assertion."""
+
+    def kind(self, message, stack=""):
+        return ct.trx_kind(message, stack)
+
+    def test_an_assertion_exception_whose_type_xunit_leaves_out_is_an_assertion(self):
+        for msg in ("Assert.Equal() Failure: Values differ\nExpected: 6\nActual:   0", "Assert.True() Failure\nExpected: True\nActual:   False",
+                    "explicit", "Assert.Collection() Failure: Item comparison failure\nError:      Assert.Equal() Failure: Values differ",
+                    "  Expected: 6\n  But was:  0", "Assert.AreEqual failed. Expected:<6>. Actual:<0>."):
+            self.assertEqual(self.kind(msg), "assertion", msg)
+
+    def test_a_custom_exception_is_an_error(self):
+        for msg in ("MyEx : Exception of type 'MyEx' was thrown.", "Fx.StubException : not yet", "Fx.Calc+MyEx : x"):
+            self.assertEqual(self.kind(msg), "error", msg)
+
+    def test_the_exceptions_a_stub_throws_are_errors(self):
+        for msg in ("System.ArgumentOutOfRangeException : Specified argument was out of the range of valid values. (Parameter 'x')",
+                    "System.NotImplementedException : The method or operation is not implemented.", "System.InvalidOperationException : boom",
+                    "System.NullReferenceException : Object reference not set to an instance of an object.", "System.DivideByZeroException : x",
+                    "System.Exception : "):
+            self.assertEqual(self.kind(msg), "error", msg)
+
+    def test_a_known_assertion_type_named_in_the_message_is_an_assertion(self):
+        for ty in ("Xunit.Sdk.EqualException", "Xunit.Sdk.TrueException", "Xunit.Sdk.XunitException", "Xunit.Sdk.ThrowsException",
+                   "NUnit.Framework.AssertionException", "Microsoft.VisualStudio.TestTools.UnitTesting.AssertFailedException"):
+            self.assertEqual(self.kind("%s : Values differ" % ty), "assertion", ty)
+
+    def test_a_name_that_only_looks_like_an_assertion_type_is_an_error(self):
+        for ty in ("Fx.AssertionException", "Fx.CustomAssertFailedException", "MyXunit.Sdk.FakeException", "NUnit.Framework.Other.AssertionException",
+                   "Xunit.Sdk", "Xunit.Sdk.TestTimeoutException"):
+            self.assertEqual(self.kind("%s : x" % ty), "error", ty)
+
+    def test_what_xunit_reports_without_a_type_and_is_not_an_assertion_is_an_error(self):
+        for msg in ("Test execution timed out after 100 milliseconds", "Class fixture type 'Fx.Db' threw in its constructor.",
+                    "Collection fixture type 'Fx.Db' threw in its constructor.",
+                    "The following constructor parameters did not have matching fixture data: Db db",
+                    "A test class may only define a single public constructor."):
+            self.assertEqual(self.kind(msg), "error", msg)
+
+    def test_no_message_says_nothing_so_it_is_an_error(self):
+        for msg in ("", "  \n", None):
+            self.assertEqual(self.kind(msg), "error", repr(msg))
+
+    def test_mstest_names_the_type_of_an_exception_after_threw_exception(self):
+        self.assertEqual(self.kind("Test method Fx.CalcTests.Mul threw exception: \nSystem.InvalidOperationException: boom"), "error")
+        self.assertEqual(self.kind("Initialization method Fx.CalcTests.Init threw exception. System.NullReferenceException: x"), "error")
+        self.assertEqual(self.kind("Test method Fx.CalcTests.Mul threw exception: \nMicrosoft.VisualStudio.TestTools.UnitTesting.AssertFailedException: Assert.Fail failed."), "assertion")
+
+    def test_nunit_names_the_type_of_a_setup_failure_after_its_phase(self):
+        self.assertEqual(self.kind("OneTimeSetUp: System.InvalidOperationException : boom"), "error")
+
+    def test_parse_trx_classifies_each_failure_by_its_message(self):
+        t = ct.parse_trx([trx_doc(trx_result("Fx.T", "A", "Failed", message="Assert.Equal() Failure"),
+                                  trx_result("Fx.T", "B", "Failed", message="MyEx : boom"))])
+        self.assertEqual((t["Fx.T::A"]["k"], t["Fx.T::B"]["k"]), ("assertion", "error"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
