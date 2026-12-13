@@ -1801,6 +1801,27 @@ class GradleSuite(GrBase):
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
 
+    def conf_base(self):
+        build = GRADLE_BUILD + ('tasks.register<Test>("conformance") {\n  useJUnitPlatform()\n  testClassesDirs = sourceSets.test.get().output.classesDirs\n'
+                                '  classpath = sourceSets.test.get().runtimeClasspath\n  filter { includeTestsMatching("fx.ConfTest"); isFailOnNoMatchingTests = false }\n}\n'
+                                'tasks.test { filter { excludeTestsMatching("fx.ConfTest") }; finalizedBy("conformance") }\n')
+        return self.fx.commit("init", {"settings.gradle.kts": 'rootProject.name = "fx"\n', "build.gradle.kts": build,
+                                       "src/main/java/fx/Calc.java": CALC_J_STUB,
+                                       "src/test/java/fx/CalcTest.java": jtest("CalcTest", ("add", "assertEquals(3, Calc.add(1, 2));"))})
+
+    def test_the_results_of_every_test_task_are_read(self):
+        b = self.conf_base()
+        self.fx.commit("T-1: RED. conf", {"src/test/java/fx/ConfTest.java": jtest("ConfTest", ("mul", "assertEquals(6, Calc.mul(2, 3));"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
+
+    def test_an_error_in_another_test_task_is_not_a_red(self):
+        b = self.conf_base()
+        self.fx.commit("T-1: RED. conf", {"src/test/java/fx/ConfTest.java": jtest("ConfTest", ("mul", "throw new IllegalStateException(\"x\");"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
     def test_a_green_flips_its_named_test(self):
         b = self.gr_base()
         self.fx.commit("T-1: RED. mul", MUL_RED)
