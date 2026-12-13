@@ -20,9 +20,12 @@ each commit and at its parent, classifies each commit by its subject tag and che
 Adapters (--adapter, default auto): node (package.json), native (test/unit), python (tooling: scripts/ and .claude/hooks/),
 pypackage (a pyproject.toml repo with tests/, as anvil.py: product src/ and the vendor/anvil pin, tests tests/ under pytest;
 it builds vendor/anvil from each commit's pin and needs an interpreter with pytest: --python, CHECK_TDD_PYTHON, <repo>/.venv).
-gradle (a Gradle/JUnit repo, as anvil.java: build.gradle(.kts) and src/test; product src/main/ and the vendor/anvil pin, tests src/test/; runs
-`./gradlew --no-daemon test` (or --gradle BIN, --gradle-task, --gradle-arg=--offline) in the scratch clone and reads build/test-results/test/*.xml;
-an assertion failure is a RED, any other throwable and any build failure is not, a skipped test is never a pass).
+gradle (a Gradle/JUnit repo, as anvil.java: build.gradle(.kts) and src/test; product is every source set under src/ except src/test/ (src/main/,
+src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; runs `./gradlew --no-daemon test` (or --gradle BIN, --gradle-task,
+--gradle-arg=--offline) in the scratch clone and reads build/test-results/*/*.xml, every Test task. A failure is an assertion only when its type
+name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
+*AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
+and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
 
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
