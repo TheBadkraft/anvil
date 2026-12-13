@@ -131,6 +131,29 @@ def read_pin(path, branch=None):
     return Pin("ok", sha, ref, "")
 
 
+def resolve_commit(native, ref):
+    """The full sha of a commit, tag or branch in the Native repo, or None when it has none such."""
+    return None
+
+
+def check_entries(native, entries):
+    """The entries whose commit the Native repo does not have."""
+    return []
+
+
+def compute_matrix(native, entries, variants):
+    """The matrix as a plain dict (see README): native info, entries, and per variant its pin and one state per
+    entry (mirrored, missing or unknown) with the missing count (None when the pin is unusable)."""
+    pin = {"status": "", "sha": None, "ref": None, "detail": "", "describe": ""}
+    return {"native": {}, "entries": [], "variants": [{"states": [], "missing": None, "pin": pin}]}
+
+
+def strict_failures(matrix, native, ref):
+    """(variant name, entry commit or None, reason) for every entry at or before `ref` that a variant lacks,
+    and for every variant whose pin could not be read."""
+    return None
+
+
 def main(argv=None):
     return 0
 
