@@ -75,7 +75,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      (else `<repo>/.venv/bin/python`).
    - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvil.java; product `src/main/` and the `vendor/anvil`
      pin, tests `src/test/`): runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone (never your checkout) and
-     reads `build/test-results/test/*.xml`. A test that fails on an assertion (`AssertionFailedError` and its subclasses,
+     reads the JUnit XML of every Test task in `build/test-results/*/` (`test`, and the `conformance` and `fuzz` tasks it is finalized by). A test that fails on an assertion (`AssertionFailedError` and its subclasses,
      `java.lang.AssertionError`) is a RED; any other throwable, and any build failure (a compile error in the test sources, a missing
      class, a crashed test JVM), is an error and not a valid RED: a Java RED compiles, with stubs instead of missing symbols. A
      skipped or `@Disabled` test is reported and never counts as a pass. A repo without `./gradlew` needs `--gradle BIN` (or
