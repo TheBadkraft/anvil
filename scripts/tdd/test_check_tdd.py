@@ -2389,5 +2389,36 @@ class DotnetMainOption(Base):
         self.assertIn("contradicts", err.getvalue())
 
 
+class DotnetCacheKey(unittest.TestCase):
+    class O:
+        dotnet = "/a/dotnet"
+        dotnet_sdk = "10.0.116"
+        dotnet_arg = []
+
+    ENV = ("DOTNET_ROOT", "DOTNET_ROLL_FORWARD", "DOTNET_gcServer", "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH")
+
+    def clean_env(self):
+        return {k: v for k, v in os.environ.items() if not k.startswith(("DOTNET_", "NUGET_"))}
+
+    def test_the_binary_the_sdk_version_and_the_arguments_are_in_the_key(self):
+        k = ct.cache_key("dotnet", "abc", self.O)
+        for attr, val in (("dotnet", "/b/dotnet"), ("dotnet_sdk", "10.0.117"), ("dotnet_arg", ["-c", "Release"])):
+            o = type("O2", (self.O,), {attr: val})
+            self.assertNotEqual(k, ct.cache_key("dotnet", "abc", o), attr)
+
+    def test_the_dotnet_and_nuget_environment_is_in_the_key(self):
+        with mock.patch.dict(os.environ, self.clean_env(), clear=True):
+            k = ct.cache_key("dotnet", "abc", self.O)
+            for var in self.ENV:
+                with mock.patch.dict(os.environ, {var: "/x/" + var}):
+                    self.assertNotEqual(k, ct.cache_key("dotnet", "abc", self.O), var)
+
+    def test_a_variable_that_is_not_dotnet_or_nuget_is_not_in_the_key(self):
+        with mock.patch.dict(os.environ, self.clean_env(), clear=True):
+            k = ct.cache_key("dotnet", "abc", self.O)
+            with mock.patch.dict(os.environ, {"DOTNETISH": "1", "MY_NUGET_X": "1", "PATH_X": "1"}):
+                self.assertEqual(k, ct.cache_key("dotnet", "abc", self.O))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
