@@ -1814,6 +1814,53 @@ class GradleCacheKey(unittest.TestCase):
             self.assertNotEqual(k, ct.cache_key("gradle", "abc", o), attr)
 
 
+    def test_the_toolchain_environment_is_in_the_key(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            k = ct.cache_key("gradle", "abc", self.O)
+            for var in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME"):
+                with mock.patch.dict(os.environ, {var: "/x/" + var}):
+                    self.assertNotEqual(k, ct.cache_key("gradle", "abc", self.O), var)
+
+
+class GradleRunOutcomes(unittest.TestCase):
+    """What a gradle run that did not end in test reports is worth: a compile failure is deterministic and is cached as a build
+    failure; a killed process or a network failure says nothing about the commit and is not cached (ran False)."""
+
+    class O:
+        gradle = None
+        gradle_arg = []
+        gradle_task = "test"
+        run_timeout = 60
+
+    def run_script(self, script):
+        d = tempfile.mkdtemp(prefix="ctdd-fakegr-")
+        self.addCleanup(shutil.rmtree, d, True)
+        fake = os.path.join(d, "gradle")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\n" + script + "\n")
+        os.chmod(fake, 0o755)
+        work = os.path.join(d, "work")
+        os.makedirs(work)
+        o = type("O2", (self.O,), {"gradle": fake})
+        return ct.GradleAdapter().run(work, o)
+
+    def test_a_compile_failure_is_a_cached_build_failure(self):
+        res = self.run_script("echo 'error: cannot find symbol' >&2; exit 1")
+        self.assertEqual((res["ran"], res["tests"].get("<build>", {}).get("k")), (True, "build"), res)
+
+    def test_a_killed_gradle_is_not_a_verdict(self):
+        for script in ("exit 137", "kill -9 $$", "exit 143"):
+            res = self.run_script(script)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (script, res))
+
+    def test_a_network_failure_is_not_a_verdict(self):
+        for text in ("java.net.UnknownHostException: services.gradle.org", "Could not GET 'https://repo.maven.apache.org/x'. Connection refused",
+                     "Read timed out"):
+            res = self.run_script("echo '%s' >&2; exit 1" % text)
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (text, res))
+
+
 class GradleSetup(GrBase):
     def test_a_missing_gradle_binary_is_a_setup_error(self):
         b = self.gr_base()
