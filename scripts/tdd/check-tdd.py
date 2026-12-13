@@ -588,15 +588,59 @@ class GradleAdapter(Adapter):
 
 
 class DotnetAdapter(Adapter):
-    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only."""
+    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only.
+    Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
+    empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
+    project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
+    so a RED has to compile (stubs, not missing symbols)."""
     name = "dotnet"
     product = ["src/", "harness/", "vendor/anvil"]
     tests = ["test/"]
     test_inputs = ["vendor/anvil"]
     strict_green_tests = True  # measured: 0 of the tagged GREENs of the anvil.net parity and harness branches touch a test file
 
+    def projects(self, work):
+        found = []
+        for dp, dn, fn in os.walk(os.path.join(work, "test")):
+            dn[:] = sorted(d for d in dn if d not in ("bin", "obj"))
+            found += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(".csproj")]
+        return found
+
+    def command(self, project, results, sources, opts):
+        # the restore source comes last: the last of two values of a property wins, so --dotnet-arg cannot bring the network back
+        return ([opts.dotnet or "dotnet", "test", project, "--logger", "trx;LogFilePrefix=ctdd", "--results-directory", results,
+                 "--disable-build-servers", "-p:NuGetAudit=false"] + list(opts.dotnet_arg) + ["-p:RestoreSources=" + sources])
+
     def run(self, work, opts):
-        return {"ran": False, "tests": {}, "note": ""}
+        env = dict(os.environ)
+        for var, val in (("DOTNET_CLI_TELEMETRY_OPTOUT", "1"), ("DOTNET_NOLOGO", "1"), ("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")):
+            env.setdefault(var, val)
+        projects = self.projects(work)
+        if not projects:
+            return {"ran": False, "tests": {}, "note": "no test project (test/**/*.csproj) at this commit"}
+        scratch = tempfile.mkdtemp(prefix="ctdd-dn-")
+        tests = {}
+        try:
+            sources = os.path.join(scratch, "no-sources")
+            os.makedirs(sources)
+            for n, project in enumerate(projects):
+                results = os.path.join(scratch, "results%d" % n)
+                p = run_suite(self.command(project, results, sources, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+                texts = []
+                for name in sorted(os.listdir(results)) if os.path.isdir(results) else []:
+                    if name.endswith(".trx"):
+                        with open(os.path.join(results, name), "rb") as f:
+                            texts.append(f.read())
+                found = parse_trx(texts)
+                if p.returncode != 0 and not any(r["s"] == "fail" for r in found.values()):
+                    out = (p.stdout or "") + (p.stderr or "")
+                    tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
+                    found["<build:%s>" % os.path.basename(project)] = {
+                        "s": "fail", "k": "build", "m": "dotnet test exit %d without a failed test (compile error, crash, setup): %s" % (p.returncode, tail)}
+                tests.update(found)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return {"ran": bool(tests), "tests": tests, "note": "" if tests else "dotnet test produced no test report"}
 
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter, "dotnet": DotnetAdapter}
@@ -629,6 +673,15 @@ def detect_adapter(repo, changed, head=None):
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
     return "native" if has("test/unit") else None
+
+
+def dotnet_sdk_version(dotnet, cwd):
+    """`dotnet --version` as the repo would run it (a global.json may pin the SDK); "" when there is no dotnet."""
+    try:
+        p = subprocess.run([dotnet or "dotnet", "--version"], cwd=cwd, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
 
 
 def pick_adapter(repo, name, changed=None, head=None):
@@ -1168,6 +1221,8 @@ def main(argv=None):
         if not opts.python:
             print("check-tdd: no python with pytest found (looked at --python, CHECK_TDD_PYTHON, <repo>/.venv, this interpreter); pass --python PATH", file=sys.stderr)
             return 2
+    if adapter.name == "dotnet":
+        opts.dotnet_sdk = dotnet_sdk_version(opts.dotnet, repo)
     if adapter.name == "node" and opts.no_compat:
         shown = subprocess.run(["git", "-C", repo, "show", head + ":package.json"], capture_output=True, text=True).stdout
         try:
