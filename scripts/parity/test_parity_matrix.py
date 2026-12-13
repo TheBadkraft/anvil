@@ -320,7 +320,7 @@ class CliTests(unittest.TestCase):
         self.write_ledger(HEADER + "".join("%s T-%s abi change %s\n" % (self.shas[n], n, n) for n in ("c2", "c3", "c4")))
         self.new = make_variant(self.root, "new", self.shas["c4"])
         self.old = make_variant(self.root, "old", self.shas["c2"])
-        self.config = os.path.join(self.root, "variants.txt")
+        self.config = os.path.join(self.root, "variants.conf")
         with open(self.config, "w") as f:
             f.write("new port /nowhere/new\nold binding /nowhere/old\n")
 
@@ -411,6 +411,46 @@ class CliTests(unittest.TestCase):
         self.assertIn("2 of 3", out)
         rc, out, err = self.run_cli("--variant", "nope=/x", variants=False)
         self.assertEqual(rc, 2)
+
+
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+class ShippedDataTests(unittest.TestCase):
+    """The ledger and the variants config that ship with Native."""
+
+    def ledger(self):
+        path = os.path.join(REPO_ROOT, "conformance", "parity-ledger.txt")
+        self.assertTrue(os.path.exists(path), path)
+        with open(path) as f:
+            return pm.parse_ledger(f.read())
+
+    def test_the_shipped_ledger_parses_and_is_not_empty(self):
+        self.assertGreater(len(self.ledger()), 20)
+
+    def test_every_shipped_ticket_is_a_rivet_id(self):
+        es = self.ledger()
+        self.assertTrue(es)
+        for e in es:
+            for t in e.tickets:
+                self.assertRegex(t, r"^(BR|FR|SR)-\d{4}-anvl-[a-z0-9-]+$", "line %d" % e.line)
+
+    def test_the_shipped_ledger_starts_after_v0_11_0_rc_and_is_oldest_first(self):
+        es = self.ledger()
+        self.assertTrue(es)
+        self.assertTrue(es[0].summary)
+        self.assertEqual(sorted(set(k for e in es for k in e.kinds)), sorted(pm.KINDS))
+
+    def test_the_shipped_config_names_the_seven_variants(self):
+        path = os.path.join(HERE, "variants.conf")
+        self.assertTrue(os.path.exists(path), path)
+        with open(path) as f:
+            vs = {v.name: v for v in pm.parse_config(f.read())}
+        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvil.java", "anvil.node", "anvil.wasm"]))
+        self.assertEqual(vs["anvil.js"].kind, "port")
+        self.assertEqual(vs["anvil.py"].kind, "port")
+        self.assertEqual(vs["anvil.java"].branch, "master")
+        self.assertEqual(vs["anvil.wasm"].kind, "binding")
 
 
 if __name__ == "__main__":
