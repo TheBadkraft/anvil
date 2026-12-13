@@ -588,8 +588,12 @@ class GradleAdapter(Adapter):
 
 
 class DotnetAdapter(Adapter):
-    """A .NET solution repo (anvil.net)."""
+    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only."""
     name = "dotnet"
+    product = ["src/", "harness/", "vendor/anvil"]
+    tests = ["test/"]
+    test_inputs = ["vendor/anvil"]
+    strict_green_tests = True  # measured: 0 of the tagged GREENs of the anvil.net parity and harness branches touch a test file
 
 
 ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter, "dotnet": DotnetAdapter}
@@ -610,6 +614,14 @@ def detect_adapter(repo, changed, head=None):
         return "pypackage"
     if (has("build.gradle.kts") or has("build.gradle")) and has("src/test"):
         return "gradle"
+    if head:
+        root = git(repo, "ls-tree", "--name-only", head, check=False).splitlines()
+        tests = git(repo, "ls-tree", "-r", "--name-only", head, "--", "test", check=False).splitlines()
+    else:
+        root = os.listdir(repo) if os.path.isdir(repo) else []
+        tests = [f for dp, dn, fn in os.walk(os.path.join(repo, "test")) for f in fn]
+    if any(f.endswith(".sln") for f in root) and any(f.endswith(".csproj") for f in tests):
+        return "dotnet"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
@@ -620,7 +632,7 @@ def pick_adapter(repo, name, changed=None, head=None):
     detected = detect_adapter(repo, changed, head)
     if name == "auto":
         if not detected:
-            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle)" % repo)
+            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle|dotnet)" % repo)
         return ADAPTERS[detected]()
     if detected and detected != name:
         raise SystemExit("check-tdd: --adapter %s contradicts the detection: this repo and range need %s. Running %s here would "
@@ -1103,7 +1115,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-tdd", description="Mechanical checker of the strict-TDD protocol (STANDARDS section 3).")
     ap.add_argument("repo")
     ap.add_argument("range", help="<base>..<head>: the commits reachable from head and not from base")
-    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle"])
+    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle", "dotnet"])
     ap.add_argument("--first-parent", action="store_true", help="walk first-parent commits only (default: every non-merge commit in the range, oldest first)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "check-tdd-cache-%d" % os.getuid()))
