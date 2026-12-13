@@ -184,7 +184,17 @@ def compute_matrix(native, entries, variants):
 def strict_failures(matrix, native, ref):
     """(variant name, entry commit or None, reason) for every entry at or before `ref` that a variant lacks,
     and for every variant whose pin could not be read."""
-    return None
+    out = []
+    older = [i for i, r in enumerate(matrix["entries"]) if r["known"] and is_ancestor(native, r["commit"], ref)]
+    for v in matrix["variants"]:
+        if v["pin"]["status"] != "ok":
+            out.append((v["name"], None, "pin unreadable (%s): %s" % (v["pin"]["status"], v["pin"]["detail"])))
+            continue
+        for i in older:
+            if v["states"][i] == "missing":
+                r = matrix["entries"][i]
+                out.append((v["name"], r["commit"], "%s %s" % (",".join(r["tickets"]), r["summary"])))
+    return out
 
 
 def main(argv=None):
