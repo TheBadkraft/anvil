@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for parity-matrix.py. Fixture repos are made in a temp dir; no real repo is read."""
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -307,6 +308,109 @@ class StrictTests(unittest.TestCase):
         self.assertTrue(f)
         self.assertEqual(len(f), 1)
         self.assertIsNone(f[0][1])
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        self.native, self.shas = make_native(self.root)
+        self.ledger = os.path.join(self.root, "ledger.txt")
+        self.write_ledger(HEADER + "".join("%s T-%s abi change %s\n" % (self.shas[n], n, n) for n in ("c2", "c3", "c4")))
+        self.new = make_variant(self.root, "new", self.shas["c4"])
+        self.old = make_variant(self.root, "old", self.shas["c2"])
+        self.config = os.path.join(self.root, "variants.txt")
+        with open(self.config, "w") as f:
+            f.write("new port /nowhere/new\nold binding /nowhere/old\n")
+
+    def write_ledger(self, text):
+        with open(self.ledger, "w") as f:
+            f.write(text)
+
+    def run_cli(self, *args, variants=True):
+        cmd = [sys.executable, "-B", os.path.join(HERE, "parity-matrix.py"), "--native", self.native, "--ledger", self.ledger,
+               "--config", self.config]
+        if variants:
+            cmd += ["--variant", "new=" + self.new, "--variant", "old=" + self.old]
+        p = subprocess.run(cmd + list(args), capture_output=True, text=True, env=GIT_ENV)
+        return p.returncode, p.stdout, p.stderr
+
+    def test_summary_table_has_pin_describe_and_missing_count(self):
+        rc, out, err = self.run_cli()
+        self.assertEqual(rc, 0, err)
+        row_old = [ln for ln in out.splitlines() if ln.startswith("old")]
+        row_new = [ln for ln in out.splitlines() if ln.startswith("new")]
+        self.assertEqual(len(row_old), 1, out)
+        self.assertIn(self.shas["c2"][:7], row_old[0])
+        self.assertIn("v1", row_old[0])
+        self.assertIn("2 of 3", row_old[0])
+        self.assertIn("0 of 3", row_new[0])
+
+    def test_missing_entries_are_listed_per_variant(self):
+        rc, out, err = self.run_cli()
+        self.assertIn("Missing, per variant", out)
+        detail = out.split("Missing, per variant")[1]
+        self.assertIn("T-c3", detail)
+        self.assertIn(self.shas["c4"][:7] + " T-c4", detail)
+        self.assertNotIn("T-c2", detail)
+
+    def test_summary_only_leaves_out_the_detail(self):
+        rc, out, err = self.run_cli("--summary-only")
+        self.assertIn("2 of 3", out)
+        self.assertNotIn("Missing, per variant", out)
+
+    def test_json_is_machine_readable(self):
+        rc, out, err = self.run_cli("--json")
+        self.assertTrue(out.strip(), err)
+        m = json.loads(out)
+        self.assertEqual([v["name"] for v in m["variants"]], ["new", "old"])
+        self.assertEqual(m["variants"][1]["states"], ["mirrored", "missing", "missing"])
+        self.assertEqual(m["variants"][1]["missing"], 2)
+        self.assertEqual(len(m["entries"]), 3)
+
+    def test_a_missing_repo_is_reported_clearly(self):
+        rc, out, err = self.run_cli("--variant", "old=" + os.path.join(self.root, "gone"))
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("no-repo", out)
+        self.assertTrue(any(ln.startswith("old") and "n/a" in ln for ln in out.splitlines()), out)
+
+    def test_strict_exits_1_for_a_gap_and_0_when_clean(self):
+        rc, out, err = self.run_cli("--strict", "v1")
+        self.assertEqual(rc, 0, err)
+        rc, out, err = self.run_cli("--strict", self.shas["c3"])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("old", err + out)
+        self.assertIn("T-c3", err + out)
+        rc, out, err = self.run_cli("--strict", self.shas["c4"])
+        self.assertEqual(rc, 1)
+
+    def test_strict_with_an_unknown_ref_is_a_usage_error(self):
+        rc, out, err = self.run_cli("--strict", "no-such-tag")
+        self.assertEqual(rc, 2)
+        self.assertIn("no-such-tag", err)
+
+    def test_a_bad_ledger_exits_2_and_names_the_line(self):
+        self.write_ledger(HEADER + "%s T-1 abi fine\n%s T-2 speed slow\n" % (self.shas["c2"], self.shas["c3"]))
+        rc, out, err = self.run_cli()
+        self.assertEqual(rc, 2)
+        self.assertIn("line 3", err)
+
+    def test_a_ledger_commit_native_lacks_exits_2(self):
+        self.write_ledger(HEADER + "%s T-1 abi ghost\n" % ("e" * 40))
+        rc, out, err = self.run_cli()
+        self.assertEqual(rc, 2)
+        self.assertIn("e" * 12, err)
+
+    def test_paths_come_from_the_config_unless_overridden(self):
+        with open(self.config, "w") as f:
+            f.write("new port %s\nold binding %s\n" % (self.new, self.old))
+        rc, out, err = self.run_cli(variants=False)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("2 of 3", out)
+        rc, out, err = self.run_cli("--variant", "nope=/x", variants=False)
+        self.assertEqual(rc, 2)
 
 
 if __name__ == "__main__":
