@@ -6,6 +6,7 @@ Reads conformance/parity-ledger.txt and each variant's vendor/anvil pin. See scr
 import collections
 import os
 import re
+import subprocess
 import sys
 
 KINDS = ("behaviour", "abi", "error-code", "corpus-mode")
@@ -23,6 +24,13 @@ class LedgerError(Exception):
 
 class ConfigError(Exception):
     pass
+
+
+def git(repo, *args):
+    """Run a read-only git command in repo; return stripped stdout, or None when git fails."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    p = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, env=env)
+    return p.stdout.strip() if p.returncode == 0 else None
 
 
 def parse_ledger(text):
@@ -94,7 +102,33 @@ def apply_overrides(variants, overrides):
 def read_pin(path, branch=None):
     """The vendor/anvil gitlink at the tip of the variant's default branch, read without touching the repo.
     Returns Pin(status, sha, ref, detail); status is ok, no-repo, no-branch or no-pin."""
-    return Pin("stub", None, None, "")
+    if not os.path.isdir(path):
+        return Pin("no-repo", None, None, "%s is not a directory" % path)
+    top = git(path, "rev-parse", "--git-dir")
+    if top is None:
+        return Pin("no-repo", None, None, "%s is not a git repository" % path)
+    if branch:
+        candidates = [branch]
+    else:
+        candidates = []
+        head = git(path, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+        if head and head.startswith("refs/remotes/origin/"):
+            candidates.append(head[len("refs/remotes/origin/"):])
+        candidates += ["main", "master"]
+    ref = None
+    for c in candidates:
+        if git(path, "rev-parse", "--verify", "-q", "refs/heads/%s^{commit}" % c):
+            ref = c
+            break
+    if ref is None:
+        return Pin("no-branch", None, None, "no branch %s" % " or ".join(dict.fromkeys(candidates)))
+    entry = git(path, "ls-tree", "refs/heads/%s" % ref, "vendor/anvil")
+    mode, _, rest = (entry or "").partition(" ")
+    kind, _, rest = rest.partition(" ")
+    sha = rest.split("\t")[0]
+    if mode != "160000" or kind != "commit" or not sha:
+        return Pin("no-pin", None, ref, "no vendor/anvil gitlink on %s" % ref)
+    return Pin("ok", sha, ref, "")
 
 
 def main(argv=None):
