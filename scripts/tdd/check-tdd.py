@@ -617,10 +617,14 @@ def test_names(tid):
             names |= {file, rest, func, last, last + "[" + params}
         else:
             names |= {file, rest, rest.rsplit(".", 1)[-1]}
-            if rest.endswith(")") and "/" not in file and not file.endswith((".py", ".js")):
-                # a JUnit id `pkg.Class::method()`: the class (full or simple name: all its tests), `Class::method()`, `method()`, `method`
+            if "/" not in file and not file.endswith((".py", ".js")):
+                # a JUnit id `pkg.Class::<name>`: the simple class name always (all its tests: a parameterised, dynamic or
+                # @DisplayName test is reported by display name, its method is not in the XML), and for a plain `method()` also
+                # `Class::method()`, `method()` and `method`
                 simple = file.rsplit(".", 1)[-1]
-                names |= {simple, simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
+                names |= {simple}
+                if rest.endswith(")"):
+                    names |= {simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
     return names
 
 
