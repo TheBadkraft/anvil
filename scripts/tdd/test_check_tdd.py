@@ -1641,6 +1641,20 @@ class JunitXmlParser(unittest.TestCase):
             t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
             self.assertEqual(t.get("fx.T::a()", {}).get("k"), "assertion", ty)
 
+    def test_a_failure_of_an_unknown_type_is_an_error_not_an_assertion(self):
+        # Gradle writes every failed test as <failure>, never <error>: only the type says what it is
+        for ty in ("fx.MulTest$MyEx", "dev.badkraft.anvil.AnvilWriterException", "dev.badkraft.anvil.AnvilNativeCallException",
+                   "org.junit.jupiter.api.extension.ParameterResolutionException", "org.junit.platform.commons.PreconditionViolationException",
+                   "java.lang.IllegalStateException", ""):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "error", ty)
+
+    def test_known_assertion_types_and_assertion_suffixes_are_assertions(self):
+        for ty in ("org.assertj.core.error.AssertJMultipleFailuresError", "org.hamcrest.MatcherAssert$AssertionError", "com.acme.CustomAssertionError",
+                   "com.acme.MismatchAssertionFailedError", "org.junit.ComparisonFailure", "org.opentest4j.MultipleFailuresError"):
+            t = self.parse('<testcase name="a()" classname="fx.T"><failure message="m" type="%s">x</failure></testcase>' % ty)
+            self.assertEqual(t.get("fx.T::a()", {}).get("k"), "assertion", ty)
+
     def test_a_skipped_case_is_a_skip_never_a_pass(self):
         self.assertEqual(self.parse('<testcase name="a()" classname="fx.T"><skipped/></testcase>'), {"fx.T::a()": {"s": "skip"}})
 
@@ -1786,6 +1800,29 @@ class GradleSuite(GrBase):
         rec = self.red_with("assertEquals(6, new Missing().mul(2, 3));")
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("(build)", " | ".join(rec["reasons"]))
+
+    def test_a_custom_runtime_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "static class MyEx extends RuntimeException {}"), ("mul", "throw new MyEx();"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_custom_checked_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest(
+            "MulTest", ("@", "static class MyChecked extends Exception {}"), ("@", "@Test void mul() throws Exception { throw new MyChecked(); }"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_junit_infrastructure_exception_is_not_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("@", "@Test void mul(int unresolved) { }"))})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
 
     def test_a_plain_assertion_error_is_an_assertion(self):
         rec = self.red_with("throw new AssertionError(\"no\");")
