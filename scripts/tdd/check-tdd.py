@@ -448,11 +448,12 @@ def trx_kind(message, stack=""):
     after `threw exception:`. A named type is an assertion only when it is a known assertion type, by exact name (Xunit.Sdk.*Exception,
     NUnit.Framework.AssertionException, MSTest's AssertFailedException); any other type, a custom or a framework exception, is an error.
     With no type in the message the exception was an assertion, unless the message is one of the infrastructure failures xunit reports
-    the same way, or is empty. The hierarchy is not consulted. An assertion whose own message starts `Type : ` reads as that type
-    (an error): strict."""
+    the same way. That includes no message at all: every other exception is written `Type : message`, even one with no message of
+    its own, so only an elided assertion exception (`Assert.True(cond, "")`) can have none. The hierarchy is not consulted. An
+    assertion whose own message starts `Type : ` reads as that type (an error): strict."""
     lines = [ln.strip() for ln in (message or "").splitlines() if ln.strip()]
     if not lines:
-        return "error"
+        return "assertion"
     m = TRX_TYPE.match(lines[0]) or TRX_MSTEST_TYPE.search(message)
     if m:
         ty = m.group(1)
