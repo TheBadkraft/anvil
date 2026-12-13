@@ -243,7 +243,7 @@ bindings, anvil.node, anvil.wasm).
    variant must mirror: public behaviour, ABI (calls, vtable slots, structs), error codes, or a new corpus mode.
    The Principal Engineer adds the line when the change merges. Internal refactors, speed work and tooling with
    no public effect get no line.
-3. **The parity matrix** is generated from the ledger and each variant's pin (`scripts/parity/`). For each
+3. **The parity matrix** is generated from the ledger and each variant's pin (`scripts/parity/`; run `make parity-matrix`, see `scripts/parity/README.md`). For each
    variant it lists the ledger entries its pin does not include. It is the one place to see who lacks what.
 4. **Mirror tickets at merge time.** When a ledger line is added, every variant that lacks it gets a Rivet
    ticket in its project, linked to the Native ticket. A variant whose pin is behind has open mirror tickets,
