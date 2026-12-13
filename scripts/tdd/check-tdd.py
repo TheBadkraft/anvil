@@ -223,6 +223,7 @@ class Adapter:
     product = []
     tests = []
     test_inputs = []  # product-side paths that are also test input (a vendored corpus): moving them can make a RED
+    strict_green_tests = False  # a GREEN may not change any test file (only adapters whose histories were measured to need none)
 
     def run(self, work, opts):
         """-> {"ran": bool, "tests": {id: {s,k,m}}, "note": str}"""
@@ -435,6 +436,7 @@ class GradleAdapter(Adapter):
     product = ["vendor/anvil"]  # and every source set under src/ but src/test/ (is_product): main, harness, testFixtures, ...
     tests = ["src/test/"]
     test_inputs = ["vendor/anvil"]
+    strict_green_tests = True  # measured: 0 of 7 tagged GREENs of the gradle history touch a test file (native: 3 of 105, so not there)
 
     def is_product(self, path):
         return (path.startswith("src/") and not under(path, self.tests)) or under(path, self.product)
@@ -709,6 +711,8 @@ def judge(kind, parent, cur, facts, state, opts):
             locked |= {f for f in facts["test_files"] if f in r["files"]}
         if locked:
             reasons.append("test file(s) of an open RED changed: %s" % ", ".join(sorted(locked)))
+        if facts.get("strict_green") and facts["test_files"]:
+            reasons.append("GREEN changes test file(s): %s (a GREEN changes product code only)" % ", ".join(sorted(facts["test_files"])[:4]))
         names = join_names(facts["named"], ct)
         if not names:
             msg = "no [tests: ...] named"
@@ -902,7 +906,7 @@ def commit_facts(repo, adapter, sha, parent):
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
-            "named": named, "gate": gate, "subject": msg.splitlines()[0] if msg else ""}
+            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "subject": msg.splitlines()[0] if msg else ""}
 
 
 def resolve_gate(repo, sha, gate, gate_root):
