@@ -26,6 +26,12 @@ src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; 
 name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
 *AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
 and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
+dotnet (a .NET solution repo, as anvil.net: a *.sln and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
+runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
+folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg). The TRX has no exception-type field: a failure is an assertion only
+when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
+AssertionException or MSTest's AssertFailedException; any other type, a build failure (<build:project>) and a crashed test host (not cached) are errors. A
+skipped test is never a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included).)
 
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
@@ -587,17 +593,25 @@ class GradleAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
+DOTNET_LOST_RUNS = ("Test host process crashed", "The active test run was aborted", "Test Run Aborted")  # the test host died: nothing about the commit
+DOTNET_NETWORK_FAILURES = ("Name or service not known", "Temporary failure in name resolution", "Connection refused", "Network is unreachable",
+                           "No route to host", "Unable to load the service index")
+NUGET_ERROR = re.compile(r"error NU\d{4}")  # a failed restore: with an empty source only the global packages folder can satisfy it
+
+
 class DotnetAdapter(Adapter):
     """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only.
     Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
     empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
     project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
-    so a RED has to compile (stubs, not missing symbols)."""
+    so a RED has to compile (stubs, not missing symbols). A run that says nothing about the commit is ran False and never cached: dotnet
+    killed (the OOM killer, the cap), a test host that crashed, the network failing. A restore that fails is a setup error: the package
+    is not in the local cache."""
     name = "dotnet"
     product = ["src/", "harness/", "vendor/anvil"]
     tests = ["test/"]
     test_inputs = ["vendor/anvil"]
-    strict_green_tests = True  # measured: 0 of the tagged GREENs of the anvil.net parity and harness branches touch a test file
+    strict_green_tests = True  # measured: 0 of the 51 GREENs of anvil.net's parity and harness branches (390a05e..dbed737) touch a test file
 
     def projects(self, work):
         found = []
@@ -625,7 +639,18 @@ class DotnetAdapter(Adapter):
             os.makedirs(sources)
             for n, project in enumerate(projects):
                 results = os.path.join(scratch, "results%d" % n)
-                p = run_suite(self.command(project, results, sources, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+                try:
+                    p = run_suite(self.command(project, results, sources, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+                except OSError as e:
+                    raise SetupError("cannot run dotnet (%s): %s" % (opts.dotnet or "dotnet", e))
+                out = (p.stdout or "") + (p.stderr or "")
+                if p.returncode < 0 or p.returncode in (137, 143):
+                    return {"ran": False, "tests": {}, "note": "dotnet was killed (exit %d): %s" % (p.returncode, out[-300:].strip())}
+                if NUGET_ERROR.search(out):
+                    raise SetupError("restore of %s failed offline (a package is not in the NuGet global packages folder): %s"
+                                     % (os.path.basename(project), " / ".join(ln.strip() for ln in out.splitlines() if NUGET_ERROR.search(ln))[:300]))
+                if any(m in out for m in DOTNET_LOST_RUNS) or (p.returncode != 0 and not os.path.isdir(results) and any(m in out for m in DOTNET_NETWORK_FAILURES)):
+                    return {"ran": False, "tests": {}, "note": "the test host crashed or the network failed (exit %d): %s" % (p.returncode, out[-300:].strip())}
                 texts = []
                 for name in sorted(os.listdir(results)) if os.path.isdir(results) else []:
                     if name.endswith(".trx"):
@@ -633,7 +658,6 @@ class DotnetAdapter(Adapter):
                             texts.append(f.read())
                 found = parse_trx(texts)
                 if p.returncode != 0 and not any(r["s"] == "fail" for r in found.values()):
-                    out = (p.stdout or "") + (p.stderr or "")
                     tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
                     found["<build:%s>" % os.path.basename(project)] = {
                         "s": "fail", "k": "build", "m": "dotnet test exit %d without a failed test (compile error, crash, setup): %s" % (p.returncode, tail)}
