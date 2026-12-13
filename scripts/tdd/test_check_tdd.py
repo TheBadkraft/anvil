@@ -620,6 +620,14 @@ REAL_MUL = "def add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return a *
 
 
 class PythonSuite(PyBase):
+    def test_a_green_that_edits_an_unrelated_test_file_is_still_allowed_here(self):
+        # measured: 3 of 105 tagged GREENs of the native history change a test file, so only the gradle adapter forbids it
+        b = self.py_base()
+        self.fx.commit("T-1: RED. mul", {"scripts/lib.py": STUB_MUL, "scripts/test_mul.py": PYTEST + pycase("mul", "self.assertEqual(lib.mul(2, 3), 6)")})
+        self.fx.commit("T-1: GREEN. mul [tests: test_mul]", {"scripts/lib.py": REAL_MUL, "scripts/test_lib.py": PYTEST + pycase("add", "self.assertEqual(lib.add(1, 2), 3)  # same")})
+        rc, rec = self.last_py(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
+
     def skip_base(self):
         return self.fx.commit("init", {
             "scripts/lib.py": "def ready():\n    return True\n\n\ndef add(a, b):\n    return a + b\n\n\ndef mul(a, b):\n    return 0\n",
@@ -1811,6 +1819,27 @@ class GradleSetup(GrBase):
 
 
 class GradleSuite(GrBase):
+    def test_a_green_that_edits_an_unrelated_test_file_fails(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        weak = jtest("CalcTest", ("add", "assertEquals(3, 3);"))
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/test/java/fx/CalcTest.java": weak})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s): src/test/java/fx/CalcTest.java", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_adds_a_test_support_file_fails_too(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/test/java/fx/Support.java": "package fx;\nclass Support {}\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("GREEN changes test file(s)", " | ".join(rec["reasons"]))
+
+    def test_the_gradle_adapter_is_strict_about_test_files_in_a_green_and_the_others_are_not(self):
+        self.assertEqual({n: getattr(a, "strict_green_tests", None) for n, a in ((n, c()) for n, c in ct.ADAPTERS.items())},
+                         {"node": False, "native": False, "python": False, "pypackage": False, "gradle": True})
+
     CALC_READY = ("package fx;\npublic class Calc {\n  public static boolean enabled() { return %s; }\n"
                   "  public static int add(int a, int b) { return a + b; }\n  public static int mul(int a, int b) { return %s; }\n}\n")
     ADD_ASSUMING = jtest("CalcTest", ("add", "Assumptions.assumeTrue(Calc.enabled()); assertEquals(3, Calc.add(1, 2));"))
