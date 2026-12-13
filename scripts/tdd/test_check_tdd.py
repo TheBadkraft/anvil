@@ -1917,7 +1917,7 @@ class GradleSuite(GrBase):
 
     def test_the_gradle_adapter_is_strict_about_test_files_in_a_green_and_the_others_are_not(self):
         self.assertEqual({n: getattr(a, "strict_green_tests", None) for n, a in ((n, c()) for n, c in ct.ADAPTERS.items())},
-                         {"node": False, "native": False, "python": False, "pypackage": False, "gradle": True})
+                         {"node": False, "native": False, "python": False, "pypackage": False, "gradle": True, "dotnet": True})
 
     CALC_READY = ("package fx;\npublic class Calc {\n  public static boolean enabled() { return %s; }\n"
                   "  public static int add(int a, int b) { return a + b; }\n  public static int mul(int a, int b) { return %s; }\n}\n")
@@ -2312,6 +2312,81 @@ class DotnetNames(unittest.TestCase):
         tests = {"Fx.MulTests::Mul(a: 2, b: 3, e: 6)": {"s": "pass"}, "Fx.MulTests::Mul(a: 3, b: 3, e: 9)": {"s": "pass"}}
         parts = ct.parse_tests_tag("T-1: GREEN. mul [tests: MulTests.Mul(a: 2, b: 3, e: 6), Mul(a: 3, b: 3, e: 9)]")
         self.assertEqual(ct.join_names(parts, tests), ["MulTests.Mul(a: 2, b: 3, e: 6)", "Mul(a: 3, b: 3, e: 9)"])
+
+
+class DotnetAdapterPaths(unittest.TestCase):
+    def test_classifies_src_harness_the_vendored_pin_and_tests(self):
+        a = ct.DotnetAdapter()
+        want = {"src/Anvil.Net/Reader.cs": (False, True, False), "src/Anvil.Net/Anvil.Net.csproj": (False, True, False),
+                "harness/Anvil.Net.Harness/Program.cs": (False, True, False), "vendor/anvil": (False, True, True),
+                "test/Anvil.Net.Tests/ReaderTests.cs": (True, False, False), "test/Anvil.Net.Tests/Anvil.Net.Tests.csproj": (True, False, False),
+                "test/Anvil.Net.Tests/Support.cs": (True, False, False), "anvil.net.sln": (False, False, False), "docs/x.md": (False, False, False),
+                "README.md": (False, False, False), "bench/Program.cs": (False, False, False), "scripts/run.sh": (False, False, False)}
+        self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
+
+
+class PickDotnetAdapter(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="ctdd-pickdn-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def touch(self, *paths):
+        for p in paths:
+            full = os.path.join(self.d, p)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            open(full, "w").close()
+
+    def picked(self, changed, name="auto"):
+        try:
+            return ct.pick_adapter(self.d, name, changed).name
+        except SystemExit as e:
+            return str(e)
+
+    def test_a_solution_with_a_test_project_picks_dotnet(self):
+        self.touch("anvil.net.sln", "test/Anvil.Net.Tests/Anvil.Net.Tests.csproj", "src/Anvil.Net/Reader.cs")
+        self.assertEqual(self.picked(["src/Anvil.Net/Reader.cs"]), "dotnet")
+        self.assertEqual(self.picked(None), "dotnet")
+
+    def test_a_solution_without_a_test_project_picks_nothing(self):
+        self.touch("anvil.net.sln", "src/Anvil.Net/Anvil.Net.csproj")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_a_test_project_without_a_solution_picks_nothing(self):
+        self.touch("test/Anvil.Net.Tests/Anvil.Net.Tests.csproj")
+        self.assertIn("cannot pick", self.picked(None))
+
+    def test_the_other_adapters_keep_their_repos(self):
+        self.touch("anvil.net.sln", "test/A/A.csproj", "package.json")
+        self.assertEqual(self.picked(None), "node")
+        os.remove(os.path.join(self.d, "package.json"))
+        self.touch("build.gradle.kts", "src/test/java/T.java")
+        self.assertEqual(self.picked(None), "gradle")
+
+    def test_detection_reads_the_tree_of_the_head_commit(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"x.sln": "", "test/A/A.csproj": "", "src/A.cs": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "dotnet")
+        h = fx.commit("only a solution", {"test/A/A.csproj": None})
+        self.assertIsNone(ct.detect_adapter(fx.dir, ["x"], h))
+
+    def test_an_explicit_node_name_is_refused_for_a_dotnet_repo(self):
+        self.touch("anvil.net.sln", "test/A/A.csproj")
+        self.assertIn("contradicts", self.picked(None, "node"))
+
+
+class DotnetMainOption(Base):
+    def test_the_dotnet_name_is_a_choice_and_is_refused_for_a_repo_that_needs_another_adapter(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: REFACTOR. x", {"src/lib.js": "exports.add = (a, b) => a + b; // c\n"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                rc = ct.main([self.fx.dir, b + "..HEAD", "--adapter", "dotnet", "--json", "--cache", self.cache])
+            except SystemExit as e:
+                rc = e.code
+        self.assertEqual(rc, 2)
+        self.assertIn("contradicts", err.getvalue())
 
 
 if __name__ == "__main__":

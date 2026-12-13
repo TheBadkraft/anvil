@@ -587,7 +587,12 @@ class GradleAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
-ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter}
+class DotnetAdapter(Adapter):
+    """A .NET solution repo (anvil.net)."""
+    name = "dotnet"
+
+
+ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter, "dotnet": DotnetAdapter}
 
 
 def detect_adapter(repo, changed, head=None):
