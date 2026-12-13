@@ -28,7 +28,7 @@ name is a known assertion type (AssertionError, AssertionFailedError, MultipleFa
 and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
 dotnet (a .NET solution repo, as anvil.net: a *.sln and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
 runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
-folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg). The TRX has no exception-type field: a failure is an assertion only
+folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg); the pin is built first (`make so-release anvil-dump`). The TRX has no exception-type field: a failure is an assertion only
 when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
 AssertionException or MSTest's AssertFailedException; any other type, a build failure (<build:project>) and a crashed test host (not cached) are errors. A
 skipped test is never a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included).)
@@ -342,6 +342,22 @@ class NativeAdapter(Adapter):
         return {"ran": True, "tests": tests, "note": ""}
 
 
+def build_vendor_native(work, opts):
+    """The documented build of a binding's pin (anvil.py: `make fuzz-tool`, and the error text of _lib.py; anvil.net's TESTING.md:
+    `make so-release anvil-dump`): libanvil.so with `make -C vendor/anvil so-release`, which the binding loads from
+    vendor/anvil/lib/release, then anvil-dump (the fuzz and conformance tests: pypackage's skip without it, anvil.net's fail
+    without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes seconds, so there is no
+    cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
+    vendor = os.path.join(work, "vendor", "anvil")
+    if not os.path.isfile(os.path.join(vendor, "Makefile")):
+        return
+    p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
+    if p.returncode != 0:
+        raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
+                         % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
+    run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
+
+
 class PyPackageAdapter(Adapter):
     """A python package repo shaped like anvil.py: product is src/ and the vendored native pin, tests are tests/ (pytest)."""
     name = "pypackage"
@@ -349,22 +365,8 @@ class PyPackageAdapter(Adapter):
     tests = ["tests/"]
     test_inputs = ["vendor/anvil"]
 
-    def build_native(self, work, opts):
-        """The documented build (anvil.py: `make fuzz-tool`, and the error text of _lib.py): libanvil.so with
-        `make -C vendor/anvil so-release`, which the binding loads from vendor/anvil/lib/release, then anvil-dump (the fuzz
-        tests; they skip without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes
-        seconds, so there is no cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
-        vendor = os.path.join(work, "vendor", "anvil")
-        if not os.path.isfile(os.path.join(vendor, "Makefile")):
-            return
-        p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
-        if p.returncode != 0:
-            raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
-                             % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
-        run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
-
     def run(self, work, opts):
-        self.build_native(work, opts)
+        build_vendor_native(work, opts)
         fd, dest = tempfile.mkstemp(prefix="ctdd-pt-")
         os.close(fd)
         try:
@@ -605,7 +607,7 @@ class DotnetAdapter(Adapter):
     Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
     empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
     project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
-    so a RED has to compile (stubs, not missing symbols). A run that says nothing about the commit is ran False and never cached: dotnet
+    so a RED has to compile (stubs, not missing symbols). The pin is built first (`make so-release anvil-dump`, as its harness documents). A run that says nothing about the commit is ran False and never cached: dotnet
     killed (the OOM killer, the cap), a test host that crashed, the network failing. A restore that fails is a setup error: the package
     is not in the local cache."""
     name = "dotnet"
@@ -633,6 +635,7 @@ class DotnetAdapter(Adapter):
         projects = self.projects(work)
         if not projects:
             return {"ran": False, "tests": {}, "note": "no test project (test/**/*.csproj) at this commit"}
+        build_vendor_native(work, opts)
         scratch = tempfile.mkdtemp(prefix="ctdd-dn-")
         tests = {}
         try:
