@@ -1667,7 +1667,9 @@ class GradleAdapterPaths(unittest.TestCase):
         a = ct.GradleAdapter()
         want = {"src/main/java/a/B.java": (False, True, False), "src/test/java/a/BTest.java": (True, False, False),
                 "src/test/resources/x.aml": (True, False, False), "vendor/anvil": (False, True, True),
-                "build.gradle.kts": (False, False, False), "docs/x.md": (False, False, False), "src/other/x": (False, False, False)}
+                "build.gradle.kts": (False, False, False), "docs/x.md": (False, False, False),
+                "src/harness/java/a/Run.java": (False, True, False), "src/testFixtures/java/a/F.java": (False, True, False),
+                "src/test/java/a/Support.java": (True, False, False), "src/main/resources/x": (False, True, False), "README.md": (False, False, False)}
         self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
 
     def test_the_names_a_test_may_be_called_by(self):
@@ -1821,6 +1823,29 @@ class GradleSuite(GrBase):
         rc, rec = self.last_gr(b)
         self.assertEqual(rec["status"], "FAIL", rec)
         self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_harness_source_set_is_product_in_a_red(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", {"src/test/java/fx/MulTest.java": jtest("MulTest", ("mul", "fail();")), "src/harness/notes.txt": "stub\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual(rec["status"], "PASS", rec)
+        self.assertIn("product code changed (1 lines)", " | ".join(rec["notes"]))
+
+    def test_a_green_that_changes_a_harness_source_set_counts_it_as_product_diff(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", MUL_RED)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/harness/run.txt": "".join("line %d\n" % i for i in range(20))})
+        rc, rec = self.last_gr(b, "--max-green-lines", "10")
+        self.assertEqual(rec["status"], "FAIL", rec)
+        self.assertIn("product diff of", " | ".join(rec["reasons"]))
+        self.assertNotIn("open RED changed", " | ".join(rec["reasons"]))
+
+    def test_a_green_that_changes_a_harness_file_of_an_open_red_is_allowed(self):
+        b = self.gr_base()
+        self.fx.commit("T-1: RED. mul", dict(MUL_RED, **{"src/harness/run.txt": "stub\n"}))
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/main/java/fx/Calc.java": CALC_J_REAL, "src/harness/run.txt": "real\n"})
+        rc, rec = self.last_gr(b)
+        self.assertEqual((rec["status"], rc), ("PASS", 0), rec)
 
     def test_a_green_flips_its_named_test(self):
         b = self.gr_base()
