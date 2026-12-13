@@ -1854,6 +1854,13 @@ class GradleRunOutcomes(unittest.TestCase):
             res = self.run_script(script)
             self.assertEqual((res["ran"], res["tests"]), (False, {}), (script, res))
 
+    def test_a_daemon_that_disappeared_is_not_a_verdict(self):
+        # the OOM killer takes the Gradle daemon mid-test: rc 1 and this text, and nothing about the commit
+        for text in ("Gradle build daemon disappeared unexpectedly (it may have been killed or may have crashed)",
+                     "FAILURE: Build failed with an exception.\n* What went wrong:\nGradle build daemon disappeared unexpectedly (it may have been killed or may have crashed)"):
+            res = self.run_script("printf '%s\\n' '" + text + "' >&2; exit 1")
+            self.assertEqual((res["ran"], res["tests"]), (False, {}), (text, res))
+
     def test_a_network_failure_is_not_a_verdict(self):
         for text in ("java.net.UnknownHostException: services.gradle.org", "Could not GET 'https://repo.maven.apache.org/x'. Connection refused",
                      "Read timed out"):
