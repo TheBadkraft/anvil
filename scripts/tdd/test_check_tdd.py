@@ -2272,5 +2272,47 @@ class TrxKinds(unittest.TestCase):
         self.assertEqual((t["Fx.T::A"]["k"], t["Fx.T::B"]["k"]), ("assertion", "error"))
 
 
+class DotnetNames(unittest.TestCase):
+    """`[tests: ...]` names a dotnet test as Class.Method, Class::Method, the bare method, the simple or the full class name, and a theory
+    row by any of those or by its display name (the rows of one theory are all its method)."""
+
+    def names(self, tid):
+        return ct.test_names(tid)
+
+    def test_a_test_is_named_by_class_dot_method_and_by_its_simple_or_full_class(self):
+        n = self.names("Fx.CalcTests::Add")
+        for want in ("Fx.CalcTests::Add", "CalcTests.Add", "Fx.CalcTests.Add", "CalcTests::Add", "Add", "CalcTests", "Fx.CalcTests"):
+            self.assertIn(want, n)
+
+    def test_a_theory_row_is_named_by_its_method_by_class_dot_method_and_by_its_display_name(self):
+        n = self.names("Fx.MulTests::Mul(a: 2, b: 3, e: 6)")
+        for want in ("Mul", "MulTests.Mul", "Fx.MulTests.Mul", "Mul(a: 2, b: 3, e: 6)", "MulTests.Mul(a: 2, b: 3, e: 6)",
+                     "Fx.MulTests.Mul(a: 2, b: 3, e: 6)", "MulTests"):
+            self.assertIn(want, n)
+
+    def test_a_data_driven_row_with_a_space_before_its_arguments_is_named_by_its_method(self):
+        self.assertIn("Add", self.names("Fx.CalcTests::Add (1,2)"))
+
+    def test_a_fact_with_a_display_name_is_named_by_it_and_by_its_class(self):
+        n = self.names("Fx.CalcTests::adds two numbers")
+        for want in ("adds two numbers", "CalcTests.adds two numbers", "CalcTests"):
+            self.assertIn(want, n)
+
+    def test_a_nested_class_is_named_by_its_own_name_too(self):
+        n = self.names("Fx.Outer+Inner::Add")
+        for want in ("Inner", "Inner.Add", "Outer+Inner", "Outer+Inner.Add", "Fx.Outer+Inner"):
+            self.assertIn(want, n)
+
+    def test_a_name_that_is_only_part_of_another_is_not_that_test(self):
+        n = self.names("Fx.CalcTests::AddTwo")
+        for no in ("Add", "Calc", "Tests", "Fx", "CalcTests.Add", "Two"):
+            self.assertNotIn(no, n)
+
+    def test_a_theory_name_with_commas_is_joined_back_from_the_tag(self):
+        tests = {"Fx.MulTests::Mul(a: 2, b: 3, e: 6)": {"s": "pass"}, "Fx.MulTests::Mul(a: 3, b: 3, e: 9)": {"s": "pass"}}
+        parts = ct.parse_tests_tag("T-1: GREEN. mul [tests: MulTests.Mul(a: 2, b: 3, e: 6), Mul(a: 3, b: 3, e: 9)]")
+        self.assertEqual(ct.join_names(parts, tests), ["MulTests.Mul(a: 2, b: 3, e: 6)", "Mul(a: 3, b: 3, e: 9)"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
