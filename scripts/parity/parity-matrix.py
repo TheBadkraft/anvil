@@ -65,12 +65,30 @@ def parse_ledger(text):
 
 def parse_config(text):
     """Parse the variants config: `<name> <port|binding> <path> [<branch>]` per line, `#` comments, `~` expanded."""
-    return []
+    out = []
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        f = line.split()
+        if len(f) not in (3, 4):
+            raise ConfigError("line %d: want '<name> <port|binding> <path> [<branch>]'" % no)
+        if f[1] not in VARIANT_KINDS:
+            raise ConfigError("line %d: unknown kind %r (one of %s)" % (no, f[1], ", ".join(VARIANT_KINDS)))
+        out.append(Variant(f[0], f[1], os.path.expanduser(f[2]), f[3] if len(f) == 4 else None))
+    return out
 
 
 def apply_overrides(variants, overrides):
     """Replace paths: overrides is a list of 'name=path'. An unknown name raises ConfigError."""
-    return list(variants)
+    paths = {}
+    names = [v.name for v in variants]
+    for o in overrides:
+        name, sep, path = o.partition("=")
+        if not sep or name not in names or not path:
+            raise ConfigError("override %r: want NAME=PATH with NAME one of %s" % (o, ", ".join(names)))
+        paths[name] = os.path.expanduser(path)
+    return [v._replace(path=paths.get(v.name, v.path)) for v in variants]
 
 
 def read_pin(path, branch=None):
