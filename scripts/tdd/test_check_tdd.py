@@ -11,6 +11,7 @@ import io
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -2334,7 +2335,7 @@ class DotnetNames(unittest.TestCase):
     row by any of those or by its display name (the rows of one theory are all its method)."""
 
     def names(self, tid):
-        return ct.test_names(tid)
+        return ct.test_names(tid, dotnet=True)
 
     def test_a_test_is_named_by_class_dot_method_and_by_its_simple_or_full_class(self):
         n = self.names("Fx.CalcTests::Add")
@@ -2368,7 +2369,28 @@ class DotnetNames(unittest.TestCase):
     def test_a_theory_name_with_commas_is_joined_back_from_the_tag(self):
         tests = {"Fx.MulTests::Mul(a: 2, b: 3, e: 6)": {"s": "pass"}, "Fx.MulTests::Mul(a: 3, b: 3, e: 9)": {"s": "pass"}}
         parts = ct.parse_tests_tag("T-1: GREEN. mul [tests: MulTests.Mul(a: 2, b: 3, e: 6), Mul(a: 3, b: 3, e: 9)]")
-        self.assertEqual(ct.join_names(parts, tests), ["MulTests.Mul(a: 2, b: 3, e: 6)", "Mul(a: 3, b: 3, e: 9)"])
+        self.assertEqual(ct.join_names(parts, tests, dotnet=True), ["MulTests.Mul(a: 2, b: 3, e: 6)", "Mul(a: 3, b: 3, e: 9)"])
+
+    def test_only_the_ids_of_the_dotnet_adapter_get_dotnet_aliases(self):
+        # a JUnit id `com.acme.FooTest::bar()` and a native `Suite::case one` look like a dotnet id by shape, and are not one
+        for tid in ("com.acme.FooTest::bar()", "Suite::case one", "dev.x.FooTest::bar", "Outer+Inner::go"):
+            plain, dotnet = ct.test_names(tid), ct.test_names(tid, dotnet=True)
+            file, rest = tid.split("::")
+            simple = file.rsplit(".", 1)[-1]
+            alias = simple + "." + re.sub(r"\s*\(.*\)$", "", rest)
+            self.assertNotIn(alias, plain, tid)
+            self.assertNotIn(file + "." + re.sub(r"\s*\(.*\)$", "", rest), plain, tid)
+            self.assertIn(alias, dotnet, tid)
+        self.assertIn("FooTest::bar()", ct.test_names("com.acme.FooTest::bar()"))  # the JUnit names stay
+        self.assertIn("bar", ct.test_names("com.acme.FooTest::bar()"))
+
+    def test_the_facts_of_a_commit_say_which_adapter_judges_it(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        a = fx.commit("init", {"x.txt": "a"})
+        b = fx.commit("T-1: REFACTOR. x", {"x.txt": "b"})
+        for adapter in (ct.DotnetAdapter(), ct.GradleAdapter()):
+            self.assertEqual(ct.commit_facts(fx.dir, adapter, b, a).get("adapter"), adapter.name)
 
 
 class DotnetAdapterPaths(unittest.TestCase):

@@ -853,7 +853,7 @@ def summarize(ids, cap=4):
     return s + (" (+%d more)" % (len(ids) - cap) if len(ids) > cap else "")
 
 
-def test_names(tid):
+def test_names(tid, dotnet=False):
     """What `[tests: ...]` may call a test: its full id, its own name, or its test file's path (all its tests)."""
     base = re.sub(r" #\d+$", "", tid)
     names = {tid, base}
@@ -889,7 +889,7 @@ def test_names(tid):
     return names
 
 
-def join_names(parts, tests):
+def join_names(parts, tests, dotnet=False):
     """`[tests: a, b]` splits on commas, but a test name may hold ', ': join neighbouring parts while the joined text
     is the name of a test (the longest join first)."""
     known = set()
@@ -908,7 +908,7 @@ def join_names(parts, tests):
     return out
 
 
-def name_matches(name, tid):
+def name_matches(name, tid, dotnet=False):
     return name in test_names(tid)
 
 
