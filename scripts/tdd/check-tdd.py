@@ -445,7 +445,7 @@ TRX_ELIDED_ERRORS = tuple(re.compile(p) for p in (
     r"^\[Test [A-Za-z]+ Cleanup Failure"))  # what xunit says without a type, or with it after a prefix, and is not an assertion (a fixture's Dispose threw)
 
 
-def trx_kind(message, stack=""):
+def trx_kind(message, stack="", work_root=""):
     """k of a failed TRX result. The TRX has no field for the exception type; the message carries it. xunit and NUnit write `Type : message`
     for an exception and leave the type out of their own assertion exceptions (Xunit.Sdk.*, AssertionException); MSTest names the type
     after `threw exception:`. A named type is an assertion only when it is a known assertion type, by exact name (Xunit.Sdk.*Exception,
@@ -485,7 +485,7 @@ def trx_id(display, cls):
     return "%s::%s" % (cls, rest) if cls else display
 
 
-def parse_trx(texts):
+def parse_trx(texts, work_root=""):
     """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}.
 
     Passed is a pass; NotExecuted, Inconclusive and the like are a skip, never a pass; every other outcome, a name this parser does
@@ -532,7 +532,7 @@ def parse_trx(texts):
                         msg = info.text or ""
                     elif trx_local(info) == "StackTrace":
                         stack = info.text or ""
-                put(tid, {"s": "fail", "k": trx_kind(msg, stack) if outcome == "Failed" else "error", "m": msg[:200]})
+                put(tid, {"s": "fail", "k": trx_kind(msg, stack, work_root) if outcome == "Failed" else "error", "m": msg[:200]})
 
         for results in root.iter():
             if trx_local(results) == "Results":

@@ -2140,11 +2140,14 @@ XUNIT_EXECUTOR = "executor://xunit/VsTestRunner2/netcoreapp"
 
 
 TRX_IDS = itertools.count(1)
+# xunit trims its own frames: the first frame of a real assertion is in test code (and has a path, from the PDB of a Debug build)
+TEST_FRAME = "   at Fx.Tests.T.A() in /w/test/Fx.Tests/T.cs:line 7\n   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)"
 
 
-def trx_result(cls, method, outcome, display=None, message=None, stack="", executor=XUNIT_EXECUTOR):
+def trx_result(cls, method, outcome, display=None, message=None, stack=None, executor=XUNIT_EXECUTOR):
     """One result and its definition, as the VSTest TRX logger writes them: -> (result xml, definition xml)."""
     n = next(TRX_IDS)
+    stack = TEST_FRAME if stack is None else stack
     eid = "e%d" % n
     display = display or "%s.%s" % (cls, method)
     err = ""
@@ -2166,7 +2169,7 @@ def trx_doc(*results, bom=False):
 
 class TrxParser(unittest.TestCase):
     def parse(self, *results, **kw):
-        return ct.parse_trx([trx_doc(*results, **kw)])
+        return ct.parse_trx([trx_doc(*results, **kw)], "/w")
 
     def test_a_passed_result_is_a_pass_named_by_its_class_and_its_method(self):
         self.assertEqual(self.parse(trx_result("Fx.CalcTests", "Add", "Passed")), {"Fx.CalcTests::Add": {"s": "pass"}})
@@ -2226,8 +2229,8 @@ class TrxKinds(unittest.TestCase):
     assertion exceptions (Xunit.Sdk.*, NUnit's AssertionException): the type is named, or it is an elided assertion. Only a known
     assertion type, by exact name, is an assertion."""
 
-    def kind(self, message, stack=""):
-        return ct.trx_kind(message, stack)
+    def kind(self, message, stack=TEST_FRAME, root="/w"):
+        return ct.trx_kind(message, stack, root)
 
     def test_an_assertion_exception_whose_type_xunit_leaves_out_is_an_assertion(self):
         for msg in ("Assert.Equal() Failure: Values differ\nExpected: 6\nActual:   0", "Assert.True() Failure\nExpected: True\nActual:   False",
@@ -2275,6 +2278,37 @@ class TrxKinds(unittest.TestCase):
             self.assertEqual(self.kind("%s : x" % ty), "error", ty)
         self.assertEqual(self.kind("Xunit.Sdk.FooException : x"), "assertion")
 
+    PRODUCT_FRAME = "   at Fx.Calc.Mul(Int32 a, Int32 b) in /w/src/Fx/Calc.cs:line 8\n" + TEST_FRAME
+    NO_PATH = "   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)\n   at Fx.Tests.T.A()"
+
+    def test_an_elided_failure_thrown_from_product_code_is_a_stub_faking_an_assertion_and_an_error(self):
+        # xunit elides the type of every Xunit.Sdk exception, a stub's too: only the first frame with a path tells
+        for root in ("src", "harness", "vendor/anvil/build"):
+            stack = "   at Fx.Stub.Mul(Int32 a, Int32 b) in /w/%s/Fx/Stub.cs:line 8\n" % root + TEST_FRAME
+            for msg in ("Assert.True() Failure\nExpected: True", "faked", ""):
+                self.assertEqual(self.kind(msg, stack), "error", (root, msg))
+
+    def test_the_first_frame_with_a_path_decides_not_the_first_frame_nor_a_later_one(self):
+        self.assertEqual(self.kind("faked", "   at Xunit.Sdk.Foo.Bar()\n   at System.X.Y()\n" + self.PRODUCT_FRAME), "error")
+        helper = "   at Fx.Tests.Check.Six(Int32 v) in /w/test/Fx.Tests/Check.cs:line 5\n   at Fx.Tests.T.A() in /w/test/Fx.Tests/T.cs:line 7\n"
+        self.assertEqual(self.kind("faked", helper + "   at Fx.Calc.Mul(Int32 a, Int32 b) in /w/src/Fx/Calc.cs:line 8"), "assertion")
+
+    def test_with_no_frame_that_has_a_path_the_failure_is_an_error(self):
+        # fail safe: without a PDB (a Release build) nothing says the assertion came from test code
+        for stack in ("", None, self.NO_PATH):
+            self.assertEqual(self.kind("Assert.True() Failure", stack), "error", repr(stack))
+
+    def test_a_path_outside_the_checkout_is_an_error_too(self):
+        self.assertEqual(self.kind("faked", "   at X.Y() in /elsewhere/test/T.cs:line 3"), "error")
+        self.assertEqual(self.kind("faked", "   at X.Y() in /w/test/T.cs:line 3", ""), "error")
+
+    def test_a_named_assertion_type_thrown_from_product_code_is_an_error_too(self):
+        self.assertEqual(self.kind("Xunit.Sdk.EqualException : Values differ", self.PRODUCT_FRAME), "error")
+
+    def test_parse_trx_takes_the_checkout_root_and_judges_the_stack_by_it(self):
+        t = ct.parse_trx([trx_doc(trx_result("Fx.T", "A", "Failed", message="faked", stack=self.PRODUCT_FRAME))], "/w")
+        self.assertEqual(t["Fx.T::A"]["k"], "error")
+
     def test_an_empty_message_is_an_assertion_whose_type_and_text_xunit_left_out(self):
         # every other exception is written `Type : message`, even one with no message of its own: only an elided assertion exception
         # can have no message at all (Assert.True(cond, "") of xunit: the failing CrossProcessIdTests of anvil.net's harness branch)
@@ -2291,7 +2325,7 @@ class TrxKinds(unittest.TestCase):
 
     def test_parse_trx_classifies_each_failure_by_its_message(self):
         t = ct.parse_trx([trx_doc(trx_result("Fx.T", "A", "Failed", message="Assert.Equal() Failure"),
-                                  trx_result("Fx.T", "B", "Failed", message="MyEx : boom"))])
+                                  trx_result("Fx.T", "B", "Failed", message="MyEx : boom"))], "/w")
         self.assertEqual((t["Fx.T::A"]["k"], t["Fx.T::B"]["k"]), ("assertion", "error"))
 
 
@@ -2495,7 +2529,8 @@ class DotnetRunOutcomes(unittest.TestCase):
         self.assertIn("DOTNET_NOLOGO=1", env)
 
     def test_the_results_of_the_trx_are_the_tests_of_the_run_failed_tests_or_not(self):
-        pass_, fail = trx_result("Fx.T", "A", "Passed"), trx_result("Fx.T", "B", "Failed", message="Assert.Equal() Failure")
+        pass_ = trx_result("Fx.T", "A", "Passed")
+        fail = trx_result("Fx.T", "B", "Failed", message="Assert.Equal() Failure", stack="   at Fx.T.B() in @D@/work/test/Fx.Tests/T.cs:line 3")
         res, _, _ = self.run_script(fake_trx(trx_doc(pass_, fail)) + "exit 1")
         self.assertEqual((res["ran"], res["tests"].get("Fx.T::A"), res["tests"].get("Fx.T::B", {}).get("k")), (True, {"s": "pass"}, "assertion"), res)
 
@@ -2628,8 +2663,8 @@ class DnBase(Base):
         if not self.dotnet:
             self.fail("no dotnet found, so the dotnet adapter is not being tested: put dotnet on the PATH or set CHECK_TDD_DOTNET (a skip would hide it)")
 
-    def dn_base(self, test_csproj=DN_TEST):
-        return self.fx.commit("init", {"fx.sln": "", "src/Fx/Fx.csproj": DN_LIB, "src/Fx/Calc.cs": CALC_CS,
+    def dn_base(self, test_csproj=DN_TEST, lib_csproj=DN_LIB):
+        return self.fx.commit("init", {"fx.sln": "", "src/Fx/Fx.csproj": lib_csproj, "src/Fx/Calc.cs": CALC_CS,
                                        "test/Fx.Tests/Fx.Tests.csproj": test_csproj,
                                        "test/Fx.Tests/CalcTests.cs": xtest("CalcTests", xfact("Add", "Assert.Equal(3, Calc.Add(1, 2));"))})
 
@@ -2813,6 +2848,31 @@ class DotnetSuite(DnBase):
         self.assertEqual((s1["suite_runs"] > 0, s2["suite_runs"], s2["cache_hits"] > 0), (True, 0, True), (s1, s2))
         for d in ("bin", "obj", os.path.join("src", "Fx", "bin"), os.path.join("test", "Fx.Tests", "obj")):
             self.assertFalse(os.path.exists(os.path.join(self.fx.dir, d)), d)
+
+
+    XLIB = DN_LIB.replace("</Project>", '  <ItemGroup>\n    <PackageReference Include="xunit.assert" Version="2.9.2" />\n  </ItemGroup>\n</Project>')
+
+    def test_a_product_stub_that_throws_an_xunit_assertion_exception_is_not_a_red(self):
+        # xunit elides the type of Xunit.Sdk exceptions whoever throws them: the top frame, in product code, says it was a stub
+        stubs = ("public static int Mul(int a, int b) => throw Xunit.Sdk.TrueException.ForNonTrueValue(\"faked\", false);\n",
+                 "public static int Mul(int a, int b) => throw new Faked();\n}\npublic class Faked : Xunit.Sdk.XunitException { public Faked() : base(\"faked\") { }\n")
+        for stub in stubs:
+            self.fx.cleanup()
+            self.fx = Fixture()
+            b = self.dn_base(lib_csproj=self.XLIB)
+            calc = "namespace Fx;\n\npublic static class Calc\n{\n    public static int Add(int a, int b) => a + b;\n    " + stub + "}\n"
+            self.fx.commit("T-1: RED. mul", {"src/Fx/Calc.cs": calc, "test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Assert.Equal(6, Calc.Mul(2, 3));"))})
+            rc, rec = self.last_dn(b)
+            self.assertEqual(rec["status"], "FAIL", (stub, rec))
+            self.assertIn("do not fail on an assertion (error)", " | ".join(rec["reasons"]))
+
+    def test_a_real_assert_called_from_a_helper_class_under_test_is_a_genuine_red(self):
+        b = self.dn_base()
+        helper = "namespace Fx.Tests;\n\ninternal static class Check\n{\n    public static void Six(int v) { Assert.True(v == 6, \"no\"); }\n}\n"
+        self.fx.commit("T-1: RED. mul", {"src/Fx/Calc.cs": CALC_CS_STUB, "test/Fx.Tests/Check.cs": helper,
+                                         "test/Fx.Tests/MulTests.cs": xtest("MulTests", xfact("Mul", "Check.Six(Calc.Mul(2, 3));"))})
+        rc, rec = self.last_dn(b)
+        self.assertEqual((rec["status"], rec["data"]["newly_failing"]), ("PASS", 1), rec)
 
 
 class DotnetNativePin(DnBase):
