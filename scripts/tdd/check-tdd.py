@@ -441,7 +441,8 @@ TRX_TYPE = re.compile(r"^(?:(?:OneTime)?(?:SetUp|TearDown): )?([A-Za-z_][\w+`]*(
 TRX_MSTEST_TYPE = re.compile(r"threw exception[.:]?\s+([A-Za-z_][\w+`]*(?:\.[A-Za-z_][\w+`]*)*):")  # MSTest: `... threw exception: \nType: message`
 TRX_ELIDED_ERRORS = tuple(re.compile(p) for p in (
     r"^Test execution timed out after", r"^(?:Class|Collection|Assembly) fixture type '", r"^The following constructor parameters did not have matching fixture data",
-    r"^A test class may only define a single public constructor"))  # what xunit says without a type and is not an assertion
+    r"^A test class may only define a single public constructor",
+    r"^\[Test [A-Za-z]+ Cleanup Failure"))  # what xunit says without a type, or with it after a prefix, and is not an assertion (a fixture's Dispose threw)
 
 
 def trx_kind(message, stack=""):
