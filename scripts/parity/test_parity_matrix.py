@@ -446,11 +446,12 @@ class ShippedDataTests(unittest.TestCase):
         self.assertTrue(os.path.exists(path), path)
         with open(path) as f:
             vs = {v.name: v for v in pm.parse_config(f.read())}
-        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvil.java", "anvil.node", "anvil.wasm"]))
+        # anvil.node and anvil.wasm are retired (owner 2026-12-12): five variants, and none of the two
+        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvil.java"]))
         self.assertEqual(vs["anvil.js"].kind, "port")
         self.assertEqual(vs["anvil.py"].kind, "port")
         self.assertEqual(vs["anvil.java"].branch, "master")
-        self.assertEqual(vs["anvil.wasm"].kind, "binding")
+        self.assertEqual(vs["anvil.net"].kind, "binding")
 
 
 if __name__ == "__main__":
