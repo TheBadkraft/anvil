@@ -81,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Two scripts tests that failed on main (tooling only).** `scripts/parity/test_parity_matrix.py` expected the seven variants after anvil.node and anvil.wasm were retired (217d85f): it now expects the five of `variants.conf`. `scripts/docs/test_check_examples.py` checked that an un-aliased `require('anvil-node')` fails by looking for the module name in the last 300 characters of node's report, which a long scratch path pushes out: it now checks `MODULE_NOT_FOUND`. The `alias` marker itself is still a feature (site/download.html uses it).
 - **BR-2612-anvl-api-001 (behaviour change for failed documents: `anvil_document_find_statement` finds nothing after a failed load).** The
   header always said it returns NULL when the document failed to load, but it answered from the resolver's name map: NULL after a failure of
   the parse (syntax, nested base, nesting, an include after a statement, the header, an include), yet every name after a resolver failure
