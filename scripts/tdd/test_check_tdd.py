@@ -2193,6 +2193,15 @@ class TrxParser(unittest.TestCase):
             t = self.parse(trx_result("Fx.T", "A", outcome, message="m"))
             self.assertEqual(t.get("Fx.T::A", {}).get("s"), want, outcome)
 
+    def test_only_a_failed_outcome_can_be_an_assertion_every_other_outcome_is_an_error_whatever_its_message(self):
+        # an empty message or one that names no type reads as an elided assertion exception, but only for a Failed result
+        for outcome in ("Timeout", "Aborted", "Error", "Disconnected", "Weird", "PassedButRunAborted"):
+            for message in (None, "", "m", "Assert.Equal() Failure: Values differ", "Xunit.Sdk.EqualException : Values differ"):
+                t = self.parse(trx_result("Fx.T", "A", outcome, message=message))
+                self.assertEqual((t.get("Fx.T::A", {}).get("s"), t.get("Fx.T::A", {}).get("k")), ("fail", "error"), (outcome, message))
+        t = self.parse(trx_result("Fx.T", "A", "Failed", message="Assert.Equal() Failure"))
+        self.assertEqual(t.get("Fx.T::A", {}).get("k"), "assertion")
+
     def test_a_failure_wins_over_a_repeated_pass_of_the_same_name(self):
         for order in (("Passed", "Failed"), ("Failed", "Passed")):
             t = self.parse(*[trx_result("Fx.T", "A", o, message="m") for o in order])
