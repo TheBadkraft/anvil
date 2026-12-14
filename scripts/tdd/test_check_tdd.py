@@ -2263,6 +2263,18 @@ class TrxKinds(unittest.TestCase):
                     "A test class may only define a single public constructor."):
             self.assertEqual(self.kind(msg), "error", msg)
 
+    def test_a_cleanup_failure_is_an_error_whatever_follows_its_prefix(self):
+        # xunit writes `[Test Class Cleanup Failure (Ns.Cls)]: Type : message` when a fixture's Dispose throws: the type is not at the start
+        for msg in ("[Test Class Cleanup Failure (Fx.Tests.X)]: System.Exception : ", "[Test Collection Cleanup Failure (c)]: System.InvalidOperationException : boom",
+                    "[Test Assembly Cleanup Failure (a)]: System.Exception : x", "[Test Class Cleanup Failure (Fx.Tests.X)]: Assert.True() Failure\nExpected: True",
+                    "[Test Class Cleanup Failure (Fx.Tests.X)]: "):
+            self.assertEqual(self.kind(msg), "error", msg)
+
+    def test_a_named_type_must_sit_directly_in_xunit_sdk_and_end_in_exception(self):
+        for ty in ("Xunit.Sdk.Sub.FooException", "Xunit.Sdk.Foo", "Xunit.Sdk.Sub.Foo"):
+            self.assertEqual(self.kind("%s : x" % ty), "error", ty)
+        self.assertEqual(self.kind("Xunit.Sdk.FooException : x"), "assertion")
+
     def test_an_empty_message_is_an_assertion_whose_type_and_text_xunit_left_out(self):
         # every other exception is written `Type : message`, even one with no message of its own: only an elided assertion exception
         # can have no message at all (Assert.True(cond, "") of xunit: the failing CrossProcessIdTests of anvil.net's harness branch)
