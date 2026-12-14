@@ -488,7 +488,8 @@ def parse_trx(texts):
     """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}.
 
     Passed is a pass; NotExecuted, Inconclusive and the like are a skip, never a pass; every other outcome, a name this parser does
-    not know included, is a failure of kind error. A failure of a name is never hidden by another record of that name. A data-driven
+    not know included, is a failure of kind error, and only a Failed outcome can be an assertion (the message of a Timeout or an
+    Aborted result may be empty, and an empty message reads as an elided assertion exception). A failure of a name is never hidden by another record of that name. A data-driven
     parent (MSTest, NUnit) is not a test: its rows are."""
     import xml.etree.ElementTree as ET
     rank = {"pass": 0, "skip": 1, "fail": 2}
@@ -530,7 +531,7 @@ def parse_trx(texts):
                         msg = info.text or ""
                     elif trx_local(info) == "StackTrace":
                         stack = info.text or ""
-                put(tid, {"s": "fail", "k": trx_kind(msg, stack), "m": msg[:200]})
+                put(tid, {"s": "fail", "k": trx_kind(msg, stack) if outcome == "Failed" else "error", "m": msg[:200]})
 
         for results in root.iter():
             if trx_local(results) == "Results":
