@@ -854,7 +854,8 @@ def summarize(ids, cap=4):
 
 
 def test_names(tid, dotnet=False):
-    """What `[tests: ...]` may call a test: its full id, its own name, or its test file's path (all its tests)."""
+    """What `[tests: ...]` may call a test: its full id, its own name, or its test file's path (all its tests). `dotnet`: the id is one
+    of the dotnet adapter's, which adds `Class.Method` and its kin (a JUnit or a native id of the same shape does not get them)."""
     base = re.sub(r" #\d+$", "", tid)
     names = {tid, base}
     if " > " in base:
@@ -877,10 +878,10 @@ def test_names(tid, dotnet=False):
                 names |= {simple}
                 if rest.endswith(")"):
                     names |= {simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
-                if "." in file or "+" in file or file[:1].isupper():
+                if dotnet:
                     # a dotnet id `Ns.Class::Method` or `Ns.Class::Method(a: 1, b: 2)` (a theory row; MSTest rows have a space before
-                    # the arguments; a native `suite::name` id is not one): also `Class.Method` and `Ns.Class.Method`, with the row's
-                    # arguments or not, and a nested class (`Outer+Inner`) by its own name
+                    # the arguments): also `Class.Method` and `Ns.Class.Method`, with the row's arguments or not, and a nested
+                    # class (`Outer+Inner`) by its own name
                     method = re.sub(r"\s*\(.*\)$", "", rest)
                     inner = simple.rsplit("+", 1)[-1]
                     names |= {inner, method, simple + "::" + rest}
@@ -894,7 +895,7 @@ def join_names(parts, tests, dotnet=False):
     is the name of a test (the longest join first)."""
     known = set()
     for t in tests:
-        known |= test_names(t)
+        known |= test_names(t, dotnet)
     out, i = [], 0
     while i < len(parts):
         for j in range(len(parts), i, -1):
@@ -909,7 +910,7 @@ def join_names(parts, tests, dotnet=False):
 
 
 def name_matches(name, tid, dotnet=False):
-    return name in test_names(tid)
+    return name in test_names(tid, dotnet)
 
 
 def judge(kind, parent, cur, facts, state, opts):
@@ -978,7 +979,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("test file(s) of an open RED changed: %s" % ", ".join(sorted(locked)))
         if facts.get("strict_green") and facts["test_files"]:
             reasons.append("GREEN changes test file(s): %s (a GREEN changes product code only)" % ", ".join(sorted(facts["test_files"])[:4]))
-        names = join_names(facts["named"], ct)
+        dotnet = facts.get("adapter") == "dotnet"
+        names = join_names(facts["named"], ct, dotnet)
         if not names:
             msg = "no [tests: ...] named"
             if opts.lenient_tests:
@@ -986,10 +988,10 @@ def judge(kind, parent, cur, facts, state, opts):
             else:
                 reasons.append(msg)
         else:
-            unmatched = [n for n in names if not any(name_matches(n, t) for t in flipped)]
+            unmatched = [n for n in names if not any(name_matches(n, t, dotnet) for t in flipped)]
             if unmatched:
                 reasons.append("named test(s) did not flip: %s" % ", ".join(unmatched))
-            extra = {t for t in flipped if not any(name_matches(n, t) for n in names)}
+            extra = {t for t in flipped if not any(name_matches(n, t, dotnet) for n in names)}
             data["flipped_beyond_named"] = len(extra)
             if extra:
                 reasons.append("batch: %d test(s) flipped beyond the named: %s" % (len(extra), summarize(extra)))
@@ -1171,7 +1173,7 @@ def commit_facts(repo, adapter, sha, parent):
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
-            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "subject": msg.splitlines()[0] if msg else ""}
+            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "adapter": adapter.name, "subject": msg.splitlines()[0] if msg else ""}
 
 
 def resolve_gate(repo, sha, gate, gate_root):
