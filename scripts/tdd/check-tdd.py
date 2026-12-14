@@ -445,6 +445,28 @@ TRX_ELIDED_ERRORS = tuple(re.compile(p) for p in (
     r"^\[Test [A-Za-z]+ Cleanup Failure"))  # what xunit says without a type, or with it after a prefix, and is not an assertion (a fixture's Dispose threw)
 
 
+TRX_FRAME = re.compile(r"\sin\s((?:/|[A-Za-z]:[\\/]).+?):line\s+\d+\s*$")  # `   at Ns.Cls.M(args) in /path/File.cs:line 12`
+
+
+def trx_assertion_site(stack, work_root):
+    """Where the exception that xunit and NUnit report without its type came from: "test" when the first frame of the stack that has a
+    file path lies in the checkout and not under a product path (src/, harness/, vendor/anvil), "product" when it does, "" when no
+    frame has a path or the path is outside the checkout. xunit trims its own frames, so the first frame of a real assertion is the
+    test method or a helper of test code; a stub that throws an Xunit.Sdk exception (the type is elided just the same) has a frame of
+    product code on top. The paths come from the PDBs of a Debug build."""
+    for line in (stack or "").splitlines():
+        m = TRX_FRAME.search(line)
+        if not m:
+            continue
+        path = m.group(1)
+        for base in filter(None, (work_root, os.path.realpath(work_root) if work_root else "")):
+            if path.startswith(base.rstrip("/") + "/"):
+                rel = path[len(base.rstrip("/")) + 1:]
+                return "product" if under(rel, DotnetAdapter.product) else "test"
+        return ""
+    return ""
+
+
 def trx_kind(message, stack="", work_root=""):
     """k of a failed TRX result. The TRX has no field for the exception type; the message carries it. xunit and NUnit write `Type : message`
     for an exception and leave the type out of their own assertion exceptions (Xunit.Sdk.*, AssertionException); MSTest names the type
@@ -453,16 +475,23 @@ def trx_kind(message, stack="", work_root=""):
     With no type in the message the exception was an assertion, unless the message is one of the infrastructure failures xunit reports
     the same way. That includes no message at all: every other exception is written `Type : message`, even one with no message of
     its own, so only an elided assertion exception (`Assert.True(cond, "")`) can have none. The hierarchy is not consulted. An
-    assertion whose own message starts `Type : ` reads as that type (an error): strict."""
+    assertion whose own message starts `Type : ` reads as that type (an error): strict.
+
+    The type of an Xunit.Sdk exception is elided whoever throws it, so a product stub that throws one looks like an assertion. The stack
+    decides what the message cannot: an assertion counts only when the first frame with a file path is in test code (trx_assertion_site).
+    With no frame that has a path (a Release build has no PDB, or the stack is empty) or a path outside the checkout, nothing says where
+    it was thrown: an error."""
     lines = [ln.strip() for ln in (message or "").splitlines() if ln.strip()]
     if not lines:
-        return "assertion"
-    m = TRX_TYPE.match(lines[0]) or TRX_MSTEST_TYPE.search(message)
-    if m:
-        ty = m.group(1)
-        known = (ty.startswith("Xunit.Sdk.") and ty.endswith("Exception") and ty not in XUNIT_NOT_ASSERTIONS and ty.count(".") == 2) or ty in DOTNET_ASSERTION_TYPES
-        return "assertion" if known else "error"
-    return "error" if any(p.match(lines[0]) for p in TRX_ELIDED_ERRORS) else "assertion"
+        assertion = True
+    else:
+        m = TRX_TYPE.match(lines[0]) or TRX_MSTEST_TYPE.search(message)
+        if m:
+            ty = m.group(1)
+            assertion = (ty.startswith("Xunit.Sdk.") and ty.endswith("Exception") and ty not in XUNIT_NOT_ASSERTIONS and ty.count(".") == 2) or ty in DOTNET_ASSERTION_TYPES
+        else:
+            assertion = not any(p.match(lines[0]) for p in TRX_ELIDED_ERRORS)
+    return "assertion" if assertion and trx_assertion_site(stack, work_root) == "test" else "error"
 
 
 TRX_SKIPPED = ("NotExecuted", "Inconclusive", "Pending", "NotRunnable")  # an outcome that ran no assertion: never a pass
@@ -485,7 +514,7 @@ def trx_id(display, cls):
     return "%s::%s" % (cls, rest) if cls else display
 
 
-def parse_trx(texts, work_root=""):
+def parse_trx(texts, work_root=""):  # work_root: the checkout the stack paths of the failures are judged by
     """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}.
 
     Passed is a pass; NotExecuted, Inconclusive and the like are a skip, never a pass; every other outcome, a name this parser does
@@ -662,7 +691,7 @@ class DotnetAdapter(Adapter):
                     if name.endswith(".trx"):
                         with open(os.path.join(results, name), "rb") as f:
                             texts.append(f.read())
-                found = parse_trx(texts)
+                found = parse_trx(texts, work)
                 if p.returncode != 0 and not any(r["s"] == "fail" for r in found.values()):
                     tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
                     found["<build:%s>" % os.path.basename(project)] = {
