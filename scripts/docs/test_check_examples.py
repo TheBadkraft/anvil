@@ -990,6 +990,59 @@ class JavaTests(unittest.TestCase):
         self.assertIn("badfirst", st[2])
         self.assertIn("incompatible types", st[2])
 
+    def test_a_compile_error_in_a_fragment_is_reported_at_its_line_in_the_doc(self):
+        d = Doc()
+        n = d.block("java", "import java.util.List;\nint ok = 1;\nSystem.out.println(ok);\nint bad = \"x\";")
+        st = self.check(d).at(n)
+        self.assertEqual(st[0], "FAIL")
+        self.assertIn("first error at docs/t.md:%d" % (n + 4), st[2])
+
+    def test_a_compile_error_in_a_full_program_is_reported_at_its_line_in_the_doc(self):
+        d = Doc()
+        n = d.block("java", "public class Hello {\n    public static void main(String[] args) {\n        int bad = \"x\";\n    }\n}")
+        st = self.check(d).at(n)
+        self.assertEqual(st[0], "FAIL")
+        self.assertIn("first error at docs/t.md:%d" % (n + 3), st[2])
+
+    def test_a_compile_error_after_a_setup_sample_is_reported_in_the_sample_not_the_setup(self):
+        d = Doc()
+        d.block("java", "int base = 1;\nint more = 2;", "setup two")
+        n = d.block("java", "int bad = \"x\";", "uses two")
+        st = self.check(d).at(n)
+        self.assertEqual(st[0], "FAIL")
+        self.assertIn("first error at docs/t.md:%d" % (n + 1), st[2])
+
+    def test_an_annotation_line_before_a_declaration_stays_with_it(self):
+        d = Doc()
+        n = d.block("java", "@FunctionalInterface\ninterface Op { int apply(int x); }\n\n@SuppressWarnings(\"unused\")\nint twice(int x) { return x * 2; }\n\nOp o = x -> twice(x);\nSystem.out.println(o.apply(4));")
+        o = d.block("text", "8", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_text_blocks_are_skipped_by_the_declaration_and_brace_scanner(self):
+        d = Doc()
+        n = d.block("java", "String t = \"\"\"\nclass Fake {\nstatic int broken() {\n\"\"\";\nSystem.out.println(t.length() > 0);\n\nstatic String brace() {\n    return \"\"\"\n    }\n    \"\"\";\n}\nSystem.out.println(brace().length());")
+        o = d.block("text", "true\n2", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_main_in_a_comment_or_a_string_does_not_make_a_full_program(self):
+        d = Doc()
+        n = d.block("java", "// public static void main(String[] a) is not needed here\nString s = \"void main(\";\nSystem.out.println(s.length());")
+        o = d.block("text", "10", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_a_fragment_that_declares_class_sample_is_rejected_with_a_clear_message(self):
+        d = Doc()
+        n = d.block("java", "class Sample {}\nSystem.out.println(1);")
+        st = self.check(d).at(n)
+        self.assertEqual(st[0], "FAIL")
+        self.assertIn("generated class Sample", st[2])
+
 
 if __name__ == "__main__":
     unittest.main()
