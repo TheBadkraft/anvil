@@ -967,6 +967,29 @@ class JavaTests(unittest.TestCase):
         self.assertEqual(r.at(n)[0], "PASS", r.out + r.proc.stderr)
         self.assertEqual(r.at(o)[0], "PASS", r.out)
 
+    def test_user_home_is_a_directory_of_the_sample_not_the_real_home(self):
+        d = Doc()
+        n = d.block("java", "String home = System.getProperty(\"user.home\");\nif (!home.startsWith(System.getProperty(\"user.dir\"))) throw new IllegalStateException(\"user.home is \" + home);")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+
+    def test_each_sample_has_its_own_temp_directory(self):
+        d = Doc()
+        a = d.block("java", "Files.writeString(Path.of(System.getProperty(\"java.io.tmpdir\"), \"leftover.txt\"), \"x\");")
+        b = d.block("java", "if (Files.exists(Path.of(System.getProperty(\"java.io.tmpdir\"), \"leftover.txt\"))) throw new IllegalStateException(\"shared tmpdir\");")
+        r = self.check(d)
+        self.assertEqual(r.at(a)[0], "PASS", r.out)
+        self.assertEqual(r.at(b)[0], "PASS", r.out)
+
+    def test_a_compile_failure_shows_the_first_error_in_full_even_with_many(self):
+        d = Doc()
+        n = d.block("java", "\n".join("int bad%s = \"text number %s\";" % (w, w) for w in ("first", "second", "third", "fourth", "fifth")))
+        r = self.check(d)
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("badfirst", st[2])
+        self.assertIn("incompatible types", st[2])
+
 
 if __name__ == "__main__":
     unittest.main()
