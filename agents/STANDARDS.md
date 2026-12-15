@@ -251,8 +251,8 @@ behaviour on its own.
 
 Owner ruling, 2026-12-12: "we need bindings and ports to all be on the same page ... when ANVL Native gets an
 update, enhancement, fix, etc, we need to be able to know we are working from parity across all variants."
-A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and the
-coming pure anvil.java and anvil.net) and the native-backed bindings (anvl-py-binding, anvl-java-binding (the Java FFM
+A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and
+the pure anvil.java port, under way, and the coming pure anvil.net) and the native-backed bindings (anvl-py-binding, anvl-java-binding (the Java FFM
 binding, renamed 2026-12-15) and anvil.net, the .NET binding). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
 covers Node and the browser); they are not variants, get no mirror tickets, and their published downloads stay.
 

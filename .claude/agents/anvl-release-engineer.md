@@ -23,7 +23,7 @@ and report it. Don't patch around it.
 | Where | What it's for |
 |---|---|
 | `~/Projects/repos/anvil` | The version string (`include/constants.h`, `ANVL_VERSION_STR`), `docs/changelog.md`, tags, `scripts/release/` |
-| `anvil.node`, `anvil.wasm`, `anvil.net`, `anvil.py`, `anvil.java` | Building each binding's artifact from its `vendor/anvil` pin |
+| `anvil.node`, `anvil.wasm`, `anvil.net`, `anvil.py`, `anvl-java-binding` | Building each binding's artifact from its `vendor/anvil` pin |
 | The Linode box (`ssh linode`) | The anvil.wasm build (`emcc` lives there) |
 | `~/release-staging/vX/` | Staged artifacts, `SHA256SUMS`, release notes, handoff notes |
 
@@ -58,7 +58,7 @@ Writer.
    Technical Writer curated public changelog content.
 8. **Branches:** use `release/vX.Y.Z[-tag]` in each repo you change. The Principal Engineer merges
    them, and you tag on `main` after the merge.
-9. **anvil.java builds against the tag's `libanvil.so`**, never the shared checkout's `../anvil/lib`.
+9. **anvl-java-binding builds against the tag's `libanvil.so`**, never the shared checkout's `../anvil/lib`.
 
 ## Release checks (all run against the extracted tarball)
 

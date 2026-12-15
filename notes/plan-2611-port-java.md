@@ -4,13 +4,16 @@ Part of `notes/plan-2611-portable-ports.md`. Status: approved in principle (2026
 
 ## Today
 
-- `~/Projects/repos/anvil.java` (`linode:repos/anvil.java.git`): FFM (`java.lang.foreign`) over `libanvil.so`, JDK 25.
-- Since 2026-11-03 (BR-2611-anvl-java-001) it builds native from its own `vendor/anvil` at v0.13.1-rc and checks the
-  version at load. The suite is 135/135.
-- Coordinates are `dev.badkraft.anvil:anvil.java`. It's never published.
-- **Known consumer:** `~/Projects/badkraft.mcdeuce`, a Minecraft mod framework, through
-  `includeBuild("../repos/anvil.java")`. Minecraft players are mostly on Windows and macOS, so this is where a
-  portable Java implementation matters most.
+- The binding is `anvl-java-binding` (`~/Projects/repos/anvl-java-binding`, `linode:repos/anvl-java-binding.git`; renamed
+  2026-12-15, JAVA-R0): FFM (`java.lang.foreign`) over `libanvil.so`, JDK 25. Coordinates are
+  `dev.badkraft.anvil:anvl-java-binding`, package unchanged. It's never published.
+- It builds native from its own `vendor/anvil` pin and checks the version at load (BR-2611-anvl-java-001, 2026-11-03).
+- The port is `anvil.java` (`~/Projects/repos/anvil.java`, `linode:repos/anvil.java.git`): pure Java, no native library.
+  JAVA-P1 (the reader and read API) is merged on its master (16fbf6a); P2 to P5 are still to come.
+- **Known consumer of the binding:** `~/Projects/badkraft.mcdeuce`, a Minecraft mod framework. Since 2026-12-15 it reaches
+  the binding through a `dependencySubstitution` in its `settings.gradle.kts` (an `includeBuild` of the binding's new
+  path), no longer `includeBuild("../repos/anvil.java")`. Minecraft players are mostly on Windows and macOS, so this is
+  where a portable Java implementation matters most.
 - **Limitation:** a fat jar records an absolute path to the native library (FR-2611-anvl-java-001).
 
 ## Harness phase (proven against the current FFM binding)
