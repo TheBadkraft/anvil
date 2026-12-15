@@ -849,6 +849,40 @@ class JavaTests(unittest.TestCase):
         self.assertIn("javac", loose.at(n)[2])
         self.assertEqual(strict.exit, 1, strict.out)
 
+    def test_type_declarations_in_a_fragment_become_members_so_modifiers_are_legal(self):
+        d = Doc()
+        n = d.block("java", "public record Point(int x, int y) {}\n\nstatic interface Shape { int area(); }\n\nPoint p = new Point(2, 3);\nShape s = () -> p.x() * p.y();\nSystem.out.println(s.area());")
+        o = d.block("text", "6", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_method_declarations_in_a_fragment_become_static_methods_and_blocks_stay_statements(self):
+        d = Doc()
+        n = d.block("java", "static int twice(int x) {\n    return x * 2;\n}\n\nRunnable r = () -> {\n    System.out.println(twice(4));\n};\nr.run();\nfor (int i = 0; i < 2; i++) {\n    System.out.println(i);\n}\ntry (java.io.StringReader in = new java.io.StringReader(\"x\")) {\n    System.out.println((char) in.read());\n}")
+        o = d.block("text", "8\n0\n1\nx", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_a_setup_sample_is_prepended_to_the_samples_that_use_it(self):
+        d = Doc()
+        a = d.block("java", "import java.util.Locale;\nstatic String shout(String s) {\n    return s.toUpperCase(Locale.ROOT) + \"!\";\n}", "setup shout")
+        b = d.block("java", "System.out.println(shout(\"hi\"));", "uses shout")
+        o = d.block("text", "HI!", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(a)[0], "PASS", r.out)
+        self.assertEqual(r.at(b)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_a_brace_in_a_string_or_comment_does_not_end_a_declaration(self):
+        d = Doc()
+        n = d.block("java", "static String open() {\n    // a { in a comment\n    return \"{\";\n}\n\nSystem.out.println(open());")
+        o = d.block("text", "{", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
 
 if __name__ == "__main__":
     unittest.main()
