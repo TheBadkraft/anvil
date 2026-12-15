@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   class, the rest runs in its `main`), with `setup` / `uses` and `output` blocks as for the other languages. A compile error or a
   failed run is a FAIL naming the file and line; no `--java` or no `javac` is a SKIP that `--strict` fails (this machine has a JRE
   only, so the release run needs a JDK). Today no page of `docs/` or `site/` has a Java sample.
+  Each sample gets its own `user.home` and `java.io.tmpdir` (the JVM ignores the HOME override); a javac error shows the first
+  error in full and its doc line (`first error at docs/x.md:42`); an annotation above a column-0 declaration stays with it; text
+  blocks and `void main(` in comments or strings are handled; a fragment may not declare `Sample`. **The Java tests need a JDK
+  (javac) in `JAVA_HOME`; without one they skip, and check-tdd then sees no newly failing RED.** `ANVL_JAVA_JAR` adds two tests
+  against the real jar.
 
 - **The parity ledger and the parity matrix (STANDARDS section 10; tooling and data, no library change).** `conformance/parity-ledger.txt`
   lists, one line per change, every Native change a variant (anvil.js, anvil.py, anvl-py-binding, anvil.net, anvil.java,
