@@ -657,6 +657,19 @@ def find_jar(path):
     return jars[0], None
 
 
+def java_errors(text, n=900):
+    """javac's report on one line: the first error in full (its message, source line and caret), then the count line
+    ("5 errors"), so that many errors do not push the first one out."""
+    lines = text.splitlines()
+    starts = [i for i, l in enumerate(lines) if re.match(r"^\S+\.java:\d+: (?:error|warning):", l)]
+    if not starts:
+        return tail_text(text, n)
+    end = starts[1] if len(starts) > 1 else len(lines)
+    first = " ".join(l.strip() for l in lines[starts[0]:end] if not re.match(r"^\d+ (?:errors?|warnings?)$", l.strip()))
+    count = [l.strip() for l in lines if re.match(r"^\d+ errors?$", l.strip())]
+    return (first + (" [... " + count[-1] + "]" if count and len(starts) > 1 else ""))[:n]
+
+
 def check_java(s, text, files, ctx, expected):
     if not ctx.java:
         return skipped("no --java (the jar under test: anvl-java-binding or the anvil.java port)", needs=True)
@@ -667,13 +680,16 @@ def check_java(s, text, files, ctx, expected):
     if javac is None or java is None:
         return skipped("no javac and java in the JDK (--jdk, JAVA_HOME or PATH)", needs=True)
     directory = ctx.sample_dir()
+    for sub in ("home", "tmp"):  # the JVM ignores the HOME override: user.home and java.io.tmpdir are the sample's own
+        os.makedirs(os.path.join(directory, sub))
     fname, main, src = assemble_java(text)
     write_files(directory, files)
     write_files(directory, {fname: src})
     rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", jar, fname], directory, ctx.env, timeout=120)
     if rc != 0:
-        return failed("compile failed (javac exit %s): %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
-    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Djava.io.tmpdir=" + ctx.env["TMPDIR"], "-cp", os.pathsep.join(["out", jar]), main]
+        return failed("compile failed (javac exit %s): %s" % (rc if rc is not None else "(timeout)", java_errors(err or out)))
+    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Duser.home=" + os.path.join(directory, "home"),
+           "-Djava.io.tmpdir=" + os.path.join(directory, "tmp"), "-cp", os.pathsep.join(["out", jar]), main]
     rc, out, err = run_cmd(cmd, directory, ctx.env)
     if rc != 0:
         return failed("java exited %s: %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
