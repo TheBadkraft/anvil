@@ -40,7 +40,12 @@ loads it by name (`AnvilDocument.load("config.anvl")`). An `output` block compar
 sample runs with `--enable-native-access=ALL-UNNAMED`, the jar on the class path and java.io.tmpdir in the scratch dir,
 so the same docs run against anvl-java-binding (the FFM binding) and against the anvil.java port (point --java at its
 jar). --java is a jar, or a directory or tarball holding one (a -sources or -javadoc jar beside it is ignored). The
-JDK is --jdk, else JAVA_HOME, else PATH. javac reports lines of the assembled file, with the source line and a caret.
+JDK is --jdk, else JAVA_HOME, else PATH. A javac failure reports the first error in full and `first error at <doc file>:<doc line>`
+(past a setup sample's lines). Each sample's user.home and java.io.tmpdir are directories of its own (the JVM ignores
+the HOME override). An annotation line above a column-0 declaration goes with it; text blocks, strings and comments are
+skipped by the scanner; a fragment may not declare a type named Sample. The Java tests of this script need a JDK (javac,
+not a JRE) in JAVA_HOME: without one they skip, and check-tdd then sees no newly failing RED. Set ANVL_JAVA_JAR to the
+anvl-java-binding jar to run the two tests that use the real library.
 
 A C sample that has no main() is assembled: its #include lines are hoisted, its function definitions go to file
 level and its other lines run inside a generated main(). The anvil headers and <stdio.h> <stdlib.h> <string.h>
