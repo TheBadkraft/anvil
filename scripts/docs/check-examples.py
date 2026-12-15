@@ -582,66 +582,108 @@ JAVA_METHOD_HEAD = re.compile(r"^" + JAVA_MODS + r"(?:<[^()]*>\s+)?[\w.]+(?:<[^(
 JAVA_STATEMENT_WORD = re.compile(r"^(?:return|new|throw|else|case|assert|yield|do|if|for|while|switch|try|catch)\b")
 
 
-def java_braces(line, in_comment):
-    """(net braces, still inside a block comment) of one line, ignoring braces in strings, chars and comments."""
-    if in_comment:
-        end = line.find("*/")
-        if end < 0:
-            return 0, True
-        line = line[end + 2:]
-    line = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "", line)
-    line = re.sub(r"/\*.*?\*/", "", line)
-    line = re.sub(r"//.*$", "", line)
-    opens = line.find("/*")
-    if opens >= 0:
-        line = line[:opens]
-    return line.count("{") - line.count("}"), opens >= 0
+JAVA_ANNOTATION = re.compile(r"^@(?!interface\b)[\w.]+\s*(?:\(.*\))?\s*$")
+JAVA_BLANK = re.compile(r"""\"\"\"[\s\S]*?\"\"\"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|//[^\n]*|/\*[\s\S]*?\*/""")
+JAVA_TEXT_BLOCK_END = re.compile(r'(?:[^"\\]|\\.)*?"""')
+
+
+def java_code_only(text):
+    """The text with comments, strings, chars and text blocks blanked out (newlines and offsets kept)."""
+    return JAVA_BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def java_braces(line, state):
+    """(net braces, state at the end of the line) of one line; state is None, "comment" or "text" (a text block),
+    which carry over to the next line. Braces in strings, chars, comments and text blocks do not count."""
+    net, i = 0, 0
+    while i < len(line):
+        if state == "comment":
+            end = line.find("*/", i)
+            if end < 0:
+                return net, state
+            i, state = end + 2, None
+        elif state == "text":
+            m = JAVA_TEXT_BLOCK_END.match(line, i)
+            if not m:
+                return net, state
+            i, state = m.end(), None
+        elif line.startswith('"""', i):
+            i, state = i + 3, "text"
+        elif line[i] in "\"'":
+            q = re.escape(line[i])
+            m = re.compile(q + r"(?:[^" + q + r"\\]|\\.)*" + q).match(line, i)
+            i = m.end() if m else len(line)
+        elif line.startswith("//", i):
+            break
+        elif line.startswith("/*", i):
+            i, state = i + 2, "comment"
+        else:
+            net += (line[i] == "{") - (line[i] == "}")
+            i += 1
+    return net, state
+
+
+def java_declaration(ln):
+    return not ln.endswith(";") and not JAVA_STATEMENT_WORD.match(ln) and bool(JAVA_TYPE_HEAD.match(ln) or (JAVA_METHOD_HEAD.match(ln) and "=" not in ln.split("(")[0]))
 
 
 def split_java(text):
-    """(imports, members, statements) of a Java fragment: import lines; the declarations that start at column 0
-    (a type or a method, through its closing brace; `static` is added when missing so main can use it); the rest."""
+    """(imports, members, statements) of a Java fragment, each a list of (line, 1-based line in text): import lines;
+    the declarations that start at column 0 (a type or a method, with the annotation lines above it, through its
+    closing brace; `static` is added when missing so main can use it); the rest."""
     imports, members, stmts = [], [], []
     lines = text.split("\n")
-    i = 0
+    state, i = None, 0
     while i < len(lines):
         ln = lines[i]
-        if re.match(r"^import\s", ln):
-            imports.append(ln.strip())
+        j = i
+        while state is None and JAVA_ANNOTATION.match(lines[j]) and j + 1 < len(lines):
+            j += 1
+        if state is None and re.match(r"^import\s", ln):
+            imports.append((ln.strip(), i + 1))
             i += 1
-        elif not ln.endswith(";") and not JAVA_STATEMENT_WORD.match(ln) and (JAVA_TYPE_HEAD.match(ln) or (JAVA_METHOD_HEAD.match(ln) and "=" not in ln.split("(")[0])):
-            depth, seen, comment, block = 0, False, False, []
+        elif state is None and java_declaration(lines[j]):
+            block = [(lines[k], k + 1) for k in range(i, j)]
+            first, depth, seen, i = len(block), 0, False, j
             while i < len(lines):
-                net, comment = java_braces(lines[i], comment)
-                block.append(lines[i])
+                net, state = java_braces(lines[i], state)
+                block.append((lines[i], i + 1))
                 depth += net
                 seen = seen or "{" in lines[i]
                 i += 1
-                if seen and depth <= 0:
+                if seen and depth <= 0 and state is None:
                     break
-            if not re.match(r"^(?:\w+\s+)*static\s", block[0]):
-                block[0] = "static " + block[0]
-            members.append("\n".join(block))
+            if not re.match(r"^(?:\w+\s+)*static\s", block[first][0]):
+                block[first] = ("static " + block[first][0], block[first][1])
+            members.append(block)
         else:
-            stmts.append(ln)
+            _, state = java_braces(ln, state)
+            stmts.append((ln, i + 1))
             i += 1
     return imports, members, stmts
 
 
 def assemble_java(text):
-    """(file name, main class, source) of a Java sample: a full program (it declares a main method) is used as
-    written, in a file named for its public class; anything else gets its import lines hoisted and its
-    statements run inside the main of a generated class Sample."""
-    m = JAVA_MAIN.search(text)
+    """(file name, main class, source, line map, error) of a Java sample: a full program (it declares a main method
+    outside comments and strings) is used as written, in a file named for its public class; anything else gets its
+    import lines hoisted and its statements run inside the main of a generated class Sample. The line map has, for
+    each line of the source, its line in the text (0 for a generated line)."""
+    code = java_code_only(text)
+    m = JAVA_MAIN.search(code)
     if m:
-        public = JAVA_PUBLIC_TYPE.search(text)
-        main = [t for t in JAVA_TYPE.finditer(text) if t.start() < m.start()]
+        public = JAVA_PUBLIC_TYPE.search(code)
+        main = [t for t in JAVA_TYPE.finditer(code) if t.start() < m.start()]
         cls = main[-1].group(1) if main else "Sample"
-        return (public.group(1) if public else "Sample") + ".java", cls, text
+        return (public.group(1) if public else "Sample") + ".java", cls, text, list(range(1, text.count("\n") + 2)), None
+    if re.search(r"\b(?:class|record|enum|interface)\s+Sample\b", code):
+        return "Sample.java", "Sample", "", [], "a fragment cannot declare a type named Sample: it is the name of the generated class Sample (write a full program with a main, or rename the type)"
     imports, members, stmts = split_java(text)
-    head = ["import %s;" % i for i in JAVA_IMPORTS] + [i for i in imports if i not in ["import %s;" % j for j in JAVA_IMPORTS]]
-    src = "\n".join(head) + "\n\npublic class Sample {\n" + "\n\n".join(members) + "\n    public static void main(String[] args) throws Exception {\n" + "\n".join(stmts) + "\n    }\n}\n"
-    return "Sample.java", "Sample", src
+    have = ["import %s;" % j for j in JAVA_IMPORTS]
+    out = [("import %s;" % i, 0) for i in JAVA_IMPORTS] + [(i, n) for i, n in imports if i not in have] + [("", 0), ("public class Sample {", 0)]
+    for block in members:
+        out += block + [("", 0)]
+    out += [("    public static void main(String[] args) throws Exception {", 0)] + stmts + [("    }", 0), ("}", 0)]
+    return "Sample.java", "Sample", "\n".join(l for l, _ in out) + "\n", [n for _, n in out], None
 
 
 def find_jar(path):
@@ -655,6 +697,18 @@ def find_jar(path):
     if len(jars) > 1:
         return None, "--java %s holds more than one jar (name the one under test): %s" % (path, ", ".join(os.path.basename(j) for j in jars))
     return jars[0], None
+
+
+def java_where(report, s, text, linemap):
+    """The text `first error at <doc file>:<doc line> ` for javac's first error, mapped through the line map and past
+    a setup prefix; empty for an error on a generated line."""
+    m = re.search(r"^\S+\.java:(\d+): error:", report, re.M)
+    if not m or int(m.group(1)) > len(linemap) or linemap[int(m.group(1)) - 1] == 0:
+        return ""
+    k = linemap[int(m.group(1)) - 1] - (text.count("\n") - s.text.count("\n"))
+    if k < 1:
+        return "first error in a setup sample used here: "
+    return "first error at %s:%d (javac %s): " % (s.file, s.line + k, m.group(0)[:-len(": error:")])
 
 
 def java_errors(text, n=900):
@@ -682,12 +736,14 @@ def check_java(s, text, files, ctx, expected):
     directory = ctx.sample_dir()
     for sub in ("home", "tmp"):  # the JVM ignores the HOME override: user.home and java.io.tmpdir are the sample's own
         os.makedirs(os.path.join(directory, sub))
-    fname, main, src = assemble_java(text)
+    fname, main, src, linemap, err = assemble_java(text)
+    if err:
+        return failed(err)
     write_files(directory, files)
     write_files(directory, {fname: src})
     rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", jar, fname], directory, ctx.env, timeout=120)
     if rc != 0:
-        return failed("compile failed (javac exit %s): %s" % (rc if rc is not None else "(timeout)", java_errors(err or out)))
+        return failed("compile failed (javac exit %s): %s%s" % (rc if rc is not None else "(timeout)", java_where(err or out, s, text, linemap), java_errors(err or out)))
     cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Duser.home=" + os.path.join(directory, "home"),
            "-Djava.io.tmpdir=" + os.path.join(directory, "tmp"), "-cp", os.pathsep.join(["out", jar]), main]
     rc, out, err = run_cmd(cmd, directory, ctx.env)
