@@ -547,8 +547,56 @@ def check_other(s, text, files, ctx, expected):
     return skipped("language '%s' is not executable" % (s.lang or "(none)"))
 
 
+JAVA_IMPORTS = ["dev.badkraft.anvil.*", "java.util.*", "java.io.*", "java.nio.file.*"]
+JAVA_MAIN = re.compile(r"\bvoid\s+main\s*\(")
+JAVA_TYPE = re.compile(r"\b(?:class|record|enum|interface)\s+([A-Za-z_]\w*)")
+JAVA_PUBLIC_TYPE = re.compile(r"\bpublic\s+(?:(?:final|abstract|sealed|static|strictfp)\s+)*(?:class|record|enum|interface)\s+([A-Za-z_]\w*)")
+
+
+def java_tool(ctx, name):
+    """javac or java: from --jdk, else JAVA_HOME (never falling back to PATH once one is named), else PATH."""
+    for home in (ctx.jdk, ctx.env.get("JAVA_HOME")):
+        if home:
+            path = os.path.join(home, "bin", name)
+            return path if os.access(path, os.X_OK) else None
+    return shutil.which(name, path=ctx.env.get("PATH"))
+
+
+def assemble_java(text):
+    """(file name, main class, source) of a Java sample: a full program (it declares a main method) is used as
+    written, in a file named for its public class; anything else gets its import lines hoisted and its
+    statements run inside the main of a generated class Sample."""
+    m = JAVA_MAIN.search(text)
+    if m:
+        public = JAVA_PUBLIC_TYPE.search(text)
+        main = [t for t in JAVA_TYPE.finditer(text) if t.start() < m.start()]
+        cls = main[-1].group(1) if main else "Sample"
+        return (public.group(1) if public else "Sample") + ".java", cls, text
+    imports = [ln.strip() for ln in text.split("\n") if re.match(r"^\s*import\s", ln)]
+    stmts = [ln for ln in text.split("\n") if not re.match(r"^\s*import\s", ln)]
+    head = ["import %s;" % i for i in JAVA_IMPORTS] + [i for i in imports if i not in ["import %s;" % j for j in JAVA_IMPORTS]]
+    src = "\n".join(head) + "\n\npublic class Sample {\n    public static void main(String[] args) throws Exception {\n" + "\n".join(stmts) + "\n    }\n}\n"
+    return "Sample.java", "Sample", src
+
+
 def check_java(s, text, files, ctx, expected):
-    return Result("SKIP", "")
+    if not ctx.java:
+        return skipped("no --java (the jar under test: anvl-java-binding or the anvil.java port)", needs=True)
+    javac, java = java_tool(ctx, "javac"), java_tool(ctx, "java")
+    if javac is None or java is None:
+        return skipped("no javac and java in the JDK (--jdk, JAVA_HOME or PATH)", needs=True)
+    directory = ctx.sample_dir()
+    fname, main, src = assemble_java(text)
+    write_files(directory, files)
+    write_files(directory, {fname: src})
+    rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", ctx.java, fname], directory, ctx.env, timeout=120)
+    if rc != 0:
+        return failed("compile failed (javac exit %s): %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
+    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Djava.io.tmpdir=" + ctx.env["TMPDIR"], "-cp", os.pathsep.join(["out", ctx.java]), main]
+    rc, out, err = run_cmd(cmd, directory, ctx.env)
+    if rc != 0:
+        return failed("java exited %s: %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
+    return passed(stdout=out)
 
 
 HANDLERS["java"] = check_java
@@ -615,7 +663,7 @@ def package_dir(arg, flag, scratch):
                 shutil.copyfileobj(r, f)
         except OSError as e:
             raise SystemExit("check-examples: cannot fetch %s %s: %s" % (flag, arg, e))
-    if os.path.isdir(path):
+    if os.path.isdir(path) or (os.path.isfile(path) and path.endswith(".jar")):
         return os.path.abspath(path)
     if os.path.isfile(path) and re.search(r"\.(tar\.gz|tgz|tar)$", path):
         dest = os.path.join(scratch, "pkg" + flag.lstrip("-"))
