@@ -138,6 +138,7 @@ PY_LANGS = {"python", "python3", "py", "py3"}
 NON_EXECUTABLE = {"sh", "bash", "shell", "zsh", "console", "text", "txt", "json", "yaml", "yml", "toml", "ini", "xml", "html", "css",
                   "diff", "markdown", "md", "csv", "mermaid", "svg", "dockerfile", "makefile"}
 NET_LANGS = {"csharp", "cs", "c#"}
+JAVA_LANGS = {"java"}
 TIMEOUT = 60
 
 
@@ -166,8 +167,9 @@ class Setup:
 
 
 class Context:
-    def __init__(self, scratch, dump=None, js=None, core=None, py=None, net=None):
+    def __init__(self, scratch, dump=None, js=None, core=None, py=None, net=None, java=None, jdk=None):
         self.scratch, self.dump, self.js, self.core, self.py, self.net = scratch, dump, js, core, py, net
+        self.java, self.jdk = java, jdk
         self.counter = 0
         self.env = dict(os.environ)
         home = os.path.join(scratch, "home")
@@ -287,6 +289,8 @@ def classify(lang):
         return "py"
     if l in NET_LANGS:
         return "net"
+    if l in JAVA_LANGS:
+        return "java"
     return "other" if l in NON_EXECUTABLE else "unsupported"
 
 
@@ -543,6 +547,11 @@ def check_other(s, text, files, ctx, expected):
     return skipped("language '%s' is not executable" % (s.lang or "(none)"))
 
 
+def check_java(s, text, files, ctx, expected):
+    return Result("SKIP", "")
+
+
+HANDLERS["java"] = check_java
 HANDLERS["py"] = check_py
 HANDLERS["net"] = check_net
 HANDLERS["other"] = check_other
@@ -653,6 +662,8 @@ def main(argv=None):
     ap.add_argument("--js", help="the anvil.js package (directory, tarball or URL)")
     ap.add_argument("--py", help="the anvil.py package (directory, tarball or URL)")
     ap.add_argument("--net", help="the anvil.net package (directory, tarball or URL)")
+    ap.add_argument("--java", help="the jar under test, or a directory or tarball holding it (anvl-java-binding now, the anvil.java port later)")
+    ap.add_argument("--jdk", help="the JDK to compile and run Java samples with (default: JAVA_HOME, then PATH)")
     ap.add_argument("--strict", action="store_true", help="a sample skipped for a missing package or toolchain fails the run")
     ap.add_argument("--list-fragments", action="store_true", help="list every fragment marker with its file, line and reason")
     ap.add_argument("--scratch", help="scratch directory (default: a temporary one, removed on exit)")
@@ -666,7 +677,8 @@ def main(argv=None):
         if dump and not os.access(dump, os.X_OK):
             raise SystemExit("check-examples: --dump %s is not an executable" % opts.dump)
         ctx = Context(scratch, dump=dump, js=package_dir(opts.js, "--js", scratch), core=package_dir(opts.core, "--core", scratch),
-                      py=package_dir(opts.py, "--py", scratch), net=package_dir(opts.net, "--net", scratch))
+                      py=package_dir(opts.py, "--py", scratch), net=package_dir(opts.net, "--net", scratch),
+                      java=package_dir(opts.java, "--java", scratch), jdk=opts.jdk)
         counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
         needs_skips = 0
         fragments = []

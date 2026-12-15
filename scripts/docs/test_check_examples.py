@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -127,7 +128,7 @@ class Run:
         return self.results.get((path, line), ("MISSING", "", ""))
 
 
-def run_check(doc, files=None, dump=True, js=True, core=True, py=None, net=None, strict=False, extra=(), env=None):
+def run_check(doc, files=None, dump=True, js=True, core=True, py=None, net=None, strict=False, extra=(), env=None, java=None):
     root = tempfile.mkdtemp(prefix="root-", dir=TMP)
     os.makedirs(os.path.join(root, "docs"))
     for rel, text in (files or {"docs/t.md": doc.text() if doc else ""}).items():
@@ -146,6 +147,8 @@ def run_check(doc, files=None, dump=True, js=True, core=True, py=None, net=None,
         args += ["--py", py]
     if net:
         args += ["--net", net]
+    if java:
+        args += ["--java", java]
     if strict:
         args.append("--strict")
     args += list(extra)
@@ -575,7 +578,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(r.at(b)[0], "FAIL", r.out)
 
     def test_unsupported_executable_language_is_a_skip_that_strict_fails(self):
-        for lang in ("ts", "typescript", "cpp", "c++", "jsx", "java"):
+        for lang in ("ts", "typescript", "cpp", "c++", "jsx", "kotlin"):
             d = Doc()
             n = d.block(lang, "let x = 1;")
             loose = run_check(d)
@@ -747,6 +750,104 @@ class CommandLineTests(unittest.TestCase):
         r = run_check(d, env={"TMPDIR": tmp})
         self.assertEqual(r.exit, 0, r.out)
         self.assertEqual(os.listdir(tmp), [])
+
+
+def jdk_home():
+    """The JDK the tests use: JAVA_HOME if it has a javac, else the one on PATH; None when there is none."""
+    home = os.environ.get("JAVA_HOME")
+    if home and os.path.exists(os.path.join(home, "bin", "javac")):
+        return home
+    javac = shutil.which("javac")
+    return os.path.dirname(os.path.dirname(os.path.realpath(javac))) if javac else None
+
+
+FAKE_JAVA_SRC = """package dev.badkraft.anvil;
+public final class Fake { public static String version() { return "fake-java-1"; } }
+"""
+REAL_JAR = os.environ.get("ANVL_JAVA_JAR")  # the anvl-java-binding jar: the tests that need the real library run when it is set
+
+
+class JavaTests(unittest.TestCase):
+    """Java samples (FR-2611-anvl-java-008): compiled with javac and run with java against the jar under --java."""
+
+    @classmethod
+    def setUpClass(cls):
+        home = jdk_home()
+        if home is None:
+            raise unittest.SkipTest("no JDK (javac) on this machine")
+        cls.home = home
+        cls.dir = tempfile.mkdtemp(prefix="java-fixture-", dir=TMP)
+        src = os.path.join(cls.dir, "src", "dev", "badkraft", "anvil")
+        os.makedirs(src)
+        with open(os.path.join(src, "Fake.java"), "w") as f:
+            f.write(FAKE_JAVA_SRC)
+        classes = os.path.join(cls.dir, "classes")
+        os.makedirs(classes)
+        subprocess.run([os.path.join(home, "bin", "javac"), "-d", classes, os.path.join(src, "Fake.java")], check=True)
+        cls.jar = os.path.join(cls.dir, "jars", "fake.jar")
+        os.makedirs(os.path.dirname(cls.jar))
+        with zipfile.ZipFile(cls.jar, "w") as z:
+            z.write(os.path.join(classes, "dev", "badkraft", "anvil", "Fake.class"), "dev/badkraft/anvil/Fake.class")
+
+    def check(self, d, **kw):
+        kw.setdefault("java", self.jar)
+        env = dict(kw.pop("env", {}))
+        env.setdefault("JAVA_HOME", self.home)
+        return run_check(d, env=env, **kw)
+
+    def test_a_full_program_compiles_and_runs_against_the_jar(self):
+        d = Doc()
+        n = d.block("java", "import dev.badkraft.anvil.Fake;\npublic class Hello {\n    public static void main(String[] args) {\n        System.out.println(Fake.version());\n    }\n}")
+        o = d.block("text", "fake-java-1", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_a_fragment_of_statements_is_wrapped_in_a_main_and_runs(self):
+        d = Doc()
+        n = d.block("java", "import java.util.List;\nList<String> xs = List.of(\"a\", \"b\");\nSystem.out.println(xs.size() + dev.badkraft.anvil.Fake.version());")
+        o = d.block("text", "2fake-java-1", "output")
+        r = self.check(d)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    def test_a_sample_that_does_not_compile_fails_with_javac_s_message(self):
+        d = Doc()
+        n = d.block("java", "int x = \"not an int\";")
+        r = self.check(d)
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("compile", st[2])
+        self.assertIn("incompatible types", st[2])
+        self.assertEqual(r.exit, 1)
+
+    def test_a_sample_that_throws_fails_with_the_exception(self):
+        d = Doc()
+        n = d.block("java", "throw new IllegalStateException(\"boom here\");")
+        r = self.check(d)
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("boom here", st[2])
+
+    def test_without_java_the_sample_is_skipped_naming_the_flag_and_strict_fails(self):
+        d = Doc()
+        n = d.block("java", "System.out.println(1);")
+        loose = self.check(d, java="")
+        strict = self.check(d, java="", strict=True)
+        self.assertEqual(loose.at(n)[0], "SKIP", loose.out)
+        self.assertIn("--java", loose.at(n)[2])
+        self.assertEqual(loose.exit, 0)
+        self.assertEqual(strict.exit, 1, strict.out)
+
+    def test_without_a_javac_the_sample_is_skipped_naming_the_jdk(self):
+        d = Doc()
+        n = d.block("java", "System.out.println(1);")
+        nowhere = os.path.join(self.dir, "no-such-jdk")
+        loose = self.check(d, extra=["--jdk", nowhere], env={"PATH": "/nonexistent"})
+        strict = self.check(d, extra=["--jdk", nowhere], env={"PATH": "/nonexistent"}, strict=True)
+        self.assertEqual(loose.at(n)[0], "SKIP", loose.out)
+        self.assertIn("javac", loose.at(n)[2])
+        self.assertEqual(strict.exit, 1, strict.out)
 
 
 if __name__ == "__main__":
