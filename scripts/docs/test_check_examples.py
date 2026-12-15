@@ -402,7 +402,9 @@ class JsTests(unittest.TestCase):
         self.assertEqual(r.at(a)[0], "PASS", r.out + r.proc.stderr)
         st = r.at(b)
         self.assertEqual(st[0], "FAIL", r.out)
-        self.assertIn("anvil-node", st[2])
+        # the failure text is the last 300 characters of node's report, and the module name falls out of them when the scratch path is long:
+        # what holds at any length is the error code of a module that cannot be resolved
+        self.assertIn("MODULE_NOT_FOUND", st[2])
 
     def test_js_without_uses_does_not_see_earlier_samples(self):
         d = Doc()
