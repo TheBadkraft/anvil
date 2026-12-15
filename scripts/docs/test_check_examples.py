@@ -883,6 +883,90 @@ class JavaTests(unittest.TestCase):
         self.assertEqual(r.at(n)[0], "PASS", r.out)
         self.assertEqual(r.at(o)[0], "PASS", r.out)
 
+    def hello(self, d):
+        return d.block("java", "System.out.println(dev.badkraft.anvil.Fake.version());")
+
+    def test_java_may_be_a_directory_holding_the_jar(self):
+        d = Doc()
+        n = self.hello(d)
+        r = self.check(d, java=os.path.dirname(self.jar))
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+
+    def test_java_may_be_a_tarball_holding_the_jar(self):
+        tgz = os.path.join(self.dir, "pkg.tar.gz")
+        with tarfile.open(tgz, "w:gz") as t:
+            t.add(self.jar, "pkg/lib/fake.jar")
+        d = Doc()
+        n = self.hello(d)
+        r = self.check(d, java=tgz)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+
+    def test_a_directory_without_a_jar_fails_each_sample_naming_the_flag(self):
+        empty = os.path.join(self.dir, "empty")
+        os.makedirs(empty, exist_ok=True)
+        d = Doc()
+        n = self.hello(d)
+        r = self.check(d, java=empty)
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("--java", st[2])
+        self.assertIn("no jar", st[2])
+
+    def test_a_directory_with_a_sources_jar_beside_the_jar_uses_the_jar(self):
+        both = os.path.join(self.dir, "both")
+        os.makedirs(both, exist_ok=True)
+        shutil.copy(self.jar, os.path.join(both, "lib-1.0.jar"))
+        shutil.copy(self.jar, os.path.join(both, "lib-1.0-sources.jar"))
+        d = Doc()
+        n = self.hello(d)
+        r = self.check(d, java=both)
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+
+    def test_a_directory_with_two_jars_is_ambiguous_and_fails(self):
+        two = os.path.join(self.dir, "two")
+        os.makedirs(two, exist_ok=True)
+        shutil.copy(self.jar, os.path.join(two, "a.jar"))
+        shutil.copy(self.jar, os.path.join(two, "b.jar"))
+        d = Doc()
+        n = self.hello(d)
+        r = self.check(d, java=two)
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("more than one jar", st[2])
+
+    def test_jdk_names_the_toolchain_without_java_home_or_path(self):
+        d = Doc()
+        n = self.hello(d)
+        r = run_check(d, java=self.jar, extra=["--jdk", self.home], env={"JAVA_HOME": "", "PATH": "/nonexistent"})
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+
+    def test_a_file_the_jvm_writes_to_its_temp_directory_goes_with_the_scratch_dir(self):
+        tmp = tempfile.mkdtemp(prefix="tmpdir-", dir=TMP)
+        d = Doc()
+        n = d.block("java", "Files.createTempFile(\"probe\", \".x\");")
+        r = self.check(d, env={"TMPDIR": tmp})
+        self.assertEqual(r.at(n)[0], "PASS", r.out)
+        self.assertEqual(os.listdir(tmp), [])
+
+    @unittest.skipUnless(REAL_JAR, "set ANVL_JAVA_JAR to the anvl-java-binding jar")
+    def test_the_real_binding_reads_a_document_a_setup_sample_wrote(self):
+        d = Doc()
+        d.block("anvl", "port := 8080;\nname := \"demo\";", "setup config.anvl")
+        n = d.block("java", "try (AnvilDocument doc = AnvilDocument.load(\"config.anvl\")) {\n    System.out.println(doc.findValue(\"port\").asInt() + \" \" + doc.findValue(\"name\").asString());\n}", "uses config.anvl")
+        o = d.block("text", "8080 demo", "output")
+        r = self.check(d, java=REAL_JAR)
+        self.assertEqual(r.at(n)[0], "PASS", r.out + r.proc.stderr)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
+    @unittest.skipUnless(REAL_JAR, "set ANVL_JAVA_JAR to the anvl-java-binding jar")
+    def test_the_real_binding_writes_a_document_and_the_output_block_compares_it(self):
+        d = Doc()
+        n = d.block("java", "try (AnvilWriter w = AnvilWriter.create(AnvilDialect.AML)) {\n    System.out.println(w.statement(\"n\").value(7L).finish());\n}")
+        o = d.block("text", "#!aml\n\nn := 7;", "output")
+        r = self.check(d, java=REAL_JAR)
+        self.assertEqual(r.at(n)[0], "PASS", r.out + r.proc.stderr)
+        self.assertEqual(r.at(o)[0], "PASS", r.out)
+
 
 if __name__ == "__main__":
     unittest.main()
