@@ -30,8 +30,12 @@ dotnet (a .NET solution repo, as anvil.net: a *.sln and a test project under tes
 runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
 folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg); the pin is built first (`make so-release anvil-dump`). The TRX has no exception-type field: a failure is an assertion only
 when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
-AssertionException or MSTest's AssertFailedException; any other type, a build failure (<build:project>) and a crashed test host (not cached) are errors. A
-skipped test is never a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included).)
+AssertionException or MSTest's AssertFailedException, and only for an outcome Failed (a Timeout, Aborted or unknown outcome is an error whatever its message);
+any other type, an xunit cleanup failure, a build failure (<build:project>) and a crashed test host (not cached) are errors. xunit elides the type of every
+Xunit.Sdk exception, a product stub's too, so the stack decides: an assertion counts only when the first frame with a file path (a Debug build's PDB) is under
+the checkout and not under src/, harness/ or vendor/anvil; no frame with a path, or one outside the checkout, is an error (fail safe). A skipped test is never
+a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included); only the dotnet adapter's
+ids get these dotnet aliases.)
 
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
