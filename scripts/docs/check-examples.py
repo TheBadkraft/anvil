@@ -2,7 +2,7 @@
 """check-examples: runs every fenced code sample in the documentation (FR-2611-anvl-docs-001).
 
     check-examples.py [--root DIR] [--dump anvil-dump] [--core PKG] [--js PKG] [--py PKG] [--net PKG]
-                      [--strict] [--scratch DIR] [paths...]
+                      [--java JAR] [--jdk DIR] [--strict] [--scratch DIR] [paths...]
 
 Scans docs/**/*.md and site/assets/docs/**/*.md under --root (or the paths given) and prints one line per
 sample: `PASS|FAIL|SKIP <file>:<line> <language> [- reason]`, then a summary. Exit 1 on any FAIL; with
@@ -13,6 +13,8 @@ sample: `PASS|FAIL|SKIP <file>:<line> <language> [- reason]`, then a summary. Ex
   js                           run with node against the anvil.js package, installed in a scratch dir
   c                            compiled and linked against --core (include/ and lib/libanvil.a) and run
   python, csharp               run against --py and --net when the toolchain is there; otherwise SKIP with a reason
+  java                         compiled with javac and run with java against --java (see below); no --java, or no javac
+                               in --jdk / JAVA_HOME / PATH, is a SKIP that --strict fails
   anything else (sh, xml, ...) SKIP: not executable
 
 A sample is marked by HTML comments right before its fence (blank lines may lie between):
@@ -27,6 +29,18 @@ A sample is marked by HTML comments right before its fence (blank lines may lie 
   <!-- example: alias NAME... -->  js: require('NAME') gives the anvil.js package (for samples written for
                                    anvil-node, whose API anvil.js carries)
   <!-- example: output -->         the block must equal, up to the final newline, what the sample before it printed
+
+A Java sample is a full program when it declares a `void main(`: it is used as written, in a file named for its public
+class. Anything else is a fragment: its `import` lines are hoisted; its declarations that start at column 0 (a class,
+interface, enum or record, or a method, through the closing brace) become static members of a generated class `Sample`
+(`static` is added when missing); every other line runs inside its `main(String[] args) throws Exception`. The imports
+`dev.badkraft.anvil.*`, `java.util.*`, `java.io.*` and `java.nio.file.*` are always there. A `setup` sample's code is
+prepended to the samples that `use` it, and a document setup is a file of that name in the sample's directory, so a sample
+loads it by name (`AnvilDocument.load("config.anvl")`). An `output` block compares with what the sample printed. The
+sample runs with `--enable-native-access=ALL-UNNAMED`, the jar on the class path and java.io.tmpdir in the scratch dir,
+so the same docs run against anvl-java-binding (the FFM binding) and against the anvil.java port (point --java at its
+jar). --java is a jar, or a directory or tarball holding one (a -sources or -javadoc jar beside it is ignored). The
+JDK is --jdk, else JAVA_HOME, else PATH. javac reports lines of the assembled file, with the source line and a caret.
 
 A C sample that has no main() is assembled: its #include lines are hoisted, its function definitions go to file
 level and its other lines run inside a generated main(). The anvil headers and <stdio.h> <stdlib.h> <string.h>
