@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **JAVA-R0 names (FR-2612-anvl-java-004; tooling and agent docs, no library change).** The Java FFM binding is now `anvl-java-binding`
+  (repo, coordinates `dev.badkraft.anvil:anvl-java-binding`, package unchanged); the name `anvil.java` belongs to the new pure-Java port.
+  `scripts/parity/variants.conf` lists `anvl-java-binding` (and its test expects it) in place of the old `anvil.java` binding line. The port is
+  left out for now: it has only its reader phase (JAVA-P1), so its Native cd048d5 pin would claim parity for the ledger's writer, builder and
+  schema entries too (a comment in the file says when to add it: with JAVA-P4, FR-2612-anvl-java-008, or earlier if the owner asks for a partial row). STANDARDS, the bindings-engineer and triage agent files, the check-tdd
+  docstrings and the two port plans use the new names; the Rivet project `anvil.java` stays and holds the tickets of both Java products.
+
 - **The parity ledger and the parity matrix (STANDARDS section 10; tooling and data, no library change).** `conformance/parity-ledger.txt`
   lists, one line per change, every Native change a variant (anvil.js, anvil.py, anvl-py-binding, anvil.net, anvil.java,
   anvil.node, anvil.wasm) must mirror: behaviour, ABI, error codes, new corpus or dump modes, each with its merge commit and

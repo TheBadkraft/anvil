@@ -73,7 +73,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `pypackage` (a repo with `pyproject.toml`, `src/` and `tests/`, as anvil.py; builds `vendor/anvil` from
      each commit's pin). `pypackage` needs a python that has pytest: `--python PATH` or `CHECK_TDD_PYTHON`
      (else `<repo>/.venv/bin/python`).
-   - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvil.java): product is every source set under `src/`
+   - `gradle` (a Gradle/JUnit repo with `build.gradle(.kts)` and `src/test/`, as anvl-java-binding and the pure anvil.java): product is every source set under `src/`
      except `src/test/` (`src/main/`, a harness set such as `src/harness/`, `src/testFixtures/`) and the `vendor/anvil` pin; tests are
      `src/test/` only. It runs the repo's own `./gradlew --no-daemon test` in the checker's scratch clone (never your checkout) and reads
      the JUnit XML of every Test task, `build/test-results/*/` (`test`, `conformance`, `fuzz`, ...). Gradle writes every failed test the
@@ -98,7 +98,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
 
 ## 4. Tickets (Rivet only)
 
-- All tickets live in Rivet. `BR/`, `FR/` and `SR/` (and `anvil.java/FR/`) are frozen history:
+- All tickets live in Rivet. `BR/`, `FR/` and `SR/` (and `anvl-java-binding/FR/`, the old `anvil.java/FR/` before the 2026-12-15 rename) are frozen history:
   read them, never edit them.
 - Use **only your own role's handle**. Never read another role's credentials file.
 - **Put the credentials inline on every Rivet command, reads and writes alike.** Never use a separate
@@ -122,6 +122,8 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
   `branch …, head …, tests N/N` at the end.
 - File new work for another role in Rivet: project `anvil` for native work; `anvil.node`,
   `anvil.py`, `anvil.net` or `anvil.java` for binding work; `anvil.js` for the pure-JS implementation. (`anvil.node` and `anvil.wasm` are frozen: file nothing new there.) List it in your report.
+  The Rivet project `anvil.java` keeps its name for now: the tickets of both Java products, the binding
+  (`anvl-java-binding`) and the pure port (`anvil.java`), live under it.
   Don't assign it.
 - Questions belong on the ticket (`rivet block`, or a comment with an @mention), not in your
   report alone.
@@ -249,9 +251,9 @@ behaviour on its own.
 
 Owner ruling, 2026-12-12: "we need bindings and ports to all be on the same page ... when ANVL Native gets an
 update, enhancement, fix, etc, we need to be able to know we are working from parity across all variants."
-A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and the
-coming pure anvil.java and anvil.net) and the native-backed bindings (anvl-py-binding, the .NET and Java FFM
-bindings). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
+A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and
+the pure anvil.java port, under way, and the coming pure anvil.net) and the native-backed bindings (anvl-py-binding, anvl-java-binding (the Java FFM
+binding, renamed 2026-12-15) and anvil.net, the .NET binding). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
 covers Node and the browser); they are not variants, get no mirror tickets, and their published downloads stay.
 
 1. **A pin is a parity claim.** A variant's `vendor/anvil` pin (or the Native commit its harness runs against)

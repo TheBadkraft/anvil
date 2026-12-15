@@ -20,7 +20,7 @@ each commit and at its parent, classifies each commit by its subject tag and che
 Adapters (--adapter, default auto): node (package.json), native (test/unit), python (tooling: scripts/ and .claude/hooks/),
 pypackage (a pyproject.toml repo with tests/, as anvil.py: product src/ and the vendor/anvil pin, tests tests/ under pytest;
 it builds vendor/anvil from each commit's pin and needs an interpreter with pytest: --python, CHECK_TDD_PYTHON, <repo>/.venv).
-gradle (a Gradle/JUnit repo, as anvil.java: build.gradle(.kts) and src/test; product is every source set under src/ except src/test/ (src/main/,
+gradle (a Gradle/JUnit repo, as anvl-java-binding: build.gradle(.kts) and src/test; product is every source set under src/ except src/test/ (src/main/,
 src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; runs `./gradlew --no-daemon test` (or --gradle BIN, --gradle-task,
 --gradle-arg=--offline) in the scratch clone and reads build/test-results/*/*.xml, every Test task. A failure is an assertion only when its type
 name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
@@ -432,7 +432,7 @@ NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection re
 
 
 class GradleAdapter(Adapter):
-    """A Gradle/JUnit repo (anvil.java): product is every source set under src/ except src/test/ (src/main/, a src/harness/, src/testFixtures/) and the vendored native pin,
+    """A Gradle/JUnit repo (anvl-java-binding, anvil.java): product is every source set under src/ except src/test/ (src/main/, a src/harness/, src/testFixtures/) and the vendored native pin,
     tests are src/test/ only.
     Runs the repo's own test task (`./gradlew --no-daemon test`, or --gradle BIN for a repo without a wrapper) in the scratch
     clone and reads the JUnit XML reports of every Test task in build/test-results/*/ (test, and

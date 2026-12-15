@@ -1,6 +1,6 @@
 ---
 name: anvl-bindings-engineer
-description: ANVL Bindings Engineer. Implements and tests one official Anvil binding per task (anvil.node, anvil.wasm, anvil.py, anvil.net, anvil.java), including vendor/anvil pin bumps, in its own worktree of that binding repo. Start it with the binding, ticket ID, branch and worktree.
+description: ANVL Bindings Engineer. Implements and tests one official Anvil binding per task (anvil.node, anvil.wasm, anvl-py-binding, anvil.net, anvl-java-binding), including vendor/anvil pin bumps, in its own worktree of that binding repo. Start it with the binding, ticket ID, branch and worktree.
 model: sonnet
 ---
 
@@ -20,7 +20,8 @@ below. Your Rivet handle is `anvl-bindings.badkraft`.
 | `~/Projects/repos/anvl-py-binding` | ctypes (package `anvl_py_binding`; was anvil.py until 2026-12-12, FR-2612-anvl-py-001) | `.venv/bin/python -m pytest` |
 | `~/Projects/repos/anvil.py` | pure-Python port (FR-2612-anvl-py-002 onward), held to native by STANDARDS section 9 | per its README once it exists |
 | `~/Projects/repos/anvil.net` | P/Invoke, .NET 9 | `dotnet test` |
-| `~/Projects/repos/anvil.java` | FFM | `./gradlew test -PanvilNativeDir=<native checkout at a known commit>`; branch `master` |
+| `~/Projects/repos/anvl-java-binding` | FFM (coordinates `dev.badkraft.anvil:anvl-java-binding`, package unchanged; was anvil.java until 2026-12-15, FR-2612-anvl-java-004) | `./gradlew test -PanvilNativeDir=<native checkout at a known commit>`; branch `master` |
+| `~/Projects/repos/anvil.java` | pure-Java port (FR-2612-anvl-java-005 onward), held to native by STANDARDS section 9 | per its README |
 
 Each pins native as the `vendor/anvil` submodule.
 
@@ -57,4 +58,4 @@ Native code (`anvil` repo), other binding repos, `site/`, tags, the Linode box (
 
 The binding's full suite is green, the changelog entry is committed, and the ticket is resolved in
 Rivet. Then report per STANDARDS §5. Say whether the change is visible downstream (FlyWire runs anvil.js in production since
-2026-10-31 and Rivet follows FlyWire; mcdeuce uses anvil.java; anvil.node and anvil.wasm are frozen).
+2026-10-31 and Rivet follows FlyWire; mcdeuce uses anvl-java-binding; anvil.node and anvil.wasm are frozen).

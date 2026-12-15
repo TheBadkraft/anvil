@@ -100,14 +100,14 @@ class LedgerParseTests(unittest.TestCase):
 CONFIG = """# name kind path [branch]
 anvil.js port ~/anvil.js
 anvl-py-binding binding /abs/py-binding
-anvil.java binding /abs/anvil.java master
+anvl-java-binding binding /abs/anvl-java-binding master
 """
 
 
 class ConfigTests(unittest.TestCase):
     def test_parse_config_fields(self):
         vs = pm.parse_config(CONFIG)
-        self.assertEqual([v.name for v in vs], ["anvil.js", "anvl-py-binding", "anvil.java"])
+        self.assertEqual([v.name for v in vs], ["anvil.js", "anvl-py-binding", "anvl-java-binding"])
         self.assertEqual([v.kind for v in vs], ["port", "binding", "binding"])
         self.assertEqual(vs[1].path, "/abs/py-binding")
 
@@ -446,11 +446,12 @@ class ShippedDataTests(unittest.TestCase):
         self.assertTrue(os.path.exists(path), path)
         with open(path) as f:
             vs = {v.name: v for v in pm.parse_config(f.read())}
-        # anvil.node and anvil.wasm are retired (owner 2026-12-12): five variants, and none of the two
-        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvil.java"]))
+        # anvil.node and anvil.wasm are retired (owner 2026-12-12): none of the two. The Java FFM binding was
+        # renamed anvl-java-binding (JAVA-R0, 2026-12-15); the name anvil.java is the pure port's, not listed yet.
+        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvl-java-binding"]))
         self.assertEqual(vs["anvil.js"].kind, "port")
         self.assertEqual(vs["anvil.py"].kind, "port")
-        self.assertEqual(vs["anvil.java"].branch, "master")
+        self.assertEqual(vs["anvl-java-binding"].branch, "master")
         self.assertEqual(vs["anvil.net"].kind, "binding")
 
 
