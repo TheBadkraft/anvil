@@ -74,6 +74,8 @@ Each phase is strict TDD under the mandatory checker, with an independent verifi
 
 ## Naming and repository moves
 
+Status: **Java done 2026-12-15** (JAVA-R0, FR-2612-anvl-java-004: `anvl-java-binding`, new empty `anvil.java`; mcdeuce moved first). Python done 2026-12-12 (PY-R0).
+
 These happen **when a language's port phase starts**, never before, so no consumer loses a working binding.
 1. On Linode, rename the bare repo (for example `repos/anvil.java.git` to `repos/anvl-java-binding.git`) and keep it.
    Create an empty `repos/anvil.java.git` for the port.

@@ -18,7 +18,8 @@ Put `RIVET_CREDENTIALS_FILE=...` inline on **every** Rivet command. A separate `
 next call (STANDARDS §4).
 
 **Projects:** `anvil`, `anvil.node`, `anvil.wasm`, `anvil.py`, `anvil.net`, `anvil.java`,
-`anvil.ux`. Start with `rivet inbox --unread`, or `--project <slug>` for one project.
+`anvil.ux`. The project `anvil.java` keeps its name for now: tickets for both Java products, the
+binding `anvl-java-binding` and the pure port `anvil.java`, are filed under it. Start with `rivet inbox --unread`, or `--project <slug>` for one project.
 
 ## For each new ticket
 

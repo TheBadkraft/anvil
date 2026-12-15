@@ -31,7 +31,7 @@ Part of `notes/plan-2611-portable-ports.md`. Status: approved in principle (2026
 
 | Task | Scope |
 |---|---|
-| JAVA-R0 | Rename the binding: repo `anvl-java-binding`, coordinates `dev.badkraft.anvil:anvl-java-binding` (proposed). **mcdeuce moves its `includeBuild` path first.** New empty `anvil.java` repo. |
+| JAVA-R0 | **Done 2026-12-15 (FR-2612-anvl-java-004).** Rename the binding: repo `anvl-java-binding`, coordinates `dev.badkraft.anvil:anvl-java-binding` (proposed). **mcdeuce moves its `includeBuild` path first.** New empty `anvil.java` repo. |
 | JAVA-P1 | Reader and read API (pure Java over `byte[]` or `ByteBuffer`) |
 | JAVA-P2 | Writer |
 | JAVA-P3 | Builder |
