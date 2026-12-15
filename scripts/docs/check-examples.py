@@ -630,9 +630,25 @@ def assemble_java(text):
     return "Sample.java", "Sample", src
 
 
+def find_jar(path):
+    """(jar, error): --java is a jar, or a directory or an unpacked tarball that holds exactly one (not counting
+    -sources and -javadoc jars)."""
+    if os.path.isfile(path):
+        return path, None
+    jars = sorted(os.path.join(dp, f) for dp, dn, fn in os.walk(path) for f in fn if f.endswith(".jar") and not re.search(r"-(sources|javadoc)\.jar$", f))
+    if not jars:
+        return None, "--java %s holds no jar" % path
+    if len(jars) > 1:
+        return None, "--java %s holds more than one jar (name the one under test): %s" % (path, ", ".join(os.path.basename(j) for j in jars))
+    return jars[0], None
+
+
 def check_java(s, text, files, ctx, expected):
     if not ctx.java:
         return skipped("no --java (the jar under test: anvl-java-binding or the anvil.java port)", needs=True)
+    jar, err = find_jar(ctx.java)
+    if err:
+        return failed(err)
     javac, java = java_tool(ctx, "javac"), java_tool(ctx, "java")
     if javac is None or java is None:
         return skipped("no javac and java in the JDK (--jdk, JAVA_HOME or PATH)", needs=True)
@@ -640,10 +656,10 @@ def check_java(s, text, files, ctx, expected):
     fname, main, src = assemble_java(text)
     write_files(directory, files)
     write_files(directory, {fname: src})
-    rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", ctx.java, fname], directory, ctx.env, timeout=120)
+    rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", jar, fname], directory, ctx.env, timeout=120)
     if rc != 0:
         return failed("compile failed (javac exit %s): %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
-    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Djava.io.tmpdir=" + ctx.env["TMPDIR"], "-cp", os.pathsep.join(["out", ctx.java]), main]
+    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Djava.io.tmpdir=" + ctx.env["TMPDIR"], "-cp", os.pathsep.join(["out", jar]), main]
     rc, out, err = run_cmd(cmd, directory, ctx.env)
     if rc != 0:
         return failed("java exited %s: %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
