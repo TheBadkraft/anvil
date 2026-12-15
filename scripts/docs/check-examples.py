@@ -562,6 +562,58 @@ def java_tool(ctx, name):
     return shutil.which(name, path=ctx.env.get("PATH"))
 
 
+JAVA_MODS = r"(?:(?:public|private|protected|static|final|abstract|sealed|non-sealed|strictfp|synchronized|native|default)\s+)*"
+JAVA_TYPE_HEAD = re.compile(r"^" + JAVA_MODS + r"(?:class|interface|enum|record|@interface)\s+[A-Za-z_]\w*")
+JAVA_METHOD_HEAD = re.compile(r"^" + JAVA_MODS + r"(?:<[^()]*>\s+)?[\w.]+(?:<[^()=]*>)?(?:\[\])*\s+[A-Za-z_]\w*\s*\(")
+JAVA_STATEMENT_WORD = re.compile(r"^(?:return|new|throw|else|case|assert|yield|do|if|for|while|switch|try|catch)\b")
+
+
+def java_braces(line, in_comment):
+    """(net braces, still inside a block comment) of one line, ignoring braces in strings, chars and comments."""
+    if in_comment:
+        end = line.find("*/")
+        if end < 0:
+            return 0, True
+        line = line[end + 2:]
+    line = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'', "", line)
+    line = re.sub(r"/\*.*?\*/", "", line)
+    line = re.sub(r"//.*$", "", line)
+    opens = line.find("/*")
+    if opens >= 0:
+        line = line[:opens]
+    return line.count("{") - line.count("}"), opens >= 0
+
+
+def split_java(text):
+    """(imports, members, statements) of a Java fragment: import lines; the declarations that start at column 0
+    (a type or a method, through its closing brace; `static` is added when missing so main can use it); the rest."""
+    imports, members, stmts = [], [], []
+    lines = text.split("\n")
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        if re.match(r"^import\s", ln):
+            imports.append(ln.strip())
+            i += 1
+        elif not ln.endswith(";") and not JAVA_STATEMENT_WORD.match(ln) and (JAVA_TYPE_HEAD.match(ln) or (JAVA_METHOD_HEAD.match(ln) and "=" not in ln.split("(")[0])):
+            depth, seen, comment, block = 0, False, False, []
+            while i < len(lines):
+                net, comment = java_braces(lines[i], comment)
+                block.append(lines[i])
+                depth += net
+                seen = seen or "{" in lines[i]
+                i += 1
+                if seen and depth <= 0:
+                    break
+            if not re.match(r"^(?:\w+\s+)*static\s", block[0]):
+                block[0] = "static " + block[0]
+            members.append("\n".join(block))
+        else:
+            stmts.append(ln)
+            i += 1
+    return imports, members, stmts
+
+
 def assemble_java(text):
     """(file name, main class, source) of a Java sample: a full program (it declares a main method) is used as
     written, in a file named for its public class; anything else gets its import lines hoisted and its
@@ -572,10 +624,9 @@ def assemble_java(text):
         main = [t for t in JAVA_TYPE.finditer(text) if t.start() < m.start()]
         cls = main[-1].group(1) if main else "Sample"
         return (public.group(1) if public else "Sample") + ".java", cls, text
-    imports = [ln.strip() for ln in text.split("\n") if re.match(r"^\s*import\s", ln)]
-    stmts = [ln for ln in text.split("\n") if not re.match(r"^\s*import\s", ln)]
+    imports, members, stmts = split_java(text)
     head = ["import %s;" % i for i in JAVA_IMPORTS] + [i for i in imports if i not in ["import %s;" % j for j in JAVA_IMPORTS]]
-    src = "\n".join(head) + "\n\npublic class Sample {\n    public static void main(String[] args) throws Exception {\n" + "\n".join(stmts) + "\n    }\n}\n"
+    src = "\n".join(head) + "\n\npublic class Sample {\n" + "\n\n".join(members) + "\n    public static void main(String[] args) throws Exception {\n" + "\n".join(stmts) + "\n    }\n}\n"
     return "Sample.java", "Sample", src
 
 
