@@ -2,7 +2,7 @@
 """check-examples: runs every fenced code sample in the documentation (FR-2611-anvl-docs-001).
 
     check-examples.py [--root DIR] [--dump anvil-dump] [--core PKG] [--js PKG] [--py PKG] [--net PKG]
-                      [--strict] [--scratch DIR] [paths...]
+                      [--java JAR] [--jdk DIR] [--strict] [--scratch DIR] [paths...]
 
 Scans docs/**/*.md and site/assets/docs/**/*.md under --root (or the paths given) and prints one line per
 sample: `PASS|FAIL|SKIP <file>:<line> <language> [- reason]`, then a summary. Exit 1 on any FAIL; with
@@ -13,6 +13,8 @@ sample: `PASS|FAIL|SKIP <file>:<line> <language> [- reason]`, then a summary. Ex
   js                           run with node against the anvil.js package, installed in a scratch dir
   c                            compiled and linked against --core (include/ and lib/libanvil.a) and run
   python, csharp               run against --py and --net when the toolchain is there; otherwise SKIP with a reason
+  java                         compiled with javac and run with java against --java (see below); no --java, or no javac
+                               in --jdk / JAVA_HOME / PATH, is a SKIP that --strict fails
   anything else (sh, xml, ...) SKIP: not executable
 
 A sample is marked by HTML comments right before its fence (blank lines may lie between):
@@ -27,6 +29,23 @@ A sample is marked by HTML comments right before its fence (blank lines may lie 
   <!-- example: alias NAME... -->  js: require('NAME') gives the anvil.js package (for samples written for
                                    anvil-node, whose API anvil.js carries)
   <!-- example: output -->         the block must equal, up to the final newline, what the sample before it printed
+
+A Java sample is a full program when it declares a `void main(`: it is used as written, in a file named for its public
+class. Anything else is a fragment: its `import` lines are hoisted; its declarations that start at column 0 (a class,
+interface, enum or record, or a method, through the closing brace) become static members of a generated class `Sample`
+(`static` is added when missing); every other line runs inside its `main(String[] args) throws Exception`. The imports
+`dev.badkraft.anvil.*`, `java.util.*`, `java.io.*` and `java.nio.file.*` are always there. A `setup` sample's code is
+prepended to the samples that `use` it, and a document setup is a file of that name in the sample's directory, so a sample
+loads it by name (`AnvilDocument.load("config.anvl")`). An `output` block compares with what the sample printed. The
+sample runs with `--enable-native-access=ALL-UNNAMED`, the jar on the class path and java.io.tmpdir in the scratch dir,
+so the same docs run against anvl-java-binding (the FFM binding) and against the anvil.java port (point --java at its
+jar). --java is a jar, or a directory or tarball holding one (a -sources or -javadoc jar beside it is ignored). The
+JDK is --jdk, else JAVA_HOME, else PATH. A javac failure reports the first error in full and `first error at <doc file>:<doc line>`
+(past a setup sample's lines). Each sample's user.home and java.io.tmpdir are directories of its own (the JVM ignores
+the HOME override). An annotation line above a column-0 declaration goes with it; text blocks, strings and comments are
+skipped by the scanner; a fragment may not declare a type named Sample. The Java tests of this script need a JDK (javac,
+not a JRE) in JAVA_HOME: without one they skip, and check-tdd then sees no newly failing RED. Set ANVL_JAVA_JAR to the
+anvl-java-binding jar to run the two tests that use the real library.
 
 A C sample that has no main() is assembled: its #include lines are hoisted, its function definitions go to file
 level and its other lines run inside a generated main(). The anvil headers and <stdio.h> <stdlib.h> <string.h>
@@ -138,6 +157,7 @@ PY_LANGS = {"python", "python3", "py", "py3"}
 NON_EXECUTABLE = {"sh", "bash", "shell", "zsh", "console", "text", "txt", "json", "yaml", "yml", "toml", "ini", "xml", "html", "css",
                   "diff", "markdown", "md", "csv", "mermaid", "svg", "dockerfile", "makefile"}
 NET_LANGS = {"csharp", "cs", "c#"}
+JAVA_LANGS = {"java"}
 TIMEOUT = 60
 
 
@@ -166,8 +186,9 @@ class Setup:
 
 
 class Context:
-    def __init__(self, scratch, dump=None, js=None, core=None, py=None, net=None):
+    def __init__(self, scratch, dump=None, js=None, core=None, py=None, net=None, java=None, jdk=None):
         self.scratch, self.dump, self.js, self.core, self.py, self.net = scratch, dump, js, core, py, net
+        self.java, self.jdk = java, jdk
         self.counter = 0
         self.env = dict(os.environ)
         home = os.path.join(scratch, "home")
@@ -287,6 +308,8 @@ def classify(lang):
         return "py"
     if l in NET_LANGS:
         return "net"
+    if l in JAVA_LANGS:
+        return "java"
     return "other" if l in NON_EXECUTABLE else "unsupported"
 
 
@@ -543,6 +566,198 @@ def check_other(s, text, files, ctx, expected):
     return skipped("language '%s' is not executable" % (s.lang or "(none)"))
 
 
+JAVA_IMPORTS = ["dev.badkraft.anvil.*", "java.util.*", "java.io.*", "java.nio.file.*"]
+JAVA_MAIN = re.compile(r"\bvoid\s+main\s*\(")
+JAVA_TYPE = re.compile(r"\b(?:class|record|enum|interface)\s+([A-Za-z_]\w*)")
+JAVA_PUBLIC_TYPE = re.compile(r"\bpublic\s+(?:(?:final|abstract|sealed|static|strictfp)\s+)*(?:class|record|enum|interface)\s+([A-Za-z_]\w*)")
+
+
+def java_tool(ctx, name):
+    """javac or java: from --jdk, else JAVA_HOME (never falling back to PATH once one is named), else PATH."""
+    for home in (ctx.jdk, ctx.env.get("JAVA_HOME")):
+        if home:
+            path = os.path.join(home, "bin", name)
+            return path if os.access(path, os.X_OK) else None
+    return shutil.which(name, path=ctx.env.get("PATH"))
+
+
+JAVA_MODS = r"(?:(?:public|private|protected|static|final|abstract|sealed|non-sealed|strictfp|synchronized|native|default)\s+)*"
+JAVA_TYPE_HEAD = re.compile(r"^" + JAVA_MODS + r"(?:class|interface|enum|record|@interface)\s+[A-Za-z_]\w*")
+JAVA_METHOD_HEAD = re.compile(r"^" + JAVA_MODS + r"(?:<[^()]*>\s+)?[\w.]+(?:<[^()=]*>)?(?:\[\])*\s+[A-Za-z_]\w*\s*\(")
+JAVA_STATEMENT_WORD = re.compile(r"^(?:return|new|throw|else|case|assert|yield|do|if|for|while|switch|try|catch)\b")
+
+
+JAVA_ANNOTATION = re.compile(r"^@(?!interface\b)[\w.]+\s*(?:\(.*\))?\s*$")
+JAVA_BLANK = re.compile(r"""\"\"\"[\s\S]*?\"\"\"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|//[^\n]*|/\*[\s\S]*?\*/""")
+JAVA_TEXT_BLOCK_END = re.compile(r'(?:[^"\\]|\\.)*?"""')
+
+
+def java_code_only(text):
+    """The text with comments, strings, chars and text blocks blanked out (newlines and offsets kept)."""
+    return JAVA_BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def java_braces(line, state):
+    """(net braces, state at the end of the line) of one line; state is None, "comment" or "text" (a text block),
+    which carry over to the next line. Braces in strings, chars, comments and text blocks do not count."""
+    net, i = 0, 0
+    while i < len(line):
+        if state == "comment":
+            end = line.find("*/", i)
+            if end < 0:
+                return net, state
+            i, state = end + 2, None
+        elif state == "text":
+            m = JAVA_TEXT_BLOCK_END.match(line, i)
+            if not m:
+                return net, state
+            i, state = m.end(), None
+        elif line.startswith('"""', i):
+            i, state = i + 3, "text"
+        elif line[i] in "\"'":
+            q = re.escape(line[i])
+            m = re.compile(q + r"(?:[^" + q + r"\\]|\\.)*" + q).match(line, i)
+            i = m.end() if m else len(line)
+        elif line.startswith("//", i):
+            break
+        elif line.startswith("/*", i):
+            i, state = i + 2, "comment"
+        else:
+            net += (line[i] == "{") - (line[i] == "}")
+            i += 1
+    return net, state
+
+
+def java_declaration(ln):
+    return not ln.endswith(";") and not JAVA_STATEMENT_WORD.match(ln) and bool(JAVA_TYPE_HEAD.match(ln) or (JAVA_METHOD_HEAD.match(ln) and "=" not in ln.split("(")[0]))
+
+
+def split_java(text):
+    """(imports, members, statements) of a Java fragment, each a list of (line, 1-based line in text): import lines;
+    the declarations that start at column 0 (a type or a method, with the annotation lines above it, through its
+    closing brace; `static` is added when missing so main can use it); the rest."""
+    imports, members, stmts = [], [], []
+    lines = text.split("\n")
+    state, i = None, 0
+    while i < len(lines):
+        ln = lines[i]
+        j = i
+        while state is None and JAVA_ANNOTATION.match(lines[j]) and j + 1 < len(lines):
+            j += 1
+        if state is None and re.match(r"^import\s", ln):
+            imports.append((ln.strip(), i + 1))
+            i += 1
+        elif state is None and java_declaration(lines[j]):
+            block = [(lines[k], k + 1) for k in range(i, j)]
+            first, depth, seen, i = len(block), 0, False, j
+            while i < len(lines):
+                net, state = java_braces(lines[i], state)
+                block.append((lines[i], i + 1))
+                depth += net
+                seen = seen or "{" in lines[i]
+                i += 1
+                if seen and depth <= 0 and state is None:
+                    break
+            if not re.match(r"^(?:\w+\s+)*static\s", block[first][0]):
+                block[first] = ("static " + block[first][0], block[first][1])
+            members.append(block)
+        else:
+            _, state = java_braces(ln, state)
+            stmts.append((ln, i + 1))
+            i += 1
+    return imports, members, stmts
+
+
+def assemble_java(text):
+    """(file name, main class, source, line map, error) of a Java sample: a full program (it declares a main method
+    outside comments and strings) is used as written, in a file named for its public class; anything else gets its
+    import lines hoisted and its statements run inside the main of a generated class Sample. The line map has, for
+    each line of the source, its line in the text (0 for a generated line)."""
+    code = java_code_only(text)
+    m = JAVA_MAIN.search(code)
+    if m:
+        public = JAVA_PUBLIC_TYPE.search(code)
+        main = [t for t in JAVA_TYPE.finditer(code) if t.start() < m.start()]
+        cls = main[-1].group(1) if main else "Sample"
+        return (public.group(1) if public else "Sample") + ".java", cls, text, list(range(1, text.count("\n") + 2)), None
+    if re.search(r"\b(?:class|record|enum|interface)\s+Sample\b", code):
+        return "Sample.java", "Sample", "", [], "a fragment cannot declare a type named Sample: it is the name of the generated class Sample (write a full program with a main, or rename the type)"
+    imports, members, stmts = split_java(text)
+    have = ["import %s;" % j for j in JAVA_IMPORTS]
+    out = [("import %s;" % i, 0) for i in JAVA_IMPORTS] + [(i, n) for i, n in imports if i not in have] + [("", 0), ("public class Sample {", 0)]
+    for block in members:
+        out += block + [("", 0)]
+    out += [("    public static void main(String[] args) throws Exception {", 0)] + stmts + [("    }", 0), ("}", 0)]
+    return "Sample.java", "Sample", "\n".join(l for l, _ in out) + "\n", [n for _, n in out], None
+
+
+def find_jar(path):
+    """(jar, error): --java is a jar, or a directory or an unpacked tarball that holds exactly one (not counting
+    -sources and -javadoc jars)."""
+    if os.path.isfile(path):
+        return path, None
+    jars = sorted(os.path.join(dp, f) for dp, dn, fn in os.walk(path) for f in fn if f.endswith(".jar") and not re.search(r"-(sources|javadoc)\.jar$", f))
+    if not jars:
+        return None, "--java %s holds no jar" % path
+    if len(jars) > 1:
+        return None, "--java %s holds more than one jar (name the one under test): %s" % (path, ", ".join(os.path.basename(j) for j in jars))
+    return jars[0], None
+
+
+def java_where(report, s, text, linemap):
+    """The text `first error at <doc file>:<doc line> ` for javac's first error, mapped through the line map and past
+    a setup prefix; empty for an error on a generated line."""
+    m = re.search(r"^\S+\.java:(\d+): error:", report, re.M)
+    if not m or int(m.group(1)) > len(linemap) or linemap[int(m.group(1)) - 1] == 0:
+        return ""
+    k = linemap[int(m.group(1)) - 1] - (text.count("\n") - s.text.count("\n"))
+    if k < 1:
+        return "first error in a setup sample used here: "
+    return "first error at %s:%d (javac %s): " % (s.file, s.line + k, m.group(0)[:-len(": error:")])
+
+
+def java_errors(text, n=900):
+    """javac's report on one line: the first error in full (its message, source line and caret), then the count line
+    ("5 errors"), so that many errors do not push the first one out."""
+    lines = text.splitlines()
+    starts = [i for i, l in enumerate(lines) if re.match(r"^\S+\.java:\d+: (?:error|warning):", l)]
+    if not starts:
+        return tail_text(text, n)
+    end = starts[1] if len(starts) > 1 else len(lines)
+    first = " ".join(l.strip() for l in lines[starts[0]:end] if not re.match(r"^\d+ (?:errors?|warnings?)$", l.strip()))
+    count = [l.strip() for l in lines if re.match(r"^\d+ errors?$", l.strip())]
+    return (first + (" [... " + count[-1] + "]" if count and len(starts) > 1 else ""))[:n]
+
+
+def check_java(s, text, files, ctx, expected):
+    if not ctx.java:
+        return skipped("no --java (the jar under test: anvl-java-binding or the anvil.java port)", needs=True)
+    jar, err = find_jar(ctx.java)
+    if err:
+        return failed(err)
+    javac, java = java_tool(ctx, "javac"), java_tool(ctx, "java")
+    if javac is None or java is None:
+        return skipped("no javac and java in the JDK (--jdk, JAVA_HOME or PATH)", needs=True)
+    directory = ctx.sample_dir()
+    for sub in ("home", "tmp"):  # the JVM ignores the HOME override: user.home and java.io.tmpdir are the sample's own
+        os.makedirs(os.path.join(directory, sub))
+    fname, main, src, linemap, err = assemble_java(text)
+    if err:
+        return failed(err)
+    write_files(directory, files)
+    write_files(directory, {fname: src})
+    rc, out, err = run_cmd([javac, "-proc:none", "-encoding", "UTF-8", "-d", "out", "-cp", jar, fname], directory, ctx.env, timeout=120)
+    if rc != 0:
+        return failed("compile failed (javac exit %s): %s%s" % (rc if rc is not None else "(timeout)", java_where(err or out, s, text, linemap), java_errors(err or out)))
+    cmd = [java, "--enable-native-access=ALL-UNNAMED", "-Duser.home=" + os.path.join(directory, "home"),
+           "-Djava.io.tmpdir=" + os.path.join(directory, "tmp"), "-cp", os.pathsep.join(["out", jar]), main]
+    rc, out, err = run_cmd(cmd, directory, ctx.env)
+    if rc != 0:
+        return failed("java exited %s: %s" % (rc if rc is not None else "(timeout)", tail_text(err or out)))
+    return passed(stdout=out)
+
+
+HANDLERS["java"] = check_java
 HANDLERS["py"] = check_py
 HANDLERS["net"] = check_net
 HANDLERS["other"] = check_other
@@ -606,7 +821,7 @@ def package_dir(arg, flag, scratch):
                 shutil.copyfileobj(r, f)
         except OSError as e:
             raise SystemExit("check-examples: cannot fetch %s %s: %s" % (flag, arg, e))
-    if os.path.isdir(path):
+    if os.path.isdir(path) or (os.path.isfile(path) and path.endswith(".jar")):
         return os.path.abspath(path)
     if os.path.isfile(path) and re.search(r"\.(tar\.gz|tgz|tar)$", path):
         dest = os.path.join(scratch, "pkg" + flag.lstrip("-"))
@@ -653,6 +868,8 @@ def main(argv=None):
     ap.add_argument("--js", help="the anvil.js package (directory, tarball or URL)")
     ap.add_argument("--py", help="the anvil.py package (directory, tarball or URL)")
     ap.add_argument("--net", help="the anvil.net package (directory, tarball or URL)")
+    ap.add_argument("--java", help="the jar under test, or a directory or tarball holding it (anvl-java-binding now, the anvil.java port later)")
+    ap.add_argument("--jdk", help="the JDK to compile and run Java samples with (default: JAVA_HOME, then PATH)")
     ap.add_argument("--strict", action="store_true", help="a sample skipped for a missing package or toolchain fails the run")
     ap.add_argument("--list-fragments", action="store_true", help="list every fragment marker with its file, line and reason")
     ap.add_argument("--scratch", help="scratch directory (default: a temporary one, removed on exit)")
@@ -666,7 +883,8 @@ def main(argv=None):
         if dump and not os.access(dump, os.X_OK):
             raise SystemExit("check-examples: --dump %s is not an executable" % opts.dump)
         ctx = Context(scratch, dump=dump, js=package_dir(opts.js, "--js", scratch), core=package_dir(opts.core, "--core", scratch),
-                      py=package_dir(opts.py, "--py", scratch), net=package_dir(opts.net, "--net", scratch))
+                      py=package_dir(opts.py, "--py", scratch), net=package_dir(opts.net, "--net", scratch),
+                      java=package_dir(opts.java, "--java", scratch), jdk=opts.jdk)
         counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
         needs_skips = 0
         fragments = []

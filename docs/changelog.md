@@ -23,6 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left out for now: it has only its reader phase (JAVA-P1), so its Native cd048d5 pin would claim parity for the ledger's writer, builder and
   schema entries too (a comment in the file says when to add it: with JAVA-P4, FR-2612-anvl-java-008, or earlier if the owner asks for a partial row). STANDARDS, the bindings-engineer and triage agent files, the check-tdd
   docstrings and the two port plans use the new names; the Rivet project `anvil.java` stays and holds the tickets of both Java products.
+- **check-examples runs Java samples (FR-2611-anvl-java-008, JAVA-H6; tooling, no library change).** `scripts/docs/check-examples.py --java JAR`
+  compiles each ```java sample with `javac` and runs it with `java --enable-native-access=ALL-UNNAMED` against the jar, which is a
+  parameter: anvl-java-binding now, the pure-Java anvil.java port later (same package `dev.badkraft.anvil`, same docs). `--java` is a jar,
+  or a directory or tarball holding one; the JDK is `--jdk`, else `JAVA_HOME`, else `PATH`. A sample that declares `void main(` is a
+  full program; anything else is a fragment (imports hoisted, column-0 types and methods become static members of a generated
+  class, the rest runs in its `main`), with `setup` / `uses` and `output` blocks as for the other languages. A compile error or a
+  failed run is a FAIL naming the file and line; no `--java` or no `javac` is a SKIP that `--strict` fails (this machine has a JRE
+  only, so the release run needs a JDK). Today no page of `docs/` or `site/` has a Java sample.
+  Each sample gets its own `user.home` and `java.io.tmpdir` (the JVM ignores the HOME override); a javac error shows the first
+  error in full and its doc line (`first error at docs/x.md:42`); an annotation above a column-0 declaration stays with it; text
+  blocks and `void main(` in comments or strings are handled; a fragment may not declare `Sample`. **The Java tests need a JDK
+  (javac) in `JAVA_HOME`; without one they skip, and check-tdd then sees no newly failing RED.** `ANVL_JAVA_JAR` adds two tests
+  against the real jar.
 
 - **The parity ledger and the parity matrix (STANDARDS section 10; tooling and data, no library change).** `conformance/parity-ledger.txt`
   lists, one line per change, every Native change a variant (anvil.js, anvil.py, anvl-py-binding, anvil.net, anvil.java,
