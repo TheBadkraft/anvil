@@ -441,16 +441,20 @@ class ShippedDataTests(unittest.TestCase):
         self.assertTrue(es[0].summary)
         self.assertEqual(sorted(set(k for e in es for k in e.kinds)), sorted(pm.KINDS))
 
-    def test_the_shipped_config_names_the_seven_variants(self):
+    def test_the_shipped_config_names_the_six_variants(self):
         path = os.path.join(HERE, "variants.conf")
         self.assertTrue(os.path.exists(path), path)
         with open(path) as f:
             vs = {v.name: v for v in pm.parse_config(f.read())}
         # anvil.node and anvil.wasm are retired (owner 2026-12-12): none of the two. The Java FFM binding was
-        # renamed anvl-java-binding (JAVA-R0, 2026-12-15); the name anvil.java is the pure port's, not listed yet.
-        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvl-py-binding", "anvil.net", "anvl-java-binding"]))
+        # renamed anvl-java-binding (JAVA-R0, 2026-12-15); the name anvil.java is the pure port's,
+        # listed since its last feature phase (JAVA-P4, FR-2612-anvl-java-008) merged.
+        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvil.java", "anvl-py-binding", "anvil.net", "anvl-java-binding"]))
         self.assertEqual(vs["anvil.js"].kind, "port")
         self.assertEqual(vs["anvil.py"].kind, "port")
+        self.assertEqual(vs["anvil.java"].kind, "port")
+        self.assertEqual(vs["anvil.java"].branch, "master")
+        self.assertEqual(vs["anvl-java-binding"].kind, "binding")
         self.assertEqual(vs["anvl-java-binding"].branch, "master")
         self.assertEqual(vs["anvil.net"].kind, "binding")
 
