@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The pure-Java port anvil.java joins the parity matrix (FR-2612-anvl-java-008, JAVA-P4; tooling and agent docs, no library change).**
+  `scripts/parity/variants.conf` lists `anvil.java  port  ~/Projects/repos/anvil.java master` and drops the "not listed yet" comment,
+  now that all four feature phases (reader, writer, builder, types and schema) are merged. Its pin is Native cd048d5 with 0 of 34
+  ledger entries missing, as for anvil.py, anvl-py-binding and anvl-java-binding; no ledger entry or mirror ticket is needed, since no
+  Native change merged. The config test expects six variants, and STANDARDS section 10 no longer calls the port "under way".
+
 - **JAVA-R0 names (FR-2612-anvl-java-004; tooling and agent docs, no library change).** The Java FFM binding is now `anvl-java-binding`
   (repo, coordinates `dev.badkraft.anvil:anvl-java-binding`, package unchanged); the name `anvil.java` belongs to the new pure-Java port.
   `scripts/parity/variants.conf` lists `anvl-java-binding` (and its test expects it) in place of the old `anvil.java` binding line. The port is
