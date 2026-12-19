@@ -11,6 +11,8 @@ Small inline checks (node -e/-p, python3 -c, bash -n) and version queries stay a
 `make` (no target, no option) is heavy: it runs the default target, which builds; `make -n`, `make -q`
 and `make --version` stay allowed. A `MemoryMax=0`, `infinity`, `max` or empty value limits nothing and
 is not a cap. `env -S "STRING"` and a command named by a `which`/`command -v` substitution are followed.
+An arithmetic expansion `$(( ... ))` runs no command: it is part of its word, not a separator, and its body is not a command
+(a `$( )` or backtick inside it still runs; `$( (cmd) )` and `$((cmd); (cmd2))` are substitutions, not arithmetic).
 There is no allowlist of light scripts: run one under the cap, as the others.
 It is a guardrail against a slip, not a security boundary: aliases, `eval "$x"` and `source`
 are out of scope.
@@ -59,6 +61,9 @@ def split_segments(command):
             cur.append(c)
             i += 1
             cur.append(command[i])
+        elif arithmetic_end(command, i) is not None:
+            i = arithmetic_end(command, i) + 1  # `$(( ))` runs no command: it adds nothing to its word (a `$( )` in it is examined apart)
+            continue
         else:
             m = re.match(SEPARATORS, command[i:])
             if m:
@@ -104,6 +109,18 @@ def _close_paren(text, i):
     return len(text)
 
 
+def arithmetic_end(text, i):
+    """Index of the final `)` of an arithmetic expansion `$(( ... ))` that starts at text[i], else None. It is arithmetic
+    only when the inner `(` closes right before the outer `)` and the body has no `;` or newline: `$( (cmd) )` and
+    `$((cmd); (cmd2))` are command substitutions (bash reads them so), and anything unclear stays one, which is stricter."""
+    if not text.startswith("$((", i):
+        return None
+    inner = _close_paren(text, i + 3)
+    if inner + 1 < len(text) and text[inner + 1] == ")" and not re.search(r"[;\n]", text[i + 3:inner]):
+        return inner + 1
+    return None
+
+
 def substitution_spans(text):
     """[(start, end, body)] of every `$( )` and backtick substitution that the shell will run, `text[start:end]` being the
     whole substitution: outside quotes and inside double quotes, but not inside single quotes or after a backslash."""
@@ -118,6 +135,10 @@ def substitution_spans(text):
             single = True
         elif c == '"':
             double = not double
+        elif c == "$" and arithmetic_end(text, i) is not None:
+            end = arithmetic_end(text, i)  # no command of its own, but a `$( )` or backtick inside it runs
+            out += [(s + i + 3, e + i + 3, b) for s, e, b in substitution_spans(text[i + 3:end - 1])]
+            i = end
         elif c == "$" and text.startswith("(", i + 1):
             end = _close_paren(text, i + 2)
             out.append((i, min(end + 1, len(text)), text[i + 2:end]))
