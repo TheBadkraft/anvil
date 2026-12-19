@@ -171,6 +171,23 @@ WHICH = [
     ("$(which ls) -l", None), ("echo $(which node)", None), ("ls -l $(which node)", None), ("$(which node) -e 1", None),
     ("systemd-run -p MemoryMax=1G -- $(which node) x.js", None),
 ]
+# Arithmetic expansion (BR-2612-anvl-tooling-001): `$(( ... ))` runs no command, so it is part of its word and its parentheses
+# are not separators; a `$( )` inside it, a `;` inside it (bash then reads a command substitution) and `$( (` are still commands.
+ARITHMETIC = [
+    ("systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -- taskset -c 6,7 timeout -s INT 0.$((RANDOM%5+3)) python3 scripts/fuzz.py --mode reader", None),
+    ("systemd-run -p MemoryMax=4G -- node x.js $((1+2))", None), ("systemd-run -p MemoryMax=4G -- python3 y.py --n=$(( 2 * 3 )) --x", None),
+    ("x=$((1 + 2))", None), ("echo $(( 1 + 2 ))", None), ('echo "$((1+2))"', None), ("echo $((a && b || c))", None),
+    ("echo $((python3 x.py))", None), ("echo $((node x.js))", None), ("echo $(( (1+2) * 3 ))", None), ("echo $((1+2)) $((3+4))", None),
+    ("python3 x.py $((1+2))", "python3"), ("$((1+2))python3 x.py", "python3"), ("timeout 0.$((RANDOM%5+3)) python3 x.py", "python3"),
+    ("node $((1+2)).js", "node"),
+    ("echo $((1+2)); python3 x.py", "python3"), ("echo $((1+2)) && node x.js", "node"), ("x=$((1+2)); make all", "make"),
+    ("echo $((1+2)) | node x.js", "node"), ("(echo $((1+2)); npm test)", "npm"), ("echo '$((1))'; python3 x.py", "python3"),
+    ("echo $((1+2)) & python3 x.py", "python3"), ("echo $((1+2))\npython3 x.py", "python3"),
+    ("echo $(( $(python3 x.py) + 1 ))", "python3"), ("echo $(($(node x.js)))", "node"), ('echo "$(( $(make all) + 1 ))"', "make"),
+    ("echo $(( `node x.js` + 1 ))", "node"), ("echo $(( $(which node) ))", None), ("$(( $(echo 1) )) python3 x.py", "python3"),
+    ("echo $( (python3 x.py) )", "python3"), ("echo $( (cd x && npm test) )", "npm"), ("echo $((python3 x.py); (ls))", "python3"),
+    ("echo $((cd x; npm test))", "npm"), ("echo $((ls; node x.js))", "node"), ("echo $( (ls) )", None),
+]
 
 
 class RegressionTable(unittest.TestCase):
@@ -216,6 +233,12 @@ class RegressionTable(unittest.TestCase):
 
     def test_a_command_named_by_which_is_that_command(self):
         self.table(WHICH)
+
+    def test_an_arithmetic_expansion_is_part_of_its_word_and_runs_no_command(self):
+        self.table(ARITHMETIC)
+
+    def test_the_capped_fuzz_command_with_an_arithmetic_timeout_is_allowed(self):
+        self.assertIsNone(run_hook(ARITHMETIC[0][0]))
 
 
 if __name__ == "__main__":
