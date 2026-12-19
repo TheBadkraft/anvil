@@ -107,6 +107,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The memcap hook no longer splits a capped command on the parentheses of `$(( ... ))` (BR-2612-anvl-tooling-001; tooling, no library change).**
+  `.claude/hooks/require-memcap.py` cut `... timeout -s INT 0.$((RANDOM%5+3)) python3 scripts/fuzz.py` after the `))` and refused the rest as an
+  uncapped `python3`. An arithmetic expansion runs no command, so it is now part of its word. A `$( )` or backtick inside it, `$( (cmd) )`,
+  `$((cmd); (cmd2))` and a heavy command after a real separator are still examined and refused. `.claude/hooks/test_require_memcap.py` gains an
+  `ARITHMETIC` table of 35 commands.
 - **Two scripts tests that failed on main (tooling only).** `scripts/parity/test_parity_matrix.py` expected the seven variants after anvil.node and anvil.wasm were retired (217d85f): it now expects the five of `variants.conf`. `scripts/docs/test_check_examples.py` checked that an un-aliased `require('anvil-node')` fails by looking for the module name in the last 300 characters of node's report, which a long scratch path pushes out: it now checks `MODULE_NOT_FOUND`. The `alias` marker itself is still a feature (site/download.html uses it).
 - **BR-2612-anvl-api-001 (behaviour change for failed documents: `anvil_document_find_statement` finds nothing after a failed load).** The
   header always said it returns NULL when the document failed to load, but it answered from the resolver's name map: NULL after a failure of
