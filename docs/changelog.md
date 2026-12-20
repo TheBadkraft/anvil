@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Language reference follows the formal grammar (owner decisions 2026-12-20: "Primitives over Policy"; docs and site copy only, no library
+  change, nothing deployed).** `docs/language-reference.md` and its site copy link `spec/grammar/` (the site copy to the repository) as the
+  precise reference, and state the rules that audit found missing or wrong: `` @` `` (an empty tag) is 4019 in a document, not a legal
+  untagged blob; 4020 has two sources (syntax at the value, resolve at the base name); an unterminated `/*` is reported where it opens in
+  the body and at end of file, category HEADER, in the header; the value starts on the line of `:=` (a break there is 2003; formatters must
+  not wrap there); the last `;` of an object is required; a `//` or `/*` against a bare word or number becomes part of it (leave a space);
+  an attribute value is raw text up to `,` or `]` (`@[k=1 b=2]` is one attribute) and 3014 only follows a flag; `include := 1;` at the top
+  is 3100; every AMP refusal with its code (3100, 4401, 4202, 4003); how the dialect is chosen (shebang, then the case-sensitive text after
+  the last `.` of the path, then AML); the convention that an optional property is written `name := null;`. Rows added to the error table
+  (2003, 3100, 4016, 4017, 4019, 4202, 4401). Pending fixes are described as changing: the `.asl` file without a shebang, the value
+  fragment leniency (`` @` ``, unterminated `/*` after a value) and the writer writing `1.0` as `1`. `docs/dialect-ownership-matrix.md`
+  said `#!anvs` and `.anvs` and that ASL has no base clause; it now says `#!asl` and `.asl`, that only AMP is gated, and what the parser
+  enforces today. Site: the AMP guide lists every AMP refusal (it said there was no dedicated code per construct); the AML guide warns
+  about comments glued to words. Every new sample is executed (see the report).
+
 - **STANDARDS section 10 rule 6: a fix in any variant is checked in every other (owner direction 2026-12-20; agent docs only, no library change).**
   A behaviour fix adds a conformance case, or proposes one, so that every variant runs it.
   A fix to a part each variant builds for itself gets a check ticket in every variant that has that part, closed by a fix or by evidence that the variant is not affected.

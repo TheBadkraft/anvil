@@ -242,3 +242,8 @@ whitespace normalization. `.asString()` returns the content (not the tag).
 
 An unterminated block comment is a parse error
 (`UNTERMINATED_COMMENT`).
+
+Put a space before a comment that follows a bare word or a number. A `//` or `/*` written directly against one is not a
+comment but part of the word (bare words may contain `//`, as in a URL), so `[a//note` and a line break, `, b]` holds the
+element `a//note`. No comment may stand between `:=` and the value or between the value and its `;`. The
+[language reference](language-reference.md) has the details.
