@@ -244,6 +244,12 @@ bool wg_format_double(double value, char out[40]) {
          break;
       }
    }
+   // The reader takes the kind from the spelling: no '.' and no exponent is an integer. An integral
+   // double ("1", "-0", "1000000") keeps ".0", so it reads back as a double with its sign
+   // (BR-2612-anvl-writer-001 W6).
+   if (!strpbrk(out, ".eE")) {
+      strcat(out, ".0");
+   }
    return true;
 }
 

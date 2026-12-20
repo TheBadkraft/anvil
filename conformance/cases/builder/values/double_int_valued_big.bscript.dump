@@ -1,4 +1,4 @@
 anvil-builder-run 1
-emit bytes=30 text="#!aml\n\nv := 9007199254740992;\n"
+emit bytes=32 text="#!aml\n\nv := 9007199254740992.0;\n"
 steps 4
 status ok

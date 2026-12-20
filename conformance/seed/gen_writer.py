@@ -97,6 +97,7 @@ def fmt_double(x):
     for p in (15, 16, 17):
         t = "%.*g" % (p, x)
         if float(t) == x: break
+    if not any(c in t for c in ".eE"): t += ".0"  # an integral double keeps ".0" (BR-2612-anvl-writer-001 W6)
     return t
 def Dbl(x, word=None):
     bits = struct.unpack(">Q", struct.pack(">d", x))[0]
