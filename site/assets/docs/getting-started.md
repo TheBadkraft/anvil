@@ -17,6 +17,9 @@ gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
     -L anvil-v0.14.1-rc-linux-x86_64/lib -lanvil -o your_program
 ```
 
+The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.14.1-rc-linux-x86_64/lib"` to the `gcc` line, or run
+it with `LD_LIBRARY_PATH=anvil-v0.14.1-rc-linux-x86_64/lib ./your_program`.
+
 The opt-in type system (§9) is in the same library. On other platforms, build the library from
 source (`make lib` in the [anvil repo](https://github.com/TheBadkraft/anvil)).
 

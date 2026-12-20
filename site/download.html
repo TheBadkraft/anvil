@@ -52,6 +52,9 @@
       <pre><code>tar -xzf anvil-v0.14.1-rc-linux-x86_64.tar.gz
 gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
     -L anvil-v0.14.1-rc-linux-x86_64/lib -lanvil -o your_program</code></pre>
+      <p style="margin-top: 12px;">The program finds <code>libanvil.so</code> when it runs, so either add
+      <code>-Wl,-rpath,"$PWD/anvil-v0.14.1-rc-linux-x86_64/lib"</code> to the <code>gcc</code> line or run it with
+      <code>LD_LIBRARY_PATH=anvil-v0.14.1-rc-linux-x86_64/lib ./your_program</code>.</p>
     </div>
 
     <h2>JavaScript &mdash; anvil.js, a port (Node and browsers)</h2>
@@ -157,8 +160,11 @@ with AnvilDocument.load("config.anvl") as doc:
 
     <h2>Previous builds &mdash; Node.js<sup>*</sup> and WebAssembly<sup>*</sup> (Unsupported; v0.11.0-rc, no further updates)</h2>
     <p class="lede" style="font-size: 15px;">
-      These two are frozen at v0.11.0-rc and replaced by anvil.js. They stay downloadable at their
-      existing addresses and nothing about them changes.
+      These two are frozen at v0.11.0-rc and replaced by anvil.js. They wrapped the C parser, and every parse result had to cross
+      into JavaScript as a JSON string that was then rebuilt, which cost more than parsing in pure JavaScript.
+      anvil.js runs in Node and browsers with no add-on and no <code>.wasm</code> file.
+      They stay downloadable at their existing addresses as the record, and nothing about them changes
+      (<a href="/docs#Bindings-and-Ports.md">why</a>).
     </p>
     <p class="lede" style="font-size: 15px;">* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.</p>
     <h3>WebAssembly<sup>*</sup> (Unsupported) &mdash; browser, or any JS host</h3>

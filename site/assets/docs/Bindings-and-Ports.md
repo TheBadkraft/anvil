@@ -33,12 +33,16 @@ your own data if speed decides it.
 | anvil.java | port | Java 21+, package `dev.badkraft.anvil` | none | **coming** |
 | .NET (`anvil.net`) | binding | C# and any CLR language, .NET 9+ | yes | [downloadable](/download) |
 | Python (`anvil-py`, `anvl-py-binding`) | binding | Python 3.11+ (`ctypes`) | yes | [downloadable](/download) |
-| `anvl-java-binding` | binding | Java 25 (foreign function API) | yes | **coming** |
+| `anvl-java-binding` | binding | Java 25 (built with JDK 25; its foreign function API needs 22 or later) | yes | **coming** |
 
 **Coming** means built and tested, and not published yet. There is no install command for it on this site until it is.
 
 Two earlier bindings, Node.js and WebAssembly, are **Unsupported**: frozen at v0.11.0-rc and replaced by anvil.js. Their
-v0.11.0-rc downloads stay available at their addresses.
+v0.11.0-rc downloads stay available at their addresses, as the record. See [Why there is no JavaScript or WebAssembly
+binding](#why-there-is-no-javascript-or-webassembly-binding) below.
+
+**Plans.** The priority now is ports for the major language ecosystems, ahead of other work. More bindings will follow,
+including Rust and others on request, as the schedule allows. The .NET binding is available today. No dates are promised.
 
 How to use each downloadable one is in the [Bindings guide](Bindings-Guide.md).
 
@@ -46,6 +50,23 @@ The ports and the bindings for the same language share a public API, name for na
 and anvil.java has the API of the Java binding. You can start with one and move to the other without rewriting your calls.
 (The Python binding's import name changes in its next release, from `anvil` to `anvl_py_binding`, because `anvil` is the
 port's name. The published downloads keep the old name.)
+
+## Why there is no JavaScript or WebAssembly binding
+
+There used to be two: a Node.js native add-on and a WebAssembly build, both wrapping the C parser. Each parse result had to
+cross from C into JavaScript as a JSON string that JavaScript then rebuilt, value by value. That copy and rebuild cost more
+than parsing the same document in pure JavaScript, and the ANVL team's verdict was that it is not worth deploying ANVL on the
+web if JSON is natively faster. So the bridge was dropped and a **port** was written instead.
+
+anvil.js runs in Node and in the browser with no add-on, no `.wasm` file to serve and no platform limit (the native add-on
+was Linux x64 only). It is held to Anvil Native by the same shared tests as every other variant. Measured against the last
+add-on (anvil.js v0.13.1-rc vs anvil-node v0.10.0-rc, time taken, lower is faster), parsing took 0.09x to 0.20x of the time
+and parsing plus reading every value 0.11x to 0.44x; small documents are the exception, where anvil.js is slower, and the
+[Bindings guide](Bindings-Guide.md#known-performance-gaps-backlogged-not-fixed) lists those gaps.
+
+The Node.js add-on and the WebAssembly build are frozen at v0.11.0-rc. Their downloads stay published as the record. A native
+JavaScript route could be reconsidered if a real need appears, such as running a future scripting engine from Node; nothing is
+promised.
 
 ## How every variant produces the same results
 
@@ -149,7 +170,7 @@ Ahead of that release, anvil.js has not yet claimed six listed changes: the opti
 expand (error 4055), sharing an included file by file identity rather than by identical content, what a failed load still
 exposes, looking up a statement in a failed document, element identity, and the order in which a builder reports bad bases.
 Some of its work on them is done and waits for its next release; until its pin moves past them, they are not part of its
-parity claim. `anvil.net` is at v0.14.1-rc and has not claimed nine: those six, plus naming the error code in the public API,
+parity claim. An update of anvil.js is in progress. `anvil.net` is at v0.14.1-rc and has not claimed nine: those six, plus naming the error code in the public API,
 the nesting limit of 256 levels (error 4023), and an include cycle found by file identity. Each variant's pin moves only after
 it passes everything at the newer version.
 

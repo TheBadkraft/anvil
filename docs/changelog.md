@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corpus counts are those of v0.14.1-rc (2039, 854 of 870, 955 of 1009, 561; were the v0.14.0-rc figures); the Bindings guide and
   getting-started follow v0.14.1-rc (`+585`, download names; were v0.13.1-rc, 1,867 cases, a 0.11.0-rc version string); the Python
   download page and guide say the binding imports as `anvl_py_binding` from its next release; the throughput figures are labelled as
-  measured at v0.8.0-rc; the sandbox page no longer promises a WebAssembly sandbox. Nothing is claimed as downloadable that is not:
+  measured at v0.8.0-rc; the sandbox page no longer promises a WebAssembly sandbox. Round 2: the new page says why there is no JavaScript or WebAssembly binding (the JSON copy across the boundary cost more than parsing in pure JavaScript) and what is planned (ports first, more bindings later, no dates); the C-library install line now says how the program finds `libanvil.so`. Nothing is claimed as downloadable that is not:
   anvil.py, anvil.java and anvl-java-binding are marked "coming" with no install line. Executed samples: site 91 passed, 0 failed, 27
   skipped (16 fragments) against the v0.14.1-rc packages; docs 43 passed, 0 failed, 2 skipped (1 fragment) against Native main.
 

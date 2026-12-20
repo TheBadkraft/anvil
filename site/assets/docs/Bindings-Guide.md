@@ -19,7 +19,7 @@ Both are held to the same results, valid objects and error notifications, by sha
 | [WebAssembly](Bindings-Guide.md#webassembly) | binding | Browser, or any JS host | **Unsupported**\*: v0.11.0-rc, no further updates; replaced by anvil.js |
 | [Node.js](Bindings-Guide.md#nodejs) | binding | Node.js (N-API) | **Unsupported**\*: v0.11.0-rc, no further updates; replaced by anvil.js |
 
-\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.
+\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js, because carrying every parse result across the C-to-JavaScript boundary cost more than parsing in pure JavaScript ([why](Bindings-and-Ports.md)). The v0.11.0-rc downloads stay available as the record.
 
 The current release is `v0.14.1-rc`, built from one source tag: the native library, anvil.js,
 .NET and Python. The Node.js and WebAssembly downloads are from `v0.11.0-rc`: they are frozen,
@@ -228,6 +228,9 @@ gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
     -L anvil-v0.14.1-rc-linux-x86_64/lib -lanvil -o your_program
 ```
 
+The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.14.1-rc-linux-x86_64/lib"` to the `gcc` line,
+or run it with `LD_LIBRARY_PATH=anvil-v0.14.1-rc-linux-x86_64/lib ./your_program`.
+
 The library reports `0.14.1-rc+585` from `anvil_get_version()`. `libanvil.so` exports exactly
 the public API and no internal symbols, so it cannot collide with other libraries loaded in the
 same process.
@@ -284,7 +287,7 @@ Full C API reference: see the anvil repo's own `docs/language-reference.md` and
 
 ## WebAssembly
 
-\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.
+\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js, because carrying every parse result across the C-to-JavaScript boundary cost more than parsing in pure JavaScript ([why](Bindings-and-Ports.md)). The v0.11.0-rc downloads stay available as the record.
 
 **[Download anvil-wasm-v0.11.0-rc.tar.gz](/assets/downloads/anvil-wasm-v0.11.0-rc.tar.gz)** — the
 compiled module (`dist/anvil.wasm`, about 160 KB), its Emscripten glue (`dist/anvil.js`), a
@@ -415,7 +418,7 @@ reference. The differences are these:
 
 ## Node.js
 
-\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.
+\* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js, because carrying every parse result across the C-to-JavaScript boundary cost more than parsing in pure JavaScript ([why](Bindings-and-Ports.md)). The v0.11.0-rc downloads stay available as the record.
 
 **[Download anvil-node-v0.11.0-rc-linux-x86_64.tar.gz](/assets/downloads/anvil-node-v0.11.0-rc-linux-x86_64.tar.gz)**
 — a prebuilt N-API addon (native addon, not a from-scratch JS parser) plus its JS-facing

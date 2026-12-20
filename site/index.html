@@ -35,7 +35,8 @@
       <strong>ports</strong>, which are pure-language implementations with no native library (anvil.js for Node and the
       browser today; pure Python and pure Java are coming). Shared tests hold every one of them to the same
       results, so a document parses to the same objects, or fails with the same error, no matter which one reads it.
-      The Node.js<sup>*</sup> and WebAssembly<sup>*</sup> builds are <strong>Unsupported</strong>.
+      The Node.js<sup>*</sup> and WebAssembly<sup>*</sup> builds are <strong>Unsupported</strong>: they were slower than
+      pure JavaScript, which anvil.js now covers (<a href="/docs#Bindings-and-Ports.md">why</a>).
     </p>
     <p style="font-size: 13px;">* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.</p>
 
