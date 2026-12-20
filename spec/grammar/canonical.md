@@ -78,7 +78,7 @@ displays the text sees the change.
 
 | Rewrite | What the dump shows |
 |---|---|
-| Quoted string <-> bare word: `x:="abc";` / `x:=abc;` | `type=STRING` vs `type=BARE` |
+| Quoted string <-> bare word: `x:="abc";` / `x:=abc;` | `type=STRING` vs `type=BARE`. **Convention (owner): prefer bare; quote only when required (section 5).** The kind is what the API reports (`anvil_value_get_type`, `ValueType` in the bindings) |
 | `"1"` <-> `1`, `"true"` <-> `true`, `"null"` <-> `null` | STRING vs NUMERIC, BOOL, NULL |
 | Block form <-> assign form: `a{x:=1;};` / `a:={x:=1;};` | `stmt kind=OBJECT_BLOCK` vs `kind=ASSIGN`. The block form is read-only and **cannot be a base**: `a{x:=1;};b:a:={y:=2;};` is **4052** `ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS`, while `a:={x:=1;};b:a:={y:=2;};` is ok. A `$a` reference to a block-form statement still resolves (`a{x:=1;};c:=$a;` is ok, `public=OBJECT`). A block-form statement may itself have a base (`a:={x:=1;};b:a{y:=2;};` is ok) |
 | Array <-> tuple: `[1,2]` / `(1,2)` | `type=ARRAY` vs `type=TUPLE`. Counts also differ at the edges: `[1]` is ok, `(1)` is 3013 |
@@ -104,9 +104,10 @@ layout. Rules:
    written**, every later element goes on its own line at depth+1, and the closer goes on its own line at the statement's indent
    (corpus: `a := [1, 2,\n   {\n      x := 1;\n   },\n   3,\n   "y"\n];`). An array whose first element is an object starts with
    `[` LF.
-7. Strings are written in double quotes with exactly these escapes: `\"`, `\\`, `\n`, `\t`, `\r`. Every other byte (UTF-8
+7. `anvil_writer_string` writes a string in double quotes with exactly these escapes: `\"`, `\\`, `\n`, `\t`, `\r`. Every other byte (UTF-8
    included) is written as is. Tagged blobs are `@tag` + backtick + bytes + backtick; untagged blobs are a bare backtick pair.
-   Varrefs are `$name`.
+   Varrefs are `$name`. (`anvil_writer_bare` writes a bare literal unquoted; the house convention prefers it where the text is a valid
+   bare literal, section 5. The writer emits whatever the caller chose.)
 8. Numbers: an integer is written in decimal. A double goes through `wg_format_double` (`src/writer/grammar.c:237`): `%.15g`,
    then 16, then 17 digits, the first that reads back to the same double. So `0.3` is `0.3`, `0.1+0.2` is
    `0.30000000000000004`, **an integral double is written as an integer** (`1.0` -> `1`, 1000000.0 -> `1000000`, `-0.0` ->
@@ -134,8 +135,8 @@ limits := {
    ratio := 0.5;
 };
 server : limits @[env=production, region="eu west"] := {
-   host := "example.org";
-   tags := ["a", "b\n", c];
+   host := example.org;
+   tags := [a, "b\n", c];
    point := (1, 2);
    weights := [1.5, -2, 2.25];
    nested := [1,
@@ -156,6 +157,10 @@ The pieces of this layout were also dumped from the writer's own corpus outputs 
 with an object element, an array that begins with an object, include plus module attributes, attributes on a block-form
 statement, and a block-form statement with a base. All parse ok. The document above was written from these rules, not by running
 the writer.
+
+The quotes that remain are required (section 5): `"eu west"` and `"read-only block"` contain a space, and `"b\n"` needs an escape.
+`host` and the first tag are bare (`type=BARE`); a dump of this document and of the same document with those two values quoted
+differs only in `type=STRING` vs `type=BARE` on them.
 
 A writer-emitted attribute value is raw text up to the next `,` or `]` outside double quotes. The writer quotes a value only
 when the caller used `attribute_string`; with `anvil_writer_attribute` the value is emitted as given.
@@ -183,10 +188,10 @@ Rules:
 7. **Shortening changes spelling only** (whitespace, comments, trailing commas). It never removes a statement: a
    `name := null;` property stays (section 5).
 
-The document of section 2, minified (291 bytes against 415; dumped `status ok`, **same tree as the canonical form** at L1):
+The document of section 2, minified (287 bytes against 411; both dumped `status ok`, **same tree as the canonical form** at L1: the two dumps are equal after removing spans and the raw `text=` of collections and `decl=` of the include):
 
 ```
-#!amlinclude"inc.anvl";@[doc]@[version=2]limits:={max:=10;ratio:=0.5;};server:limits@[env=production,region="eu west"]:={host:="example.org";tags:=["a","b\n",c];point:=(1,2);weights:=[1.5,-2,2.25];nested:=[1,{k:=true;},null];key:=@tag`raw bytes`;copy:=$z0;};notes{about:="read-only block";};
+#!amlinclude"inc.anvl";@[doc]@[version=2]limits:={max:=10;ratio:=0.5;};server:limits@[env=production,region="eu west"]:={host:=example.org;tags:=[a,"b\n",c];point:=(1,2);weights:=[1.5,-2,2.25];nested:=[1,{k:=true;},null];key:=@tag`raw bytes`;copy:=$z0;};notes{about:="read-only block";};
 ```
 
 The AMP form is the same: `#!ampa:=1;b:=[1,2];c:=(1,"s");` parses ok.
@@ -226,6 +231,18 @@ All rows were run. "Silent" means the document still parses, but the data is not
 
 ## 5. Choosing the most efficient spelling
 
+**House convention: bare literals** (owner, 2026-12-20): "always opt for `bare.literals` to reduce punctuation noise. use `"`
+when necessary to ensure a string is properly parsed due to characters that might otherwise invalidate a bare literal token."
+So bare is the default spelling of text in new ANVL, and quotes appear only where the list in "When are quotes required?" below
+says they are needed. A bare value and a quoted one are different kinds (BARE vs STRING), not two spellings of one value. The
+kind is visible in `anvil_value_get_type`, in the dump's `type=`, and in the bindings' value types. The text accessors agree:
+`anvil_value_get_bytes` returns the raw span for both, and `anvil_value_get_text` returns the same bytes for a bare word and for
+the quoted string without escapes (`include/anvil_flat.h`, `src/core/anvil_flat.c:634,681`). AnvilSchema does not tell them apart for
+text: a `String` rule, an `enum` rule and the `uuid`, `iso8601_date` and `iso8601_datetime` formats accept both (`src/schema/schema.c:823-825,1019`; conformance
+cases `schema/format/uuid_bare` and `uuid_kinds`, `schema/strings/enum_membership`, `schema/kinds/matrix_string`). No check requires one
+kind. The exception is text that would read back as a number, bool or null: `x:=12;` is NUMERIC and fails a `String` rule, while
+`x:="12";` passes (`schema/kinds/matrix_string`).
+
 **House convention for optional properties** (owner, 2026-12-20): "`null` is a valid value for *any* statement. In the event
 of an optional value in a model, always opt to include the property: `optional := null;`. This ensures that a reader knows the
 property is there and won't inadvertently miss it." `x:=null;` parses at the top level, nested in an object
@@ -238,31 +255,39 @@ Decide in this order:
    a one-line document unless it is last.
 2. **Take L2 only if the consumer does not read the text.** `1.50` -> `1.5`, `007` -> `7` and escape normalisation change the
    text the API returns. Keep the numeric kind: `1e3` -> `1000` and `1.0` -> `1` are not L2.
-3. **Never take L3 without the author's intent.** That includes `"abc"` -> `abc`, block form -> assign form (or the reverse),
-   array <-> tuple, flag <-> `k=true`, `null` <-> absent. An optional property stays as `name := null;`, even when
-   shortening.
+3. **Never take L3 without the author's intent.** That includes block form -> assign form (or the reverse), array <-> tuple,
+   flag <-> `k=true`, `null` <-> absent, and quoted string <-> bare word. An optional property stays as `name := null;`, even
+   when shortening. For text, the house convention above applies: bare is the default spelling for new text, and quotes are used
+   only when required. Converting an existing quoted value is still a kind change (STRING -> BARE), observable as described
+   above. The verified result: a value checked by a `String` rule, an `enum` rule or a `format` passes in both spellings, so the
+   schema outcome does not change for text that is a valid bare literal; it does change for text that reads as a number, bool or
+   null, which therefore stays quoted. If the author quoted a string, keep what the author wrote. Bare literals are the canonical
+   preference: the spelling to recommend when someone asks, and to use when writing new ANVL. Existing quoted values are not
+   unquoted on revision. (owner, 2026-12-20)
 
-### When can a string be written bare?
+### When are quotes required?
 
-Writing `"text"` as a bare word changes the kind (STRING -> BARE) and nothing else, **only if** the text is a valid bare literal
-that the reader reads back as a bare word with the same text. The Native writer's check is `wg_check_bare`
+Bare is the default; text needs quotes when it cannot be a bare literal that the reader reads back as a bare word with the same
+text. (Writing a valid bare literal without quotes changes the kind, STRING -> BARE, and nothing else.) This is the rule that
+was previously stated as "when can a string be written bare?", stated as its inverse. The Native writer's check is `wg_check_bare`
 (`src/writer/grammar.c:197`); it is the same rule as the reader's (`bare`, `bare-start`, `bare-part`, `reserved`, `number` in
-`anvl.ebnf`). All of the following must hold:
+`anvl.ebnf`). Quote the text if **any** of the following holds:
 
-1. The first byte is a letter, `_`, `.`, `/` or a digit (`bare-start`).
-2. Every other byte is a letter, digit, `_`, `-`, `.`, `/`, `:` or `$` (`bare-part`). No space, `,`, `;`, quote, `@`,
-   backtick, bracket, `+`, `=`, `#` or non-ASCII byte. The text must not need an escape, so it has no `\` or `"`.
-3. It is not one of `include`, `import`, `vars` (4018 as a value), and not `true`, `false`, `null` (they would read back as BOOL
-   or NULL).
-4. It is not read as a number: digit-led text that is a complete number (`1`, `1.5`, `1e5`, `007`) reads back as NUMERIC, and a
-   malformed one (`1.`, `1e`, `1e+`, `1.e3`) is an error (5009 or 5008). Digit-led text that is not a number reads back as bare:
-   `1-2`, `1x`, `1_000`, `1.2.3`, `09-02-2026` are BARE.
-5. (The writer's extra, conservative rule.) It does not start with `//` or `/*`. At statement level `x:=//host/share;` is a valid
-   bare word, but inside a collection a leading `//` or `/*` is a comment, so the writer refuses the form everywhere.
+1. Any byte is outside the bare set: ASCII letters, digits, `_`, `-`, `.`, `/`, `:` and `$` (`bare-part`). That means a space,
+   `,`, `;`, a quote, `@`, a backtick, a bracket, `+`, `=`, `#`, or a non-ASCII byte such as `café`.
+2. The first byte is not a letter, `_`, `.`, `/` or a digit (`bare-start`).
+3. The text needs an escape (a newline, a tab, `\` or `"`).
+4. The text would read back as a number, bool or null: `"1"`, `"1e5"`, `"007"`, `"1.5"`, `"true"`, `"false"`, `"null"` (complete
+   numbers read back as NUMERIC; a malformed digit-led text such as `1.`, `1e`, `1e+`, `1.e3` is an error, 5009 or 5008).
+   Digit-led text that is not a number reads back as bare and needs no quotes: `1-2`, `1x`, `1_000`, `1.2.3`, `09-02-2026`.
+5. The text is `include`, `import` or `vars` (4018 as a value).
+6. The text starts with `//` or `/*`: always quote it. At statement level `x:=//host/share;` is a valid bare word, but inside a
+   collection a leading `//` or `/*` is a comment (the Native writer refuses the bare form everywhere).
+7. The bare text would be followed directly by `@` or a backtick (4021, H16): put a `,` or `;` there, or quote the text.
 
 Dumped, each as `x:=<text>;`:
 
-| Text | Reads back as |
+| Text, written unquoted | Reads back as |
 |---|---|
 | `abc`, `a-b`, `a_b1`, `a.b`, `a/b`, `a:b`, `a$b`, `_x`, `.x`, `/x`, `.5` | BARE, same text |
 | `1-2`, `1x`, `1_000`, `1.2.3`, `09-02-2026`, `true-`, `true1`, `nullable`, `Null` | BARE, same text |
@@ -274,5 +299,5 @@ Dumped, each as `x:=<text>;`:
 | `x@y` | error 4021 |
 | `/*a;` | error 4017 at 1:5 (and `x:=[/*a,1];` is 4016: it opens a comment) |
 
-Shorter is not always cheaper: removing the quotes saves two bytes and is an L3 change. If the author wrote a string, keep it a
-string.
+Removing the quotes from a valid bare literal saves two bytes and is an L3 change (STRING -> BARE). For new text the convention
+prefers it; an author's quoted string is kept as written (section 5, item 3).
