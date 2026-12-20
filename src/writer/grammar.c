@@ -258,17 +258,24 @@ bool wg_format_double(double value, char out[40]) {
    if (!isfinite(value)) {
       return false;
    }
+   int n = 0;
    for (int precision = 15; precision <= 17; precision++) {
-      snprintf(out, 40, "%.*g", precision, value);
+      n = snprintf(out, 40, "%.*g", precision, value);
       if (strtod(out, NULL) == value) {
          break;
       }
    }
    // The reader takes the kind from the spelling: no '.' and no exponent is an integer. An integral
    // double ("1", "-0", "1000000") keeps ".0", so it reads back as a double with its sign
-   // (BR-2612-anvl-writer-001 W6).
-   if (!strpbrk(out, ".eE")) {
-      strcat(out, ".0");
+   // (BR-2612-anvl-writer-001 W6). One pass over the n bytes just written, then ".0" at the known end.
+   int i = 0;
+   while (i < n && out[i] != '.' && out[i] != 'e' && out[i] != 'E') {
+      i++;
+   }
+   if (i == n) {
+      out[n] = '.';
+      out[n + 1] = '0';
+      out[n + 2] = '\0';
    }
    return true;
 }
