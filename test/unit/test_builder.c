@@ -131,6 +131,16 @@ static void test_b02b_integral_double_and_attribute_rules(void) {
    TestBit.is_false(anvil_builder_attribute(b, "k", "\"a\\\""), "B02b: attribute value '\"a\\\"' (never closes) refused");
    TestBit.is_true(anvil_builder_attribute(b, "k", "\"a\\\",b\""), "B02b: attribute value '\"a\\\",b\"' accepted");
    anvil_builder_dispose(b);
+
+   b = anvil_builder_new(ANVIL_WRITER_AML);
+   TestBit.is_false(anvil_builder_attribute(b, "k", "a\\,b"), "B02b: attribute value 'a\\,b' refused");
+   TestBit.is_false(anvil_builder_attribute(b, "k", "a\\]b"), "B02b: attribute value 'a\\]b' refused");
+   TestBit.is_false(anvil_builder_attribute_string(b, "k", "a\\", 2), "B02b: attribute string ending in one backslash refused");
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE, anvil_builder_get_error(b),
+                        "B02b: a trailing backslash is INVALID_ATTRIBUTE_VALUE");
+   TestBit.is_false(anvil_builder_attribute_string(b, "k", "a\\\\\\", 4), "B02b: attribute string ending in three backslashes refused");
+   TestBit.is_true(anvil_builder_attribute_string(b, "k", "a\\\\", 3), "B02b: attribute string ending in two backslashes accepted");
+   anvil_builder_dispose(b);
 }
 
 /* ---------------------------------------------------------------------- *

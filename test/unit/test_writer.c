@@ -1488,6 +1488,8 @@ static bool attr_escaped_bracket_ok(anvil_writer w) { return anvil_writer_attrib
 static bool attr_escaped_backslash_closes(anvil_writer w) { return anvil_writer_attribute(w, "k", "\"a\\\\\",b"); }
 static bool attr_backslash_outside_ok(anvil_writer w) { return anvil_writer_attribute(w, "k", "a\\b"); }
 static bool attr_trailing_backslash_in_string(anvil_writer w) { return anvil_writer_attribute(w, "k", "\"a\\"); }
+static bool attr_backslash_comma_outside(anvil_writer w) { return anvil_writer_attribute(w, "k", "a\\,b"); }
+static bool attr_backslash_bracket_outside(anvil_writer w) { return anvil_writer_attribute(w, "k", "a\\]b"); }
 
 static void test_w31_attribute_string_escapes(void) {
    expect_error(ANVIL_WRITER_AML, attr_unclosed_by_escape, ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE,
@@ -1498,6 +1500,10 @@ static void test_w31_attribute_string_escapes(void) {
                 "W31: an escaped backslash closes the string, so the ',' is a delimiter");
    expect_error(ANVIL_WRITER_AML, attr_trailing_backslash_in_string, ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE,
                 "W31: a backslash ending an open string");
+   expect_error(ANVIL_WRITER_AML, attr_backslash_comma_outside, ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE,
+                "W31: a backslash outside a string escapes nothing, so a\\,b ends at the ','");
+   expect_error(ANVIL_WRITER_AML, attr_backslash_bracket_outside, ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE,
+                "W31: a backslash outside a string escapes nothing, so a\\]b ends at the ']'");
    anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
    TestBit.is_true(attr_escaped_quote_comma_ok(w), "W31: \"a\\\",b\" is one string with a ',' inside");
    anvil_writer_dispose(w);
@@ -1507,6 +1513,38 @@ static void test_w31_attribute_string_escapes(void) {
    w = anvil_writer_new(ANVIL_WRITER_AML);
    TestBit.is_true(attr_backslash_outside_ok(w), "W31: a backslash outside a string is ordinary");
    anvil_writer_dispose(w);
+}
+
+/* ---------------------------------------------------------------------- *
+ * W32 - attribute_string text never ends in an odd run of backslashes (BR-2612-anvl-writer-001)
+ * ---------------------------------------------------------------------- *
+ * The text goes between quotes unescaped (a quote in it is refused), so a final backslash would escape
+ * the closing quote and the reader (3100) never sees the string end. An even run is fine.
+ */
+static bool attr_string_text(anvil_writer w, const char *text, size_t len) {
+   return anvil_writer_attribute_string(w, "k", text, len);
+}
+
+static void test_w32_attribute_string_trailing_backslashes(void) {
+   struct { const char *text; size_t len; bool ok; const char *msg; } cases[] = {
+      {"a\\", 2, false, "W32: a\\ (one trailing backslash) is refused"},
+      {"\\", 1, false, "W32: a lone backslash is refused"},
+      {"a\\\\\\", 4, false, "W32: a\\\\\\ (three) is refused"},
+      {"a\\\\", 3, true, "W32: a\\\\ (two) is accepted"},
+      {"a\\\\\\\\", 5, true, "W32: four trailing backslashes are accepted"},
+      {"a\\b", 3, true, "W32: a backslash inside the text is accepted"},
+      {"a\\x", 1, true, "W32: the length decides: a prefix without the backslash is accepted"},
+      {"a\\x", 2, false, "W32: the length decides: a prefix ending in the backslash is refused"},
+   };
+   for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+      anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+      bool ok = attr_string_text(w, cases[i].text, cases[i].len);
+      TestBit.is_equal_int(cases[i].ok, ok, cases[i].msg);
+      if (!cases[i].ok) {
+         TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE, anvil_writer_get_error(w), cases[i].msg);
+      }
+      anvil_writer_dispose(w);
+   }
 }
 
 int main(void) {
@@ -1544,5 +1582,6 @@ int main(void) {
    TestBit.run_ex("W27_block_form_error_messages", NULL, test_w27_block_form_error_messages, th);
    TestBit.run_ex("W30_attribute_value_leading_comment", NULL, test_w30_attribute_value_leading_comment, th);
    TestBit.run_ex("W31_attribute_string_escapes", NULL, test_w31_attribute_string_escapes, th);
+   TestBit.run_ex("W32_attribute_string_trailing_backslashes", NULL, test_w32_attribute_string_trailing_backslashes, th);
    return TestBit.report();
 }

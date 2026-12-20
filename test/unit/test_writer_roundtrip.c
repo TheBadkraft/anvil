@@ -280,6 +280,31 @@ static void test_rt06b_attribute_escaped_quote(void) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * RT06c - an attribute string ending in an even run of backslashes reads back as written
+ * ---------------------------------------------------------------------- */
+static void test_rt06c_attribute_string_even_backslashes(void) {
+   anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+   anvil_writer_statement(w, "s", NULL);
+   TestBit.is_true(anvil_writer_attribute_string(w, "k", "a\\\\", 3), "RT06c: two trailing backslashes accepted");
+   anvil_writer_int(w, 1);
+   anvil_document doc = load_from(w, "RT06c");
+   TestBit.is_not_null(doc, "RT06c: document loaded");
+   if (!doc) {
+      return;
+   }
+   TestBit.is_false(anvil_has_errors(doc), "RT06c: the reader accepts it");
+   anvil_statement s = anvil_document_find_statement(doc, "s");
+   anvil_attribute k = s ? anvil_statement_find_attribute(s, "k") : NULL;
+   TestBit.is_not_null(k, "RT06c: attribute k");
+   if (k) {
+      char buf[32] = {0};
+      anvil_attribute_get_value(k, buf, sizeof buf);
+      TestBit.is_equal_str("\"a\\\\\"", buf, "RT06c: raw attribute text is as written");
+   }
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
  * RT05 - arrays, tuples, nested collections, anonymous objects
  * ---------------------------------------------------------------------- */
 static void test_rt05_collections(void) {
@@ -1366,6 +1391,7 @@ int main(void) {
    TestBit.run_ex("RT04_int_and_double", NULL, test_rt04_int_and_double, th);
    TestBit.run_ex("RT04b_integral_double_keeps_its_kind", NULL, test_rt04b_integral_double_keeps_its_kind, th);
    TestBit.run_ex("RT06b_attribute_escaped_quote", NULL, test_rt06b_attribute_escaped_quote, th);
+   TestBit.run_ex("RT06c_attribute_string_even_backslashes", NULL, test_rt06c_attribute_string_even_backslashes, th);
    TestBit.run_ex("RT05_collections", NULL, test_rt05_collections, th);
    TestBit.run_ex("RT06_attributes_and_base", NULL, test_rt06_attributes_and_base, th);
    TestBit.run_ex("RT07_varref", NULL, test_rt07_varref, th);
