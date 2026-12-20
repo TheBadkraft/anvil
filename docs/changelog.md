@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **STANDARDS section 10 rule 6: a fix in any variant is checked in every other (owner direction 2026-12-20; agent docs only, no library change).**
+  A behaviour fix adds a conformance case, or proposes one, so that every variant runs it.
+  A fix to a part each variant builds for itself gets a check ticket in every variant that has that part, closed by a fix or by evidence that the variant is not affected.
+  The fix stays unresolved until every variant is accounted for.
+
 - **The pure-Java port anvil.java joins the parity matrix (FR-2612-anvl-java-008, JAVA-P4; tooling and agent docs, no library change).**
   `scripts/parity/variants.conf` lists `anvil.java  port  ~/Projects/repos/anvil.java master` and drops the "not listed yet" comment,
   now that all four feature phases (reader, writer, builder, types and schema) are merged. Its pin is Native cd048d5 with 0 of 34

@@ -271,3 +271,16 @@ covers Node and the browser); they are not variants, get no mirror tickets, and 
    never a silent gap.
 5. **Releases state parity.** A Native release's notes carry the matrix at its tag. A variant release names its
    Native tag and passes everything there (section 9 rule 1).
+6. **A fix in any variant is checked in every other.** Owner direction 2026-12-20: "any fixes in one paradigm are
+   tested against in the others". Rules 2-4 cover Native changes. This rule covers a defect found and fixed anywhere:
+   in Native, a port, a binding, or a harness or tool that several variants each have their own copy of.
+   - **Behaviour defects.** These concern what a reader, writer, builder or schema accepts, rejects, reports
+     (code, category, position, message) or produces. The fix adds a case to Native's conformance corpus, so that
+     every variant runs it. A fix made outside Native comes with a proposed case, and the Principal Engineer
+     schedules it. Every variant that fails the case gets a mirror ticket.
+   - **Defects in a shared design.** These are in a part that each variant builds for itself: an API layer, the
+     failed-document contract, a fuzz driver, a test harness, packaging. The Principal Engineer files a check
+     ticket in every variant that has that part, with the reproduction. Each variant either fixes it test-first or
+     closes the ticket with evidence that it is not affected: the reproduction it ran and the result.
+   - **Closing the loop.** The fix's resolution lists every variant and its result: covered by corpus case X,
+     mirror ticket Y, or not affected (with the evidence). A fix is not resolved while any variant is unaccounted for.
