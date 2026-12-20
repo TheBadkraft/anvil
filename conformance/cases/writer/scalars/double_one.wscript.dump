@@ -1,4 +1,4 @@
 anvil-writer-run 1
 steps 4
 status ok
-output bytes=15 text="#!aml\n\nd := 1;\n"
+output bytes=17 text="#!aml\n\nd := 1.0;\n"

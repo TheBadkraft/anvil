@@ -72,11 +72,25 @@ anvil_writer_err_code wg_check_attribute_value(const char *v) {
    if (n == 0 || v[0] == '$' || v[0] == '[' || v[0] == '(' || v[0] == '{' || v[0] == '`' || v[0] == '@' || v[0] == ' ' || v[0] == '\t' || v[n - 1] == ' ' || v[n - 1] == '\t') {
       return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
    }
+   // the reader skips a comment right after '=', so a value starting with one is lost or an error
+   // (BR-2612-anvl-writer-001 W1)
+   if (v[0] == '/' && (v[1] == '/' || v[1] == '*')) {
+      return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+   }
    bool in_string = false;
    for (size_t i = 0; i < n; i++) {
       char c = v[i];
       if (c == '\n' || c == '\r') {
          return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+      }
+      if (in_string && c == '\\') {
+         // as the reader's scan: inside a string a backslash escapes the next character, so an escaped
+         // quote neither closes the string nor opens one (BR-2612-anvl-writer-001 W2)
+         i++;
+         if (i < n && (v[i] == '\n' || v[i] == '\r')) {
+            return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+         }
+         continue;
       }
       if (c == ANVL_TOK_QUOTE) {
          in_string = !in_string;
@@ -96,7 +110,13 @@ anvil_writer_err_code wg_check_attribute_text(const char *text, size_t length) {
          return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
       }
    }
-   return ANVIL_WRITER_OK;
+   // The text goes between quotes as it is (a quote in it is refused, never escaped), so an odd run of
+   // trailing backslashes would escape the closing quote and the reader would never see the string end.
+   size_t trailing = 0;
+   while (trailing < length && text[length - 1 - trailing] == '\\') {
+      trailing++;
+   }
+   return trailing & 1 ? ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE : ANVIL_WRITER_OK;
 }
 
 anvil_writer_err_code wg_check_include_path(const char *path) {
@@ -238,11 +258,24 @@ bool wg_format_double(double value, char out[40]) {
    if (!isfinite(value)) {
       return false;
    }
+   int n = 0;
    for (int precision = 15; precision <= 17; precision++) {
-      snprintf(out, 40, "%.*g", precision, value);
+      n = snprintf(out, 40, "%.*g", precision, value);
       if (strtod(out, NULL) == value) {
          break;
       }
+   }
+   // The reader takes the kind from the spelling: no '.' and no exponent is an integer. An integral
+   // double ("1", "-0", "1000000") keeps ".0", so it reads back as a double with its sign
+   // (BR-2612-anvl-writer-001 W6). One pass over the n bytes just written, then ".0" at the known end.
+   int i = 0;
+   while (i < n && out[i] != '.' && out[i] != 'e' && out[i] != 'E') {
+      i++;
+   }
+   if (i == n) {
+      out[n] = '.';
+      out[n + 1] = '0';
+      out[n + 2] = '\0';
    }
    return true;
 }

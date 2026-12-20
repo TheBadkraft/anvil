@@ -97,6 +97,7 @@ def fmt_double(x):
     for p in (15, 16, 17):
         t = "%.*g" % (p, x)
         if float(t) == x: break
+    if not any(c in t for c in ".eE"): t += ".0"  # an integral double keeps ".0" (BR-2612-anvl-writer-001 W6)
     return t
 def Dbl(x, word=None):
     bits = struct.unpack(">Q", struct.pack(">d", x))[0]
@@ -541,14 +542,15 @@ for w in ("true", "false", "null", "include", "import", "vars"):
 err(R, "key_null", "AML", ["attribute NULL NULL"], E("INVALID_ARGUMENT"))
 err(R, "string_key_null", "AML", ["attribute_string NULL \"x\""], E("INVALID_ARGUMENT"))
 err(R, "string_key_bad", "AML", ["attribute_string \"1a\" \"x\""], E("INVALID_IDENTIFIER"))
-for i, v in enumerate(["", "a,b", "a]b", "a,", "]", ",", "$x", "[1]", "(1, 2)", "{x}", "`x`", "@t", " a", "a ", "\ta", "a\t", "a\nb", "a\rb", "\"open", "a\"b", "\"a\"\"", "x\"y\"z\"w", "a\"b,c"]):
+for i, v in enumerate(["", "a,b", "a]b", "a,", "]", ",", "$x", "[1]", "(1, 2)", "{x}", "`x`", "@t", " a", "a ", "\ta", "a\t", "a\nb", "a\rb", "\"open", "a\"b", "\"a\"\"", "x\"y\"z\"w", "a\"b,c", "//v", "/*c*/v", "/*v", "\"a\\\"", "\"a\\\"b", "\"a\\\\\",b", "a\\,b", "a\\]b"]):
     err(R, "bad_value_%02d" % i, "AML", ["attribute \"k\" %s" % q(v)], E("INVALID_ATTRIBUTE_VALUE"), desc="value %s" % dq(v))
-for i, v in enumerate(["a", "1", "\"a b\"", "\"a,b\"", "\"a]b\"", "a=b", "a\"b c\"", "\"\"", "x y", "a;b", "a:b", "a.b-c", "\u00e9", "a`b", "a$b", "-1", "a@b", "a#b", "a(b", "a{b", "a[b"]):
+for i, v in enumerate(["a", "1", "\"a b\"", "\"a,b\"", "\"a]b\"", "a=b", "a\"b c\"", "\"\"", "x y", "a;b", "a:b", "a.b-c", "\u00e9", "a`b", "a$b", "-1", "a@b", "a#b", "a(b", "a{b", "a[b", "a//b", "/x", "\"//v\"", "\"a\\\",b\"", "\"a\\\"]b\"", "\"a\\\\\"", "a\\b"]):
     doc(R, "good_value_%02d" % i, "AML", [], header=b"@[k=" + v.encode() + b"]\n", pre=["attribute \"k\" %s" % q(v)], desc="value %s" % dq(v))
-for i, v in enumerate(["a\"b", "a\nb", "a\rb", "\"", "\n"]):
+for i, v in enumerate(["a\"b", "a\nb", "a\rb", "\"", "\n", "a\\", "\\", "a\\\\\\"]):
     err(R, "bad_string_value_%02d" % i, "AML", ["attribute_string \"k\" %s" % q(v)], E("INVALID_ATTRIBUTE_VALUE"), desc="text %s" % dq(v))
 err(R, "string_null_len3", "AML", ["attribute_string \"k\" NULL 3"], E("INVALID_ARGUMENT"))
 raw(R, "string_null_len0", "AML", ['attribute_string "k" NULL', "finish"], lambda n: ([], 3, 0, HDR["AML"] + b'@[k=""]\n'))
+raw(R, "string_even_backslashes", "AML", ['attribute_string "k" "a\\\\\\\\"', "finish"], lambda n: ([], 3, 0, HDR["AML"] + b'@[k="a\\\\"]\n'), desc="an even run of trailing backslashes does not escape the closing quote")
 raw(R, "string_len_prefix", "AML", ['attribute_string "k" "abc\\"d" 3', "finish"], lambda n: ([], 3, 0, HDR["AML"] + b'@[k="abc"]\n'), desc="a prefix before the quote is fine")
 err(R, "state_after_value", "AML", ['statement "a" NULL', "int 1", 'attribute "k" NULL'], E("STATE"))
 err(R, "state_after_statements", "AML", ['statement "a" NULL', "int 1", "finish", 'attribute "k" NULL'], E("STATE"))

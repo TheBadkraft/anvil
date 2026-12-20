@@ -219,6 +219,92 @@ static void test_rt04_int_and_double(void) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * RT04b - an integral double reads back as a double, not an integer (BR-2612-anvl-writer-001 W6)
+ * ---------------------------------------------------------------------- */
+static void test_rt04b_integral_double_keeps_its_kind(void) {
+   const double doubles[] = {1.0, -1.0, 0.0, -0.0, 1e6, 100.0, 9007199254740992.0, -2.5e10, 1e300, 0.1};
+   anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+   char name[16];
+   for (size_t i = 0; i < sizeof doubles / sizeof *doubles; i++) {
+      snprintf(name, sizeof name, "d%zu", i);
+      anvil_writer_statement(w, name, NULL);
+      TestBit.is_true(anvil_writer_double(w, doubles[i]), name);
+   }
+   anvil_document doc = load_from(w, "RT04b");
+   TestBit.is_not_null(doc, "RT04b: document loaded");
+   if (!doc) {
+      return;
+   }
+   for (size_t i = 0; i < sizeof doubles / sizeof *doubles; i++) {
+      snprintf(name, sizeof name, "d%zu", i);
+      anvil_value v = value_of(doc, name);
+      TestBit.is_not_null(v, name);
+      if (!v) {
+         continue;
+      }
+      anvil_numeric_t n = anvil_value_get_numeric(v);
+      TestBit.is_false(n.is_integral, name);
+      TestBit.is_false(n.overflowed, name);
+      TestBit.is_true(n.as_double == doubles[i], name);
+      TestBit.is_equal_int(signbit(doubles[i]) != 0, signbit(n.as_double) != 0, name);
+   }
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * RT06b - an attribute string with an escaped quote reads back as written (BR-2612-anvl-writer-001 W2)
+ * ---------------------------------------------------------------------- */
+static void test_rt06b_attribute_escaped_quote(void) {
+   const char *raw = "\"a\\\",b\"";
+   anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+   anvil_writer_statement(w, "s", NULL);
+   TestBit.is_true(anvil_writer_attribute(w, "k", raw), "RT06b: the writer accepts an escaped quote");
+   anvil_writer_attribute(w, "after", "ok");
+   anvil_writer_int(w, 1);
+   anvil_document doc = load_from(w, "RT06b");
+   TestBit.is_not_null(doc, "RT06b: document loaded");
+   if (!doc) {
+      return;
+   }
+   TestBit.is_false(anvil_has_errors(doc), "RT06b: the reader accepts it");
+   anvil_statement s = anvil_document_find_statement(doc, "s");
+   anvil_attribute k = s ? anvil_statement_find_attribute(s, "k") : NULL;
+   TestBit.is_not_null(k, "RT06b: attribute k");
+   if (k) {
+      char buf[64] = {0};
+      anvil_attribute_get_value(k, buf, sizeof buf);
+      TestBit.is_equal_str(raw, buf, "RT06b: raw attribute text is as written");
+   }
+   TestBit.is_not_null(s ? anvil_statement_find_attribute(s, "after") : NULL, "RT06b: the next attribute survives");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * RT06c - an attribute string ending in an even run of backslashes reads back as written
+ * ---------------------------------------------------------------------- */
+static void test_rt06c_attribute_string_even_backslashes(void) {
+   anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+   anvil_writer_statement(w, "s", NULL);
+   TestBit.is_true(anvil_writer_attribute_string(w, "k", "a\\\\", 3), "RT06c: two trailing backslashes accepted");
+   anvil_writer_int(w, 1);
+   anvil_document doc = load_from(w, "RT06c");
+   TestBit.is_not_null(doc, "RT06c: document loaded");
+   if (!doc) {
+      return;
+   }
+   TestBit.is_false(anvil_has_errors(doc), "RT06c: the reader accepts it");
+   anvil_statement s = anvil_document_find_statement(doc, "s");
+   anvil_attribute k = s ? anvil_statement_find_attribute(s, "k") : NULL;
+   TestBit.is_not_null(k, "RT06c: attribute k");
+   if (k) {
+      char buf[32] = {0};
+      anvil_attribute_get_value(k, buf, sizeof buf);
+      TestBit.is_equal_str("\"a\\\\\"", buf, "RT06c: raw attribute text is as written");
+   }
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
  * RT05 - arrays, tuples, nested collections, anonymous objects
  * ---------------------------------------------------------------------- */
 static void test_rt05_collections(void) {
@@ -1303,6 +1389,9 @@ int main(void) {
    TestBit.run_ex("RT02_string_escapes", NULL, test_rt02_string_escapes, th);
    TestBit.run_ex("RT03_edge_tokens", NULL, test_rt03_edge_tokens, th);
    TestBit.run_ex("RT04_int_and_double", NULL, test_rt04_int_and_double, th);
+   TestBit.run_ex("RT04b_integral_double_keeps_its_kind", NULL, test_rt04b_integral_double_keeps_its_kind, th);
+   TestBit.run_ex("RT06b_attribute_escaped_quote", NULL, test_rt06b_attribute_escaped_quote, th);
+   TestBit.run_ex("RT06c_attribute_string_even_backslashes", NULL, test_rt06c_attribute_string_even_backslashes, th);
    TestBit.run_ex("RT05_collections", NULL, test_rt05_collections, th);
    TestBit.run_ex("RT06_attributes_and_base", NULL, test_rt06_attributes_and_base, th);
    TestBit.run_ex("RT07_varref", NULL, test_rt07_varref, th);

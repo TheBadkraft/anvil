@@ -102,6 +102,48 @@ static void test_b02_scalars(void) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * B02b - an integral double keeps a '.0'; attribute values follow the reader (BR-2612-anvl-writer-001)
+ * ---------------------------------------------------------------------- */
+static void test_b02b_integral_double_and_attribute_rules(void) {
+   anvil_builder b = anvil_builder_new(ANVIL_WRITER_AML);
+   ADD(b, "one", anvil_builder_double(b, 1.0));
+   ADD(b, "neg", anvil_builder_double(b, -1.0));
+   ADD(b, "nz", anvil_builder_double(b, -0.0));
+   ADD(b, "mil", anvil_builder_double(b, 1e6));
+   ADD(b, "big", anvil_builder_double(b, 1e300));
+   ADD(b, "tenth", anvil_builder_double(b, 0.1));
+   expect_emit(b,
+               "#!aml\n\n"
+               "one := 1.0;\n"
+               "neg := -1.0;\n"
+               "nz := -0.0;\n"
+               "mil := 1000000.0;\n"
+               "big := 1e+300;\n"
+               "tenth := 0.1;\n",
+               "B02b: an integral double keeps its '.0'");
+   anvil_builder_dispose(b);
+
+   b = anvil_builder_new(ANVIL_WRITER_AML);
+   TestBit.is_false(anvil_builder_attribute(b, "k", "//v"), "B02b: attribute value '//v' refused");
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE, anvil_builder_get_error(b),
+                        "B02b: '//v' is INVALID_ATTRIBUTE_VALUE");
+   TestBit.is_false(anvil_builder_attribute(b, "k", "/*c*/v"), "B02b: attribute value '/*c*/v' refused");
+   TestBit.is_false(anvil_builder_attribute(b, "k", "\"a\\\""), "B02b: attribute value '\"a\\\"' (never closes) refused");
+   TestBit.is_true(anvil_builder_attribute(b, "k", "\"a\\\",b\""), "B02b: attribute value '\"a\\\",b\"' accepted");
+   anvil_builder_dispose(b);
+
+   b = anvil_builder_new(ANVIL_WRITER_AML);
+   TestBit.is_false(anvil_builder_attribute(b, "k", "a\\,b"), "B02b: attribute value 'a\\,b' refused");
+   TestBit.is_false(anvil_builder_attribute(b, "k", "a\\]b"), "B02b: attribute value 'a\\]b' refused");
+   TestBit.is_false(anvil_builder_attribute_string(b, "k", "a\\", 2), "B02b: attribute string ending in one backslash refused");
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE, anvil_builder_get_error(b),
+                        "B02b: a trailing backslash is INVALID_ATTRIBUTE_VALUE");
+   TestBit.is_false(anvil_builder_attribute_string(b, "k", "a\\\\\\", 4), "B02b: attribute string ending in three backslashes refused");
+   TestBit.is_true(anvil_builder_attribute_string(b, "k", "a\\\\", 3), "B02b: attribute string ending in two backslashes accepted");
+   anvil_builder_dispose(b);
+}
+
+/* ---------------------------------------------------------------------- *
  * B03 - collections and objects: W06's layout, built bottom-up
  * ---------------------------------------------------------------------- */
 static void test_b03_collections(void) {
@@ -1492,6 +1534,7 @@ static void test_b33_inherited_references_are_not_copied(void) {
 int main(void) {
    TestBit.run_ex("B01_lifecycle", NULL, test_b01_lifecycle, th);
    TestBit.run_ex("B02_scalars", NULL, test_b02_scalars, th);
+   TestBit.run_ex("B02b_integral_double_and_attribute_rules", NULL, test_b02b_integral_double_and_attribute_rules, th);
    TestBit.run_ex("B03_collections", NULL, test_b03_collections, th);
    TestBit.run_ex("B04_header_attributes_base", NULL, test_b04_header_attributes_base, th);
    TestBit.run_ex("B05_amp", NULL, test_b05_amp, th);
