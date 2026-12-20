@@ -10,9 +10,9 @@ ASL's own `import` (formerly `using`) reflect a settled rename — see `FR-2609-
 ## Core Policy
 
 - Explicit dialect capability checks are required for dialect-owned features.
-- If no shebang or other dialect clue is present, dialect defaults to **AML** (pivoted from the pre-rebuild stance of defaulting to ASL — ASL must now be declared explicitly via shebang `#!asl` or a `.anvs` file extension). This matches the current implementation (`src/core/files.c`, `src/core/source.c`).
+- If no shebang or other dialect clue is present, dialect defaults to **AML** (pivoted from the pre-rebuild stance of defaulting to ASL — ASL must now be declared explicitly via shebang `#!asl` or a `.asl` file extension). This matches the current implementation (`src/core/files.c`, `src/core/source.c`).
 - AML keeps module-definition composition features: inheritance and anonymous blocks.
-- **ANVL/AnvilScript boundary**: top-level ANVL owns the document structure and the function declaration *signature* (`foo (a, b, c) => { ... }`). AnvilScript owns only the imperative body inside `{ ... }`. The ASL runtime receives the body as a source slice plus a validated parameter list; it does not re-parse the signature. If a `#!anvs` / `.anvs` document contains no function declarations, the AnvilScript Engine is never activated and the source is parsed as ANVL with ASL dialect features (`$` var-refs, interpolation, `vars`, `import`).
+- **ANVL/AnvilScript boundary**: top-level ANVL owns the document structure and the function declaration *signature* (`foo (a, b, c) => { ... }`). AnvilScript owns only the imperative body inside `{ ... }`. The ASL runtime receives the body as a source slice plus a validated parameter list; it does not re-parse the signature. If a `#!asl` / `.asl` document contains no function declarations, the AnvilScript Engine is never activated and the source is parsed as ANVL with ASL dialect features (`$` var-refs, interpolation, `vars`, `import`).
 - Mentions of AMP+ should be minimal in core docs and code comments.
 - AMP+ is treated as a constrained extension profile of AMP for government-use contexts.
 
@@ -27,9 +27,27 @@ ASL's own `import` (formerly `using`) reflect a settled rename — see `FR-2609-
 | interpolation (`$"...{...}"`) | No | Yes (owner) | No | Dynamic string interpolation; gate by dialect. |
 | function declarations | No | Yes (owner) | No | ANVL parses the signature; ASL owns the body inside `{ ... }`. |
 | function-body statements | No | Yes (owner) | No | `var`, assignment, `if`/`for`/`while`, `return`, expressions, etc. |
-| inheritance/base clause | Yes (owner) | No | No | Remains integral to AML module composition. |
+| inheritance/base clause | Yes (owner) | Yes (shared: parsed as in AML) | No | Remains integral to AML module composition. Only AMP is gated: an ASL document may have a base clause (`x : b := { ... };`), and AMP refuses it with 3100. |
 | anonymous blocks | Yes (owner) | Yes (shared) | No | Previously AML-only; now allowed in ASL as an expression/declaration form. |
 | module attributes (`@[...]`) | Yes | Yes (shared) | No | Supported in ASL; keep explicit check and error text per dialect. |
+
+## What the Code Does Today
+
+The ownership rows above are the policy. This is what the parser enforces now (the formal statement is constraints C26 and C27 of
+[`spec/grammar/anvl.ebnf`](../spec/grammar/anvl.ebnf)):
+
+- **Only AMP is gated.** AML and ASL parse the same core grammar: no core rule is ASL-gated apart from the function declaration.
+  AMP refuses attribute blocks, base clauses, the block form, object values, `$` references and `include` (3100, 4401 and 4202;
+  the full list is in the language reference, section 11).
+- **`import` and `vars` are reserved words in every dialect.** The core parser refuses them as names and as bare values (4003,
+  4018) whatever the dialect. The ASL ownership of `import`, `vars`, interpolation and dynamic `$` is design, not enforcement.
+- **ASL needs AnvilScript.** `#!asl` in a build without AnvilScript (the default) is 2012. In a build with it, the one extra
+  statement form is the function declaration `name (params) => { body };`; with any other dialect it is 3100.
+- **Shebang, then extension, then AML.** The hint is the text after the last `.` of the whole path, compared exactly and
+  case-sensitively: `.amp`, `.asl`, `.aml`, `.anvl`; anything else (`.AMP`, `.txt`, no `.`) is AML, and so is a buffer.
+- **Changing (BR-2612-anvl-parser-002):** a file named `*.asl` with no shebang is today read as ASL and parses as AML in a build
+  without AnvilScript, with no error. It will be refused in those builds, as the shebang is. This is not the intended behaviour,
+  only the current one.
 
 ## Implementation Guardrails
 

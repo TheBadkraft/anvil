@@ -32,23 +32,35 @@ value-position restriction on `vars`/`include`/`import`.
 
 AMP isn't AML-minus-features by convention; each of these is actively
 rejected the instant the parser sees it. AMP has no grammar for them, so the parser
-stops at the first token it can't place and reports
-`ANVL_ERR_PARSER_UNEXPECTED_TOKEN` (3100); there is no dedicated code per construct.
+stops at the first token it can't place. Most are
+`ANVL_ERR_PARSER_UNEXPECTED_TOKEN` (3100); `include` and non-scalar collection elements have codes of their own.
+The formal list is constraint C26 of the
+[grammar](https://github.com/TheBadkraft/anvil/blob/main/spec/grammar/anvl.ebnf).
 
 | Construct | Rejected with |
 |---|---|
-| Objects (`{ ... }`) in value position | 3100 `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` |
-| `$` VarRef | 3100 `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` |
-| Attributes (`@[...]`), module-level or per-statement | 3100 `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` |
-| Inheritance (`Child : Base := ...`) | 3100 `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` |
+| Objects (`{ ... }`) as a statement's value | 3100 `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` |
+| The block form (`name { ... };`) | 3100 |
+| `$` VarRef, as a statement's value or as an element | 3100 |
+| Attributes (`@[...]`), module-level or per-statement | 3100 |
+| Inheritance (`Child : Base := ...`) | 3100 |
+| A non-scalar element of an array or tuple (`[{...}]`, `[[1]]`, `[(1, 2)]`) | 4401 `ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR` |
+| `include` in the header | 4202 `ANVL_ERR_INCLUDE_AMP_FORBIDDEN` |
+| `include` after the first statement | 4003 `ANVL_ERR_PARSER_IDENTIFIER_IS_KEYWORD` (a keyword, as in AML) |
 
-Each of these documents is rejected with 3100 (the parser stops at the first error, so each is its
+Each of these documents is rejected with the code shown (the parser stops at the first error, so each is its
 own document):
 
 <!-- example: error 3100 -->
 ```anvl
 #!amp
 bad := { x := 1; };   // an object
+```
+
+<!-- example: error 3100 -->
+```anvl
+#!amp
+bad { x := 1; };      // the block form
 ```
 
 <!-- example: error 3100 -->
@@ -68,6 +80,13 @@ ok := 1;
 ```anvl
 #!amp
 Child : Base := 1;    // inheritance
+```
+
+<!-- example: error 4202 -->
+```anvl
+#!amp
+include "other.anvl"; // an include
+ok := 1;
 ```
 
 ## Scalar-only collections — no nesting, ever
