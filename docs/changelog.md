@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`spec/grammar/canonical.md`: prefer bare literals, and quote only when required (owner convention 2026-12-20; specification only).**
+  BARE and STRING are distinct kinds in the value type and the dump. AnvilSchema treats them alike for text (a String rule accepts STRING, BARE and BLOB; enum accepts STRING and BARE), so unquoting a valid bare literal never changes a schema outcome.
+  Existing quoted values are not unquoted on revision.
+
 - **Language reference follows the formal grammar (owner decisions 2026-12-20: "Primitives over Policy"; docs and site copy only, no library
   change, nothing deployed).** `docs/language-reference.md` and its site copy link `spec/grammar/` (the site copy to the repository) as the
   precise reference, and state the rules that audit found missing or wrong: `` @` `` (an empty tag) is 4019 in a document, not a legal
