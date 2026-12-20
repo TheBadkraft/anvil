@@ -503,6 +503,16 @@ anvl_result anvl_parse_value_fragment(module_document doc, anvl_value *out_value
       Source.consume(src, 1); // tolerated, never required — a fragment isn't a statement
       Source.skip_whitespace_and_comments(src);
    }
+   // As strict as a document (parse_source ends the same way): an error the parser recorded and
+   // carried on from (an unterminated block comment, an untagged '@', a keyword word) fails the
+   // fragment. The list holds only the first recorded error (anvl_error_set), the one a document
+   // reports for the same text, so it is also what a later failure below reports.
+   if (Source.has_errors(src)) {
+      if (out_err_code) {
+         *out_err_code = last_context_error(doc);
+      }
+      return ANVL_RES_ERR;
+   }
    if (!Source.is_eof(src)) {
       parser_set_error(src, ANVL_ERR_PARSER_UNEXPECTED_TOKEN);
       if (out_err_code) {
