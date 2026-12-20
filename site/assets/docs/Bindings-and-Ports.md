@@ -108,7 +108,7 @@ becomes a new corpus case before the bug is fixed, so no variant can regress on 
 differences on the recorded seeds and on a fresh run.
 
 The fuzzer is itself tested: the Python and Java ports' suites plant known faults in a scratch copy (a wrong column, a lost digit, an
-error code one too high) and requires the fuzzer to find and shrink every one.
+error code one too high) and require the fuzzer to find and shrink every one.
 
 ### 4. Surface tests that hold a port to its binding's public API
 
