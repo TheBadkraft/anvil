@@ -167,7 +167,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`is_integral` false) with the sign of -0.0. An attribute value starting with `//` or `/*` is refused with
   `ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE` (the reader skips a comment right after `=`, so such a value was lost or a 3100/4016). Attribute
   strings track backslash escapes as the reader does: `"a\"` (never closes) is now refused, and `"a\",b"` (one string) is now accepted.
-  Corpus: 25 writer and builder dumps and 2 writer-script runs change only in the integral spelling; 13 new writer cases pin the attribute
+  A backslash outside a string escapes nothing, so `a\,b` and `a\]b` stay refused. `anvil_writer_attribute_string` and the builder refuse text
+  ending in an odd run of backslashes (`a\` was written as the unclosed `@[k="a\"]`, a 3100); an even run (`a\\`) is accepted. The attribute
+  string is never escaped, so refusing matches how it already treats a quote.
+  Corpus: 25 writer and builder dumps and 2 writer-script runs change only in the integral spelling; 19 new writer cases pin the attribute
   rules; the generator's model follows. Anything reading or diffing writer output byte for byte sees the `.0`.
 
 - **The merge guard asks for the adapter check-tdd itself picks (BR-2612-anvl-tooling-004; tooling, no library change).**
