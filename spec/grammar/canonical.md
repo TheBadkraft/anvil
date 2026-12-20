@@ -83,7 +83,7 @@ displays the text sees the change.
 | Block form <-> assign form: `a{x:=1;};` / `a:={x:=1;};` | `stmt kind=OBJECT_BLOCK` vs `kind=ASSIGN`. The block form is read-only and **cannot be a base**: `a{x:=1;};b:a:={y:=2;};` is **4052** `ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS`, while `a:={x:=1;};b:a:={y:=2;};` is ok. A `$a` reference to a block-form statement still resolves (`a{x:=1;};c:=$a;` is ok, `public=OBJECT`). A block-form statement may itself have a base (`a:={x:=1;};b:a{y:=2;};` is ok) |
 | Array <-> tuple: `[1,2]` / `(1,2)` | `type=ARRAY` vs `type=TUPLE`. Counts also differ at the edges: `[1]` is ok, `(1)` is 3013 |
 | Attribute flag <-> `k=true`: `x@[k]:=1;` / `x@[k=true]:=1;` | `attr key="k" raw="" flag=1` vs `raw="true" flag=0` with a BOOL value. `x@[k=]:=1;` is also a flag; `x@[k="true"]:=1;` is a STRING |
-| `null` <-> absent: `x:=null;y:=1;` / `y:=1;` | `x` is a statement with `type=NULL`; in the other document it does not exist |
+| `null` <-> absent: `x:=null;y:=1;` / `y:=1;` | `x` is a statement with `type=NULL`; in the other document it does not exist. **Convention (owner): write an optional property as `name := null;`; never drop it. An explicit null tells the reader the property exists (section 5).** |
 | `1e3` <-> `1000`, `1.0` <-> `1` | `kind=float` vs `kind=integer` |
 | Changing a bare word's characters, or an escape `\q` -> `q` | different `text` and `decoded` |
 
@@ -180,6 +180,8 @@ Rules:
 5. The shebang is exactly five bytes (`#!aml`, `#!amp`); nothing has to follow it (`#!amlx:=1;` is the shebang then `x:=1;`).
 6. In the header the order is includes first, then module attributes, and `include"x";` needs no space (`"` is not an
    identifier character). Merge module attributes: `@[a,b=2]` is the same tree as `@[a]@[b=2]`.
+7. **Shortening changes spelling only** (whitespace, comments, trailing commas). It never removes a statement: a
+   `name := null;` property stays (section 5).
 
 The document of section 2, minified (291 bytes against 415; dumped `status ok`, **same tree as the canonical form** at L1):
 
@@ -224,6 +226,11 @@ All rows were run. "Silent" means the document still parses, but the data is not
 
 ## 5. Choosing the most efficient spelling
 
+**House convention for optional properties** (owner, 2026-12-20): "`null` is a valid value for *any* statement. In the event
+of an optional value in a model, always opt to include the property: `optional := null;`. This ensures that a reader knows the
+property is there and won't inadvertently miss it." `x:=null;` parses at the top level, nested in an object
+(`m:={optional:=null;};`) and in AMP (`#!amp` then `optional:=null;`), each read as `type=NULL`.
+
 Decide in this order:
 
 1. **Always keep L1.** Remove whitespace, comments, trailing commas, the shebang's LF and spacing inside `include`. Do it with
@@ -232,7 +239,8 @@ Decide in this order:
 2. **Take L2 only if the consumer does not read the text.** `1.50` -> `1.5`, `007` -> `7` and escape normalisation change the
    text the API returns. Keep the numeric kind: `1e3` -> `1000` and `1.0` -> `1` are not L2.
 3. **Never take L3 without the author's intent.** That includes `"abc"` -> `abc`, block form -> assign form (or the reverse),
-   array <-> tuple, flag <-> `k=true`, `null` <-> absent.
+   array <-> tuple, flag <-> `k=true`, `null` <-> absent. An optional property stays as `name := null;`, even when
+   shortening.
 
 ### When can a string be written bare?
 
