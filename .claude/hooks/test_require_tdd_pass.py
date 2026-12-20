@@ -396,5 +396,91 @@ class Decision(unittest.TestCase):
         self.assertIn("check-tdd hook error", err)
 
 
+CHECKER = os.path.join(HERE, "..", "..", "scripts", "tdd", "check-tdd.py")
+_cspec = importlib.util.spec_from_file_location("check_tdd_for_guard_tests", CHECKER)
+checker = importlib.util.module_from_spec(_cspec)
+_cspec.loader.exec_module(checker)
+
+# repo layouts the checker knows: the files at the base commit
+LAYOUT_C = ["test/unit/t.c", "src/a.c", "include/a.h", "scripts/s.py", "Makefile"]
+LAYOUT_PYPACKAGE = ["pyproject.toml", "tests/test_a.py", "src/pkg/a.py", "scripts/s.py", "vendor/anvil/x"]
+LAYOUT_PY_BINDING = ["pyproject.toml", "tests/test_b.py", "src/anvl/b.py", "scripts/s.py", "vendor/anvil/x", "Makefile"]
+LAYOUT_JAVA = ["build.gradle.kts", "src/test/T.java", "src/main/M.java", "scripts/s.py", "vendor/anvil/x"]
+LAYOUT_JS = ["package.json", "test/t.js", "src/a.js", "scripts/s.py"]
+LAYOUT_NET = ["anvil.net.sln", "test/Anvil.Net.Tests/T.cs", "src/A.cs", "scripts/s.py"]
+LAYOUT_BARE = ["README.md", "scripts/s.py"]
+
+RANGES = {
+    "scripts-only": ["scripts/s.py"],
+    "hooks-only": [".claude/hooks/h.py"],
+    "scripts-and-hooks": ["scripts/s.py", ".claude/hooks/h.py"],
+    "scripts-and-tests": ["scripts/s.py", "tests/test_a.py", "test/unit/t.c"],
+    "scripts-and-src": ["scripts/s.py", "src/a.c"],
+    "tests-only": ["tests/test_a.py", "test/unit/t.c"],
+    "docs-only": ["README.md"],
+}
+
+
+class AdapterAgreement(unittest.TestCase):
+    """The guard needs exactly the adapter check-tdd's own detection picks for the repo and range, so that a record
+    from `check-tdd --adapter auto` always satisfies it (BR-2612-anvl-tooling-004)."""
+    def make(self, files):
+        repo = os.path.realpath(tempfile.mkdtemp(prefix="ctdd-adapter-"))
+        self.addCleanup(shutil.rmtree, repo, True)
+        self.git(repo, "init", "-q", "-b", "main")
+        for k, v in (("user.email", "t@example.org"), ("user.name", "t"), ("commit.gpgsign", "false")):
+            self.git(repo, "config", k, v)
+        self.write(repo, files, "base")
+        return repo
+
+    def git(self, repo, *a):
+        return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(self, repo, files, tag):
+        for f in files:
+            p = os.path.join(repo, f)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "a") as fh:
+                fh.write(tag + "\n")
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", tag)
+        return self.git(repo, "rev-parse", "HEAD")
+
+    def test_the_guard_and_the_checker_agree_over_layouts_and_ranges(self):
+        layouts = {"anvil C": LAYOUT_C, "anvil.py pyproject": LAYOUT_PYPACKAGE, "anvl-py-binding": LAYOUT_PY_BINDING,
+                   "java": LAYOUT_JAVA, "js": LAYOUT_JS, ".NET": LAYOUT_NET, "bare": LAYOUT_BARE}
+        for lname, files in layouts.items():
+            for rname, changed in RANGES.items():
+                repo = self.make(files)
+                base = self.git(repo, "rev-parse", "HEAD")
+                tip = self.write(repo, changed, "range")
+                names = self.git(repo, "diff", "--name-only", base, tip).split()
+                want = checker.detect_adapter(repo, names, head=tip)
+                self.assertEqual(hook.detect_adapter(repo, base, tip), want, "%s, %s" % (lname, rname))
+
+    def test_a_scripts_only_range_of_a_pyproject_package_needs_pypackage(self):
+        repo = self.make(LAYOUT_PYPACKAGE)
+        base = self.git(repo, "rev-parse", "HEAD")
+        tip = self.write(repo, ["scripts/s.py", "tests/test_a.py"], "range")
+        self.assertEqual(checker.detect_adapter(repo, ["scripts/s.py", "tests/test_a.py"], head=tip), "pypackage")
+        self.assertEqual(hook.detect_adapter(repo, base, tip), "pypackage")
+
+    def test_the_guard_takes_the_pypackage_record_for_a_scripts_only_range_and_refuses_python(self):
+        repo = self.make(LAYOUT_PYPACKAGE)
+        base = self.git(repo, "rev-parse", "HEAD")
+        self.git(repo, "checkout", "-q", "-b", "feat/py")
+        tip = self.write(repo, ["scripts/s.py", "tests/test_a.py"], "range")
+        self.git(repo, "checkout", "-q", "main")
+        d = os.path.join(repo, ".git", "check-tdd", "pass")
+        os.makedirs(d)
+        for adapter, want in (("python", "deny"), ("pypackage", "allow")):
+            rec = {"head": tip, "result": "pass", "base": base, "adapter": adapter,
+                   "options": {"lenient_tests": False, "batch_limit": 10, "max_green_lines": 150, "no_compat": False, "first_parent": False}}
+            with open(os.path.join(d, tip + ".json"), "w") as f:
+                json.dump(rec, f)
+            rc, out, err = run_hook("git merge feat/py", repo)
+            self.assertEqual((rc, verdict(out)), (0, want), adapter)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

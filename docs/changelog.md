@@ -126,6 +126,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The merge guard asks for the adapter check-tdd itself picks (BR-2612-anvl-tooling-004; tooling, no library change).**
+  `.claude/hooks/require-tdd-pass.py` had its own copy of the adapter rule, with no pyproject rule: for a pyproject package such as
+  anvil.py and a range that touched only `scripts/` and `tests/` it wanted `python`, while `check-tdd --adapter auto` can only write a
+  `pypackage` record (a pyproject repo is pypackage "whatever the range touches"), so no command line satisfied both (anvil.py
+  af65c49..a0bbee7 was merged with an owner override). The guard now loads `scripts/tdd/check-tdd.py` next to the repo it lives in and
+  calls its `detect_adapter`: one rule, so the two cannot drift; if the checker cannot be loaded the guard refuses the merge. Every other
+  refusal is unchanged. `AdapterAgreement` in `.claude/hooks/test_require_tdd_pass.py` runs both detections over 7 repo layouts
+  (anvil C, anvil.py, anvl-py-binding, java, js, .NET, bare) by 7 ranges (scripts-only, hooks-only, ...) and checks the anvil.py
+  scripts-only case end to end.
+
 - **The memcap hook no longer splits a capped command on the parentheses of `$(( ... ))` (BR-2612-anvl-tooling-001; tooling, no library change).**
   `.claude/hooks/require-memcap.py` cut `... timeout -s INT 0.$((RANDOM%5+3)) python3 scripts/fuzz.py` after the `))` and refused the rest as an
   uncapped `python3`. An arithmetic expansion runs no command, so it is now part of its word. A `$( )` or backtick inside it, `$( (cmd) )`,
