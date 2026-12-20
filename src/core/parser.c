@@ -481,7 +481,31 @@ anvl_result anvl_parse_value_fragment(module_document doc, anvl_value *out_value
    }
 
    anvl_source src = doc->source;
-   Source.skip_whitespace_and_comments(src);
+
+   // The shebang checks of doc_scan_header, with its codes, at the same positions: a shebang the
+   // source loader could not map to a dialect is 2011, '#!asl' in a build without AnvilScript is
+   // 2012. ('#!aml' and '#!amp' are accepted; '#!amp' selects the AMP profile.)
+   // Recorded at the cursor before anything is skipped, as doc_scan_header does.
+   anvl_err_code header_code = ANVL_ERR_NONE;
+   if (Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ERROR) {
+      header_code = ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT;
+   } else if (!WITH_ASL && Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ASL) {
+      header_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
+   } else {
+      Source.skip_whitespace_and_comments(src);
+      // A further '#!' where the value begins: 2004 after a shebang, else 2005 (as in a document).
+      if (Source.match_length(src, "#!", 2) == 2) {
+         header_code = Source.is_shebang(src) ? ANVL_ERR_PARSER_MULTIPLE_SHEBANG
+                                              : ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS;
+      }
+   }
+   if (header_code != ANVL_ERR_NONE) {
+      parser_set_error(src, header_code);
+      if (out_err_code) {
+         *out_err_code = last_context_error(doc);
+      }
+      return ANVL_RES_ERR;
+   }
 
    anvl_value value = Source.new_node(src, ANVL_NODE_VALUE, &parser.err_code);
    if (!value) {
