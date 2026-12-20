@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anvil.py, anvil.java and anvl-java-binding are marked "coming" with no install line. Executed samples: site 91 passed, 0 failed, 27
   skipped (16 fragments) against the v0.14.1-rc packages; docs 43 passed, 0 failed, 2 skipped (1 fragment) against Native main.
 
+- **`spec/grammar/canonical.md`: optional properties are written `name := null;` (owner convention 2026-12-20; specification only).**
+  Shortening changes spelling only and never removes a statement.
+
 - **The formal grammar of core ANVL, `spec/grammar/` (FR-2612-anvl-grammar-001; specification only, no library change).**
   `anvl.ebnf` is a PEG written in W3C-EBNF syntax: 73 productions for the document and fragment forms and the AMP profile, and constraints C01-C39 naming each error code, category and position.
   It is derived from the Native reader at f1eadcf and cites parser functions.
