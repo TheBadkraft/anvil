@@ -30,8 +30,12 @@
       <strong>Most stacks solve this with three separate tools.</strong> Config, structured
       messaging, and — eventually — embedded scripting: one grammar, one parser, no exceptions.
       <strong>Anvil Native</strong>, the reference implementation, is a single C parser with no
-      runtime dependencies; bindings — anvil.js (pure JavaScript, for Node and the browser), .NET and Python, with the Node.js<sup>*</sup> and WebAssembly<sup>*</sup> builds <strong>Unsupported</strong> — read the same grammar, so a
-      document parses identically no matter which one reads it.
+      runtime dependencies. Two kinds of library read the same grammar from your own language:
+      <strong>bindings</strong>, which bridge to Anvil Native itself (.NET and Python today), and
+      <strong>ports</strong>, which are pure-language implementations with no native library (anvil.js for Node and the
+      browser today; pure Python and pure Java are coming). Shared tests hold every one of them to the same
+      results, so a document parses to the same objects, or fails with the same error, no matter which one reads it.
+      The Node.js<sup>*</sup> and WebAssembly<sup>*</sup> builds are <strong>Unsupported</strong>.
     </p>
     <p style="font-size: 13px;">* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js. The v0.11.0-rc downloads stay available.</p>
 
@@ -125,7 +129,7 @@ endpoint:server {
       Not a synthetic microbenchmark — a realistic, hand-authored-style AML config (inheritance,
       attributes, nested objects, arrays, mixed scalar kinds), parsed end to end
       (<code>anvil_load_buffer</code>: parse and resolve, the real cost a caller pays) by the
-      exact release library this site ships for download. Reproducible yourself:
+      release library of the time (v0.8.0-rc); not re-measured for the current release. Reproducible yourself:
       <code>bench/throughput.c</code> in the repo.
     </p>
     <div class="grid-3">
@@ -207,16 +211,41 @@ endpoint:server {
       want structure but not <em>arbitrary</em> structure.
     </p>
 
+    <h2>Bindings and ports: two ways in</h2>
+    <p class="lede">Use ANVL from the language you already work in, either way.</p>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Bindings</h3>
+        <p>For when you want the benefits of the C parser itself behind your language's own idioms. A binding
+          calls Anvil Native, so you get its exact behaviour and each new Native change as soon as the binding moves
+          to it. It carries a native library, built per platform.</p>
+        <p>.NET and Python today; a Java binding is coming.</p>
+      </div>
+      <div class="card">
+        <h3>Ports</h3>
+        <p>For when you just want a download that works. A port is ANVL written entirely in one language: no native
+          library, no per-platform build, and it runs wherever the language does. It is held to Native by tests rather
+          than being the same code, so it can trail Native by a few changes between releases.</p>
+        <p>anvil.js today, with Node and browsers; pure Python and pure Java are coming.</p>
+      </div>
+      <div class="card">
+        <h3>The same answers</h3>
+        <p>Every variant reproduces Native's expected output byte for byte on a shared corpus, matches its error
+          codes, names and messages, is fuzzed against it, and records which Native version it matches. Where one is
+          behind, the page says so.</p>
+        <p><a href="/docs#Bindings-and-Ports.md">How, in detail →</a></p>
+      </div>
+    </div>
+
     <h2>Try it now</h2>
-    <p><a href="/download">Download</a> the native library or the WebAssembly<sup>*</sup> (Unsupported) bundle and parse
+    <p><a href="/download">Download</a> the native library, anvil.js, or the .NET or Python binding and parse
       real source in minutes — see the <a href="/docs#Bindings-Guide.md">Bindings guide</a> for
-      a runnable example in each. A live in-browser <a href="/sandbox">sandbox</a> is in
-      progress.</p>
+      a runnable example in each. There is no live in-browser <a href="/sandbox">sandbox</a> yet.</p>
   </main>
 
   <footer class="site-footer">
-    Anvil Native — the reference C implementation of AML/AMP, with anvil.js, .NET and Python
-    bindings. v0.14.1-rc.
+    Anvil Native — the reference C implementation of AML/AMP, with .NET and Python bindings and the
+    anvil.js port. v0.14.1-rc.
   </footer>
 
   <script src="/assets/version.js"></script>

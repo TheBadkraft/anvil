@@ -431,22 +431,28 @@ Codes 17 to 24 were appended (24 is the newest), so the existing values keep the
 
 The same holds for reference cycles. The builder follows the members it holds, so it cannot see a cycle that is closed only through an `include` (it does not hold the included names), and the streaming writer (`anvil_writer_varref`) holds no document at all, so it writes `s := { a := $s; };` without complaint and the reader then refuses it with 4054. A reference to a scalar, a plain chain cycle (`a := $b; b := $a;`) and a name the builder does not hold are not refused.
 
-### Real language bindings today
+### Bindings and ports
 
-| Binding | Runtime |
-|---|---|
-| `anvil.node` | Node.js (N-API) |
-| `anvil.wasm` | Browser and Node.js (WebAssembly/Emscripten) |
-| `anvil.net` | .NET 9 (C#, or any CLR language) |
-| `anvil.py` | CPython 3.11+ (`ctypes`) |
-| `anvil.java` | Java (kept in step with the others; not distributed) |
+Two kinds of library read ANVL besides Anvil Native itself. A **binding** wraps this library through a language
+bridge; a **port** is a complete implementation in one language and needs no native library. All of them are held
+to this library's results (the same objects and the same errors, codes and messages) by shared tests; see
+[Bindings and ports](Bindings-and-Ports.md).
+
+| Name | Kind | Runtime | Status |
+|---|---|---|---|
+| `anvil.net` | binding | .NET 9 (C#, or any CLR language) | downloadable |
+| Python (`ctypes`) | binding | CPython 3.11+ | downloadable |
+| `anvl-java-binding` | binding | Java (foreign function API) | coming, not distributed yet |
+| `anvil.js` | port | Node.js 18+ and browsers | downloadable |
+| `anvil.py` | port | CPython 3.14+ | coming, not distributed yet |
+| `anvil.java` | port | Java 21+ | coming, not distributed yet |
+| Node.js and WebAssembly builds | binding | Node.js (N-API), browsers | Unsupported: frozen at v0.11.0-rc, replaced by anvil.js |
 
 Each binding builds on this library at a pinned version and wraps the public C API in its own
-language's idiom. All of them read documents, statements and attributes (raw and decoded
-values). Node.js, WebAssembly, .NET and Python also provide the type registry, schema validation,
-and the writer and builder, and Node.js and WebAssembly share one API. Additional bindings can be added the same
-way, without requiring any change to Anvil Native itself. Usage and downloads are in the
-Bindings guide.
+language's idiom. anvil.py and anvil.java have exactly the public API of the Python and Java bindings; anvil.js keeps the API of the retired Node.js binding. All of them read documents, statements and
+attributes (raw and decoded values) and provide the type registry, schema validation, and the writer and builder.
+Additional bindings can be added the same way, without requiring any change to Anvil Native itself.
+Usage and downloads are in the Bindings guide.
 
 ## 14. Where to Go Next
 
@@ -454,5 +460,5 @@ Bindings guide.
 - [`schema/README.md`](schema/README.md) — AnvilSchema, why it exists and how it's built.
 - [`getting-started.md`](getting-started.md) — loading a document, walking statements, reading
   values end to end.
-- [`Bindings-Guide.md`](Bindings-Guide.md) — the native C library, Node.js, and WebAssembly
-  bindings.
+- [`Bindings-Guide.md`](Bindings-Guide.md) — the native C library, anvil.js, and the .NET and Python
+  bindings (and the Node.js and WebAssembly builds, Unsupported).

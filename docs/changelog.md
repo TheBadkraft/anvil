@@ -17,6 +17,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Site review 2026-12-20: bindings and ports (docs and site only; no library change, nothing deployed).** New site page
+  `site/assets/docs/Bindings-and-Ports.md` (nav "Bindings and Ports"): the two kinds of variant, how to choose (strengths of each
+  first), and how every variant produces the same objects and the same errors (corpus with byte-exact dumps, drift tables, differential
+  fuzzing with replayable seeds and minimised repros, surface tests, pins with the parity ledger and matrix, mirror work items), with a
+  dated status table read from `make parity-matrix` (anvil.js 6 of 34 behind, anvil.net 9, the others 0). The Bindings guide, home,
+  download, sandbox and the section 13 table of the language reference (docs and site copies) name the ports (anvil.js, and the coming
+  anvil.py and anvil.java) and the bindings (.NET, Python, and the coming anvl-java-binding). Accuracy fixes: the download page's anvil.js
+  corpus counts are those of v0.14.1-rc (2039, 854 of 870, 955 of 1009, 561; were the v0.14.0-rc figures); the Bindings guide and
+  getting-started follow v0.14.1-rc (`+585`, download names; were v0.13.1-rc, 1,867 cases, a 0.11.0-rc version string); the Python
+  download page and guide say the binding imports as `anvl_py_binding` from its next release; the throughput figures are labelled as
+  measured at v0.8.0-rc; the sandbox page no longer promises a WebAssembly sandbox. Nothing is claimed as downloadable that is not:
+  anvil.py, anvil.java and anvl-java-binding are marked "coming" with no install line. Executed samples: site 91 passed, 0 failed, 27
+  skipped (16 fragments) against the v0.14.1-rc packages; docs 43 passed, 0 failed, 2 skipped (1 fragment) against Native main.
+
 - **The pure-Java port anvil.java joins the parity matrix (FR-2612-anvl-java-008, JAVA-P4; tooling and agent docs, no library change).**
   `scripts/parity/variants.conf` lists `anvil.java  port  ~/Projects/repos/anvil.java master` and drops the "not listed yet" comment,
   now that all four feature phases (reader, writer, builder, types and schema) are merged. Its pin is Native cd048d5 with 0 of 34

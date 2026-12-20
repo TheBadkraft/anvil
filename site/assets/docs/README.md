@@ -4,9 +4,9 @@
 
 A text format with two dialects — **AML** for declarative modelling and configuration, and
 **AMP** for restricted, scalar-only messaging payloads. Anvil Native, the reference
-implementation, is one C parser with no runtime dependencies; .NET and Python bindings wrap it directly, and anvil.js
-reads the same documents in pure JavaScript (Node and browsers), so a document parses identically
-no matter which one reads it.
+implementation, is one C parser with no runtime dependencies. **Bindings** (.NET and Python today) wrap it, and
+**ports** (anvil.js, pure JavaScript for Node and browsers, today) read the same documents with no native library, so a
+document parses to the same objects, or fails with the same error, no matter which one reads it.
 
 > **Status:** release-candidate software. The grammar and public API are stable enough to build
 > against, but the surface may still move before a 1.0 release.
@@ -30,8 +30,8 @@ anvil_document doc = anvil_load_buffer(source, source_len);
 anvil_statement stmt = anvil_document_find_statement(doc, "server");
 ```
 
-The same document parses the same way through every binding — see [Bindings](Bindings-Guide.md)
-for the Node.js/WebAssembly/native-C equivalents of the snippet above.
+The same document parses the same way through every binding and port — see [Bindings](Bindings-Guide.md)
+for the .NET, Python, JavaScript and native-C equivalents of the snippet above.
 
 ## Documentation
 
@@ -46,7 +46,9 @@ for the Node.js/WebAssembly/native-C equivalents of the snippet above.
   Schema are, and what's actually implemented.
 - **[AML Guide](AML-Guide.md)** — objects, arrays, tuples, attributes, inheritance, `$` VarRefs, blobs
 - **[AMP Guide](AMP-Guide.md)** — the restricted messaging dialect and what it forbids
-- **[Bindings](Bindings-Guide.md)** — native C library, anvil.js, .NET, Python (and the Node.js and WebAssembly builds, **Unsupported**\*: frozen at v0.11.0-rc, replaced by anvil.js): usage guides and downloads
+- **[Bindings and ports](Bindings-and-Ports.md)** — the two ways to use ANVL from your language, how to choose, and how
+  every variant is held to the same valid objects and the same errors
+- **[Bindings guide](Bindings-Guide.md)** — native C library, anvil.js, .NET, Python (and the Node.js and WebAssembly builds, **Unsupported**\*: frozen at v0.11.0-rc, replaced by anvil.js): usage guides and downloads
 
 ## Why not just JSON?
 
