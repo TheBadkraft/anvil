@@ -160,6 +160,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Writer and builder output reads back as written: integral doubles keep their kind, attribute values follow the reader (BR-2612-anvl-writer-001; changes written output).**
+  The reader's grammar is the contract, so the producer changed. `anvil_writer_double` and `anvil_builder_double` now write an integral
+  double with a `.0` when its shortest round-trip text has no `.`, `e` or `E`: `1.0` is `1.0` (was `1`), `-0.0` is `-0.0` (was `-0`, read
+  back as the integer 0), `1e6` is `1000000.0`; `1e300` stays `1e+300` and `0.1` stays `0.1`. They now read back as doubles
+  (`is_integral` false) with the sign of -0.0. An attribute value starting with `//` or `/*` is refused with
+  `ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE` (the reader skips a comment right after `=`, so such a value was lost or a 3100/4016). Attribute
+  strings track backslash escapes as the reader does: `"a\"` (never closes) is now refused, and `"a\",b"` (one string) is now accepted.
+  Corpus: 25 writer and builder dumps and 2 writer-script runs change only in the integral spelling; 13 new writer cases pin the attribute
+  rules; the generator's model follows. Anything reading or diffing writer output byte for byte sees the `.0`.
+
 - **The merge guard asks for the adapter check-tdd itself picks (BR-2612-anvl-tooling-004; tooling, no library change).**
   `.claude/hooks/require-tdd-pass.py` had its own copy of the adapter rule, with no pyproject rule: for a pyproject package such as
   anvil.py and a range that touched only `scripts/` and `tests/` it wanted `python`, while `check-tdd --adapter auto` can only write a
