@@ -72,11 +72,25 @@ anvil_writer_err_code wg_check_attribute_value(const char *v) {
    if (n == 0 || v[0] == '$' || v[0] == '[' || v[0] == '(' || v[0] == '{' || v[0] == '`' || v[0] == '@' || v[0] == ' ' || v[0] == '\t' || v[n - 1] == ' ' || v[n - 1] == '\t') {
       return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
    }
+   // the reader skips a comment right after '=', so a value starting with one is lost or an error
+   // (BR-2612-anvl-writer-001 W1)
+   if (v[0] == '/' && (v[1] == '/' || v[1] == '*')) {
+      return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+   }
    bool in_string = false;
    for (size_t i = 0; i < n; i++) {
       char c = v[i];
       if (c == '\n' || c == '\r') {
          return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+      }
+      if (in_string && c == '\\') {
+         // as the reader's scan: inside a string a backslash escapes the next character, so an escaped
+         // quote neither closes the string nor opens one (BR-2612-anvl-writer-001 W2)
+         i++;
+         if (i < n && (v[i] == '\n' || v[i] == '\r')) {
+            return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
+         }
+         continue;
       }
       if (c == ANVL_TOK_QUOTE) {
          in_string = !in_string;

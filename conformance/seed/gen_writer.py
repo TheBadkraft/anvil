@@ -542,9 +542,9 @@ for w in ("true", "false", "null", "include", "import", "vars"):
 err(R, "key_null", "AML", ["attribute NULL NULL"], E("INVALID_ARGUMENT"))
 err(R, "string_key_null", "AML", ["attribute_string NULL \"x\""], E("INVALID_ARGUMENT"))
 err(R, "string_key_bad", "AML", ["attribute_string \"1a\" \"x\""], E("INVALID_IDENTIFIER"))
-for i, v in enumerate(["", "a,b", "a]b", "a,", "]", ",", "$x", "[1]", "(1, 2)", "{x}", "`x`", "@t", " a", "a ", "\ta", "a\t", "a\nb", "a\rb", "\"open", "a\"b", "\"a\"\"", "x\"y\"z\"w", "a\"b,c"]):
+for i, v in enumerate(["", "a,b", "a]b", "a,", "]", ",", "$x", "[1]", "(1, 2)", "{x}", "`x`", "@t", " a", "a ", "\ta", "a\t", "a\nb", "a\rb", "\"open", "a\"b", "\"a\"\"", "x\"y\"z\"w", "a\"b,c", "//v", "/*c*/v", "/*v", "\"a\\\"", "\"a\\\"b", "\"a\\\\\",b"]):
     err(R, "bad_value_%02d" % i, "AML", ["attribute \"k\" %s" % q(v)], E("INVALID_ATTRIBUTE_VALUE"), desc="value %s" % dq(v))
-for i, v in enumerate(["a", "1", "\"a b\"", "\"a,b\"", "\"a]b\"", "a=b", "a\"b c\"", "\"\"", "x y", "a;b", "a:b", "a.b-c", "\u00e9", "a`b", "a$b", "-1", "a@b", "a#b", "a(b", "a{b", "a[b"]):
+for i, v in enumerate(["a", "1", "\"a b\"", "\"a,b\"", "\"a]b\"", "a=b", "a\"b c\"", "\"\"", "x y", "a;b", "a:b", "a.b-c", "\u00e9", "a`b", "a$b", "-1", "a@b", "a#b", "a(b", "a{b", "a[b", "a//b", "/x", "\"//v\"", "\"a\\\",b\"", "\"a\\\"]b\"", "\"a\\\\\"", "a\\b"]):
     doc(R, "good_value_%02d" % i, "AML", [], header=b"@[k=" + v.encode() + b"]\n", pre=["attribute \"k\" %s" % q(v)], desc="value %s" % dq(v))
 for i, v in enumerate(["a\"b", "a\nb", "a\rb", "\"", "\n"]):
     err(R, "bad_string_value_%02d" % i, "AML", ["attribute_string \"k\" %s" % q(v)], E("INVALID_ATTRIBUTE_VALUE"), desc="text %s" % dq(v))
