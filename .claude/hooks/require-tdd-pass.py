@@ -89,9 +89,10 @@ def _join(base, path):
 
 
 def _sibling(name):
-    """Load a sibling hook file, for the substitution scanner and wrapper tables both hooks share."""
+    """Load a file next to this hook (or a path relative to it): the substitution scanner and wrapper tables both hooks
+    share, and the checker itself, for the adapter rule."""
     try:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+        path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))
         spec = importlib.util.spec_from_file_location("sibling_" + re.sub(r"\W", "_", name), path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -102,6 +103,7 @@ def _sibling(name):
 
 
 _MEMCAP = _sibling("require-memcap.py")
+_CHECKER = _sibling(os.path.join("..", "..", "scripts", "tdd", "check-tdd.py"))  # the one adapter rule: this repo's checker
 
 
 def substitutions(text):
@@ -399,6 +401,8 @@ def record_problem(path, sha, directory):
         return "it does not name its base, or HEAD shares no history with the branch"
     if git_out(directory, "merge-base", "--is-ancestor", base, mb) is None:
         return "it covers %s..%s, but this merge brings in %s..%s" % (base[:12], sha[:12], mb[:12], sha[:12])
+    if _CHECKER is None:
+        return "the guard cannot load scripts/tdd/check-tdd.py, whose detection says which adapter this range needs"
     needs = detect_adapter(directory, base, sha)
     if needs and rec.get("adapter") != needs:
         return "its adapter (%s) is not the one this repo needs for the range (%s)" % (rec.get("adapter"), needs)
@@ -406,15 +410,11 @@ def record_problem(path, sha, directory):
 
 
 def detect_adapter(directory, base, sha):
-    """The adapter check-tdd's detection gives for the range base..sha (the same rule as scripts/tdd/check-tdd.py)."""
-    def has(path):
-        return git_out(directory, "cat-file", "-e", "%s:%s" % (sha, path)) is not None
-    if has("package.json"):
-        return "node"
+    """The adapter check-tdd's own detection gives for the range base..sha: the guard calls scripts/tdd/check-tdd.py's
+    detect_adapter, so there is one rule and the two cannot drift. (The checker is loaded from the repo the hook lives
+    in; the tree read is that of `sha` in `directory`.)"""
     changed = (git_out(directory, "diff", "--name-only", base, sha) or "").split()
-    if changed and not any(f.startswith(("src/", "include/", "test/")) for f in changed) and any(f.startswith(("scripts/", ".claude/hooks/")) for f in changed):
-        return "python"
-    return "native" if has("test/unit") else None
+    return _CHECKER.detect_adapter(directory, changed, head=sha)
 
 
 def is_guarded_tip(directory, ref, sha):
