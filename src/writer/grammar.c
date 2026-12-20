@@ -110,7 +110,13 @@ anvil_writer_err_code wg_check_attribute_text(const char *text, size_t length) {
          return ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE;
       }
    }
-   return ANVIL_WRITER_OK;
+   // The text goes between quotes as it is (a quote in it is refused, never escaped), so an odd run of
+   // trailing backslashes would escape the closing quote and the reader would never see the string end.
+   size_t trailing = 0;
+   while (trailing < length && text[length - 1 - trailing] == '\\') {
+      trailing++;
+   }
+   return trailing & 1 ? ANVIL_WRITER_ERR_INVALID_ATTRIBUTE_VALUE : ANVIL_WRITER_OK;
 }
 
 anvil_writer_err_code wg_check_include_path(const char *path) {
