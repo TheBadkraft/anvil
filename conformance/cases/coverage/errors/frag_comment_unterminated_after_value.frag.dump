@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 4
+status error
+error code=4016 name=ANVL_ERR_PARSER_UNTERMINATED_COMMENT category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=3 source="" message="Unterminated block comment"

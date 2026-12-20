@@ -1,0 +1,7 @@
+anvil-dump 2
+mode fragment
+input-bytes 11
+status ok
+value type=ARRAY span=6-11 text="[1,2]" count=2
+  value type=NUMERIC span=7-8 text="1" kind=integer overflow=0 i64=1
+  value type=NUMERIC span=9-10 text="2" kind=integer overflow=0 i64=2
