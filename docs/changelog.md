@@ -36,6 +36,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anvil.py, anvil.java and anvl-java-binding are marked "coming" with no install line. Executed samples: site 91 passed, 0 failed, 27
   skipped (16 fragments) against the v0.14.1-rc packages; docs 43 passed, 0 failed, 2 skipped (1 fragment) against Native main.
 
+- **The formal grammar of core ANVL, `spec/grammar/` (FR-2612-anvl-grammar-001; specification only, no library change).**
+  `anvl.ebnf` is a PEG written in W3C-EBNF syntax: 73 productions for the document and fragment forms and the AMP profile, and constraints C01-C39 naming each error code, category and position.
+  It is derived from the Native reader at f1eadcf and cites parser functions.
+  `README.md` maps every rule to must-parse and must-fail corpus cases, and lists the corpus gaps G1-G22.
+  `canonical.md` gives the canonical and shortest forms.
+  Written by the Grammarian. Verified independently by the PE's verifier, whose own reader of the notation was checked against native:
+  - 12,000 fresh derivations (seeds 41-43, fragments and minified forms included), all accepted;
+  - 12,000 mutations and the earlier 21,000 documents, agreeing on accept or reject;
+  - 397 code and position probes.
+  From now on, verifying any ticket that touches the grammar includes checking it against this file.
+  Reader behaviour found along the way went to the owner (O1-O15), and writer defects were filed as BR-2612-anvl-writer-001 and -002.
+
 - **The pure-Java port anvil.java joins the parity matrix (FR-2612-anvl-java-008, JAVA-P4; tooling and agent docs, no library change).**
   `scripts/parity/variants.conf` lists `anvil.java  port  ~/Projects/repos/anvil.java master` and drops the "not listed yet" comment,
   now that all four feature phases (reader, writer, builder, types and schema) are merged. Its pin is Native cd048d5 with 0 of 34

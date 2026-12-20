@@ -1,0 +1,823 @@
+(* ======================================================================== *)
+(* anvl.ebnf - core ANVL (AML / AMP) as the Native C parser accepts it     *)
+(* ======================================================================== *)
+(*
+ SOURCE OF TRUTH: the parser. Every production cites the function and
+ file:line it was derived from (worktree f1eadcf; src/core/parser.c,
+ source.c, document.c, include/constants.h). Where a document disagrees
+ with the code, the code is encoded here and the disagreement is listed in
+ section 9 of README.md (the O-numbers).
+
+ NOTATION. This grammar is a PEG (parsing expression grammar) written in
+ W3C-EBNF syntax. It is read top-down, left to right, with ORDERED choice and
+ no backtracking into a finished item.
+
+   name ::= expr      a production.
+   "abc" or 'abc'     a literal byte string, case-sensitive. There are no
+                      escapes: a double-quoted literal cannot hold the double
+                      quote (write it as '"'), and a backslash is one
+                      backslash byte ("\" is the one-byte string).
+   #xHH               one byte.
+   [ ... ] [^ ... ]   a character class: one byte that is in (or, with the
+                      leading ^, not in) the set. Between the brackets are
+                      items, separated by optional blanks: a single
+                      printable ASCII byte, #xHH, or a range written as two of
+                      those joined by "-" (A-Z, #x20-#x7E). There are NO
+                      backslash escapes in a class. The five bytes that have a
+                      meaning inside a class are written in hex, always:
+                      ]  is #x5D,   \  is #x5C,   "  is #x22,   -  is #x2D,
+                      ^  is #x5E. A blank is #x20.
+   ANY                any one byte #x00-#xFF. The input is a BYTE string:
+                      there is no UTF-8 decoding anywhere in the parser.
+   EOF                the end of the input (position == length).
+   ( e )              grouping. e1 e2 is a sequence: it fails at the first
+                      item that does not match, and then consumes nothing.
+   e?  e*  e+         zero-or-one, zero-or-more, one-or-more. They are
+   e{m,n}             GREEDY AND POSSESSIVE: they take as much as they can
+                      and never give any back. (e{m,n} is the bounded form,
+                      m to n repetitions.) A repetition stops as soon as e
+                      fails OR matches the empty string, so e* always ends;
+                      no production here relies on an empty match.
+   a | b              ORDERED choice, everywhere: a is tried first; if a
+                      matches, b is never tried; b is tried only when a does
+                      not match. Alternatives are written in the order the
+                      parser tries them.
+   &e                 positive lookahead: try e at the current position. If e
+                      matches, &e succeeds; if not, it fails. Either way it
+                      consumes nothing.
+   !e                 negative lookahead, the inverse: it succeeds, consuming
+                      nothing, exactly when e does NOT match at the current
+                      position.
+   a - b              is DEFINED as   !b a   : b is tried at the current
+                      position as a PEG expression, and only a PREFIX that b
+                      would match matters. It is NOT the W3C/ISO reading
+                      ("a string matched by a that is not in the language of
+                      b"). Where the two differ: with an unguarded
+                      keyword ::= "include", the input "includes" would be
+                      REFUSED by   identifier - keyword   (the prefix
+                      "include" matches keyword) although the W3C reading
+                      accepts it. So the keyword production below carries its
+                      own !identifier-part guard, and then "includes" stays an
+                      identifier. The only uses of "-" as exclusion in this
+                      file are identifier-nk and attr-key, both written
+                      against the guarded keyword.
+   comments           are opened by paren-star and closed by star-paren and
+                      do not nest. Lines "C<nn>" inside them are numbered
+                      CONSTRAINTS: rules the grammar cannot express, each
+                      with the error code the parser raises (number and
+                      ANVL_ERR_* name, include/anvil_error_codes.h and
+                      conformance/drift-tables.txt) and where it points.
+
+ A PARSE FAILURE MEANS THE DOCUMENT IS REJECTED. The grammar says only
+ accept or reject; the CONSTRAINTS give the error code and the position for
+ each way of being rejected. Only the first error is reported (C30).
+
+ THE PARSER IS LEXERLESS. There are no tokens apart from the character
+ classes below. Whitespace and comments are NOT stripped between tokens: the
+ parser calls "skip" (production S) or "skip same line" (production SL) at
+ exact places, and those places are written into the productions below.
+ If a production shows no S / SL between two items, then NOTHING is skipped
+ there and the two items are glued. Whitespace is never REQUIRED by the
+ grammar; it is only ever optional (a token boundary decides, see C31).
+
+ TOP-LEVEL ORDER OF WORK (anvil_flat.c:176-216 load_common; module.c
+ mod_load_includes; document.c doc_scan_header, doc_parse_body):
+   (1) the source is loaded and source_from_buffer reads the shebang
+       (source.c:431-490);
+   (2) doc_scan_header on the ROOT document: shebang errors (2011, 2012),
+       includes, module attributes, the 4201 / 2004 / 2005 checks, and any
+       unterminated comment met in the header (document.c:431-502);
+   (3) the INCLUDE LOADER (mod_load_includes): each included file is read,
+       registered and header-scanned, depth first, in the order of the
+       include declarations; this is where 4204 (not found), 4206 (cycle),
+       9002 (path too long) and a child's own header errors (2011, 4202,
+       5002, 3100 ...) are raised. It runs BEFORE any body is parsed;
+   (4) the BODY of every document is parsed, in registration order: the root
+       first, then each included document in load (depth-first, pre-order)
+       order. The first body that fails ends the load, so a syntax error in
+       the root masks one in an included file;
+   (5) the resolver (src/core/resolver.c): 4053, 4054, 4055, 4050, 4051,
+       4052 and the resolver's 4020. It runs only after every body parsed.
+ Consequence: a missing include file (4204, step 3) masks any syntax error in
+ the root body: include"nope.anvl";x=; is 4204 at 1:1, and with the file
+ present the same body is 2002 (C05, C06, C30). Steps (1), (2) and (4) are
+ syntax and are described by the productions; (3) and (5) are semantics
+ (include loader, resolver) and are only cited in the constraints.
+
+ DIALECTS: AML (default), AMP, ASL. The productions below are AML. AMP and
+ ASL are described as restrictions in section 9 of this file (C26, C27, and
+ the amp-* productions). A value fragment (section 8) has its own
+ productions, because its parser path differs from the document path (the
+ owner items O12 to O15 in README.md section 9).
+*)
+
+(* ======================================================================== *)
+(* 1. Characters                                                            *)
+(* ======================================================================== *)
+
+(* source.c:346-362 (source_is_alpha / is_digit / is_identifier_start /
+   is_identifier_part / is_bare_literal_part). ASCII only: bytes >= 0x80
+   are never identifier or bare-word characters. *)
+digit             ::= [0-9]
+alpha             ::= [A-Za-z]
+identifier-start  ::= alpha | "_"
+identifier-part   ::= alpha | digit | "_"
+bare-start        ::= identifier-start | "." | "/" | digit      (* parser.c:1470 *)
+bare-part         ::= identifier-part | "-" | "." | "/" | ":" | "$"   (* source.c:360 *)
+
+(* parser.c:1178 is_boundary_at. The only characters that may follow a
+   number, a reserved literal check (see C19) or end a "value" for the number
+   rule. NOTE "}" and ")" and "]" and "," and ";" are boundaries, '"', '`',
+   '@', '[', '(' and '{' are NOT. *)
+value-boundary    ::= EOF | [#x20 #x09 #x0D #x0A ; , #x5D ) }]
+
+(* ======================================================================== *)
+(* 2. Whitespace and comments                                               *)
+(* ======================================================================== *)
+
+(* source.c:514-570 source_skip_whitespace_and_comments (body) and
+   document.c:160-198 header_skip_ws_comments (header): the same language.
+   Whitespace is exactly space, tab, CR, LF. FF, VT and every other control
+   byte are NOT whitespace (they give 5001, C24). *)
+ws                ::= #x20 | #x09 | #x0D | #x0A
+
+(* "//" runs up to, NOT including, the next LF, or to EOF. CR is part of the
+   comment. *)
+line-comment      ::= "//" [^#x0A]*
+
+(* "/*" runs to the first "*" "/" after it. "/*/" does NOT close itself: the
+   closing "*/" is looked for only after the opening "/*" (source.c:539-553).
+   Comments do not nest. A block comment with no closing "*/" does not match
+   (C09). *)
+block-comment     ::= "/*" ( !"*/" ANY )* "*/"
+
+(* S: skip whitespace AND comments, any number, crossing lines. An unterminated
+   "/*" is not skipped and S FAILS there: the document is rejected with 4016
+   (C09). Checked at every S site of a document: header, between statements,
+   after a name, a base and an attribute block, inside attribute blocks
+   (including right after "=" and after a ","), inside collections and object
+   bodies. Each gives 4016 in native (C08, C09). *)
+S                 ::= ( ws | line-comment | block-comment )* !"/*"
+
+(* SL: skip SAME-LINE whitespace only: space and tab. No CR, no LF, and NO
+   comments. parser.c:670 skip_same_line_whitespace; used exactly twice,
+   (a) right after ":=" before the value, (b) right after the value before
+   its ";" (parser.c:985, 1161, and after "}" of a block statement, 1032). *)
+SL                ::= ( #x20 | #x09 )*
+
+(* ======================================================================== *)
+(* 3. Document                                                              *)
+(* ======================================================================== *)
+
+(* source.c:119-250 source_from_buffer, 431-490 source_parse_shebang;
+   document.c:431-502 doc_scan_header; parser.c:598-660 parse_source.
+   The whole file is: optional leading whitespace, optional shebang, header,
+   body. A document of only whitespace/comments is valid (empty body). *)
+document          ::= ws* shebang? header body EOF
+
+(* source.c:431. The shebang is "#!" + EXACTLY three lower-case bytes, five
+   bytes in all. NOTHING has to follow it: "#!amlx:=1;" is the shebang "#!aml"
+   followed by the statement "x:=1;". One immediately following LF, if
+   present, is consumed (cosmetic, source.c:482); a CR is not. Leading ws is
+   skipped only as ws: a COMMENT before the shebang makes it a "#!" in the
+   wrong place (C03, 2005). The shebang selects the dialect (C01, C04). *)
+shebang           ::= "#!" ( "aml" | "amp" | "asl" ) #x0A?
+
+(* ======================================================================== *)
+(* 4. Header: includes, then module attributes                              *)
+(* ======================================================================== *)
+
+(* document.c:431-502. Order is fixed: all includes, then all module
+   attribute blocks, then the body. S is skipped before each item and after
+   the last. An include after a module attribute block, or after the first
+   statement, is 4201 (C05). *)
+header            ::= S ( include-decl S )* ( attr-block S )*
+
+(* document.c:205-272 header_scan_includes. The keyword must be followed by
+   a non-identifier-part (so "includes" / "include_x" start a STATEMENT, not
+   an include). S (with comments) is allowed between every piece, so
+   include"a.anvl"; and include /*c*/ "a.anvl" /*d*/ ; are both valid.
+   The path has NO escapes: it is every byte up to the next '"', and may
+   contain LF. *)
+include-decl      ::= "include" !identifier-part S include-path S ";"
+include-path      ::= '"' [^#x22]* '"'
+
+(* ======================================================================== *)
+(* 5. Attributes (module level and statement level share one grammar)       *)
+(* ======================================================================== *)
+
+(* Module: document.c:274-427 header_scan_attributes; statement:
+   parser.c:697-841 parse_attribute_list. Both: "@[" then one or more
+   attributes separated by ",", then "]". S (with comments) is allowed
+   between every piece EXCEPT inside attr-raw (see below). NO trailing comma
+   (4012, C07). A module header may hold several blocks; a statement takes at
+   most one. *)
+attr-block        ::= "@[" S attribute S ( "," S attribute S )* "]"
+
+(* A key is an identifier that is not a keyword (C07). "=" and its value are
+   optional: no "=" (or "=" with an empty value) is a FLAG attribute. After
+   "=", S is skipped (comments included, an unterminated one is 4016) and a
+   "$" is refused (2009); the raw text then starts. *)
+attribute         ::= attr-key S ( "=" S attr-raw )?
+attr-key          ::= identifier - keyword
+
+(* The value is RAW TEXT, not a token: parser.c:774-802 / document.c:384-416.
+   It is every byte up to the first "," or "]" that is outside a double-quoted
+   string. A '"' toggles string state; inside a string a backslash makes the
+   next byte (any byte) part of the string and never toggles. There are NO
+   comments inside the raw text ("a//b" and "a/*b*/" are plain text, and an
+   unterminated "/*" inside the raw text is just text), no bracket nesting.
+   Trailing blank, tab, CR and LF are trimmed from the value (not the text
+   after it). The first byte of the trimmed value may not be one of [ ( { `
+   or @  (2006, C07). An unterminated string runs to EOF and the block then
+   fails (3100). The raw value is afterwards re-read as ONE scalar and, when
+   that does not consume exactly the whole text (or fails), is kept as a BARE
+   value of the raw text; that re-read never fails the load
+   (parser.c:338-398 anvl_attribute_decode). *)
+attr-raw          ::= ( attr-string | [^#x22 #x2C #x5D] )*
+attr-string       ::= '"' ( "\" ANY | [^#x22 #x5C] )* '"'
+
+(* ======================================================================== *)
+(* 6. Body and statements                                                   *)
+(* ======================================================================== *)
+
+(* parser.c:598-660 parse_source: statements until EOF; each statement
+   consumes the S that follows its ";". *)
+body              ::= top-statement*
+
+(* parser.c:910-1058 parse_statement_in with names == NULL.
+   Order is fixed: name, base, attributes, then ':=' or '{'.
+   S is skipped after name, after base, and after the attribute block; it is
+   NOT required anywhere, so  x@[k=v]:=1;  and  x:b@[k]{y:=1;};  are valid.
+   A statement WITH a base takes an object: ":=" SL "{" ... or the block
+   form; "y:b:=1;" does not parse (4020 at the value, C12). *)
+top-statement     ::= identifier-nk S ( based-tail | plain-tail ) S
+plain-tail        ::= ( attr-block S )? tail
+based-tail        ::= base-clause ( attr-block S )? ( ":=" SL object-value SL ";" | block-tail )
+
+(* parser.c:910 with names != NULL: the statement inside "{ }" (either form).
+   No base (C12). *)
+nested-statement  ::= identifier-nk S ( attr-block S )? tail S
+
+(* ':' that is NOT followed by '=' starts a base (parser.c:942). A base is
+   an identifier (keywords refused, 4003) and is followed by the attribute
+   block (optional) and then by ':=' and '{' or by a '{' block (C12). *)
+base-clause       ::= ":" !"=" S identifier-nk S
+
+(* The two statement tails. ASSIGN: ':=' then SL then a value that starts on
+   the SAME line (C13: LF, CR or a comment there is 2003), then SL, then ';'.
+   BLOCK: '{...}' then SL then ';'. In both cases the ';' must be on the
+   line where the value ended (C14). The S after ';' belongs to the
+   statement (parser.c:1167, 1038). *)
+tail              ::= assign-tail | block-tail
+assign-tail       ::= ":=" SL value SL ";"
+block-tail        ::= object-body SL ";"
+
+(* A statement or field name. Keyword check C10. *)
+identifier        ::= identifier-start identifier-part*
+identifier-nk     ::= identifier - keyword                      (* "nk" = not keyword *)
+keyword           ::= ( "include" | "import" | "vars" | "true" | "false" | "null" ) !identifier-part
+                      (* include/constants.h:113-125; source.c:36-38; exact
+                         whole-word, case-sensitive match (source.c:862): the
+                         guard keeps "includes" and "nullable" identifiers. *)
+
+(* parser.c:850-902 parse_statement_list. "{" S, then one or more nested
+   statements, then "}". Empty is 3010 (C15). The statements consume their
+   own trailing S, so no S is written before "}". Counts toward the nesting
+   limit (C17). *)
+object-body       ::= "{" S nested-statement+ "}"
+
+(* ======================================================================== *)
+(* 7. Values                                                                *)
+(* ======================================================================== *)
+
+(* parser.c:1110-1142 parse_value_body. The first byte decides: '[' array,
+   '(' tuple, '{' object, '$' varref, anything else is a scalar. Written in the
+   order the parser tries them. *)
+value             ::= scalar | array | tuple | object-value | varref
+
+(* parser.c:1197-1225 parse_scalar_value. Ordered. A malformed number (C18:
+   5008, 5009) is committed: it is an error and never falls through to bare
+   (the !malformed-number guard in bare). *)
+scalar            ::= reserved | number | string | blob | bare
+
+(* parser.c:1227-1254. A reserved literal is a WHOLE word: the byte after it
+   must not be a bare-part (so nullable, true1, true-, true. are bare words). *)
+reserved          ::= ( "true" | "false" | "null" ) !bare-part
+
+(* parser.c:1258-1350 + 1178-1195. The number rule. "-" must be followed by a
+   digit. Leading zeros are part of the number. The text must END at a
+   value-boundary; if it does not, the whole token is NOT a number and is
+   read as a bare word instead (only for digit-led text, which bare-start
+   admits). "+" and "-.5" are never numbers; ".5" is a bare word (C18). *)
+number            ::= "-"? digit+ ( "." digit+ )? ( [eE] [+#x2D]? digit+ )? &value-boundary
+
+(* The shapes the parser COMMITS to as a number and then refuses (C18 b, c);
+   parser.c:1288-1300 (5009) and 1325-1339 (5008). After "-"? digit+:
+     - a "." that is not followed by a digit, when what follows the "." is a
+       value-boundary or an exponent marker shape (e or E, then a digit, a
+       sign, or a value-boundary): 5.  5.;  5.e3  5.e  5.e+  5.e-3   (5009);
+       5.x  5.-  5.ex stay bare;
+     - an "e" or "E" (after the integer digits, or after a complete fraction
+       that has no second ".") followed by a sign with no digit after the
+       sign, or followed by a value-boundary: 1e  1e+  1e-  1e;  1.5e  1e+x
+       (5008); 1ex  1e5e stay bare; 1.2.3 and 1.2.e stay bare. *)
+malformed-number  ::= "-"? digit+
+                      ( "." &( value-boundary | [eE] ( digit | [+#x2D] | value-boundary ) )
+                      | ( "." digit+ !"." )? [eE] ( [+#x2D] !digit | value-boundary ) )
+
+(* parser.c:1352-1395. The content is every byte up to the first unescaped
+   '"'. Backslash makes the next byte (any, including '"', LF) part of the
+   string; the parser does NOT decode escapes (decoding is done by the value
+   accessors: \n \t \r \\ \" resolved, any other pair kept as written).
+   Newlines, NUL and non-UTF-8 bytes are allowed. Unterminated: 5002 at EOF. *)
+string            ::= '"' ( "\" ANY | [^#x22 #x5C] )* '"'
+
+(* parser.c:1397-1461. Tag is optional; the tag is an identifier of at most 31
+   bytes and is NOT keyword-checked; no space between "@", tag and the
+   backtick. The content is every byte up to the next backtick: NO escapes,
+   NO way to include a backtick. Errors: C22. The untagged form is a bare
+   backtick; "@`...`" with an EMPTY tag is an error (4019) in a DOCUMENT, not
+   an untagged blob (O1; a value fragment accepts it, O13). *)
+blob              ::= ( "@" blob-tag )? "`" [^`]* "`"
+blob-tag          ::= identifier-start identifier-part{0,30}
+
+(* parser.c:1468-1513. Bare word: a start byte then bare-parts. Longest match:
+   it ends at the first byte that is not a bare-part; "@" or backtick
+   immediately after it is an error (4021) and not a terminator. Keywords
+   include/import/vars are refused (4018); true/false/null never get here as
+   a whole word. A bare word may therefore contain "/", ":", "." "$" and "-",
+   and may swallow what looks like the start of a comment (C31). bare-word is
+   the word itself; bare is the scalar alternative, which the parser reaches
+   only after the number rule has declined: a committed malformed number
+   (malformed-number) never becomes a bare word. *)
+bare              ::= !malformed-number bare-word
+bare-word         ::= !( ( "include" | "import" | "vars" ) !bare-part )
+                      bare-start bare-part* !( "@" | "`" )
+
+(* parser.c:1522-1556. "$" then an identifier (NOT keyword-checked). A "." after
+   the target is an error (5010). The reference is not resolved here
+   (src/core/resolver.c). Forbidden in AMP (3100), in attributes (2009) and in
+   a value fragment (2010). *)
+varref            ::= "$" identifier !"."
+
+(* parser.c:1567-1650 parse_collection_body / 1665 array / 1684 tuple.
+   Elements are values (any kind, objects included), separated by ",", ONE
+   optional trailing comma, S (comments and newlines allowed) between every
+   piece. Array: at least 1 element (C16: 4009). Tuple: at least 2. *)
+array             ::= "[" S value S ( "," S value S )* ( "," S )? "]"
+tuple             ::= "(" S value S "," S value S ( "," S value S )* ( "," S )? ")"
+
+(* parser.c:1701-1717: a "{ ... }" in value position is exactly object-body. *)
+object-value      ::= object-body
+
+(* ======================================================================== *)
+(* 8. Value fragments (anvl_parse_value_fragment, parser.c:474-536)         *)
+(* ======================================================================== *)
+
+(* WHY THE FRAGMENT DIFFERS FROM A DOCUMENT. Both paths read values through
+   the same functions (parse_value_body, parse_scalar_value, parse_blob_literal,
+   parse_bare_literal). They differ in two places.
+   (1) parse_source (documents) ends with Source.has_errors (parser.c:646-653):
+       any error that was RECORDED, even one the parser then carried on from,
+       rejects the document. anvl_parse_value_fragment never calls it. It
+       reports only a FAILURE of parse_value_body, or leftover input. Errors
+       that are recorded and then carried on from: an unterminated block
+       comment (source.c:556-566: the skipper records 4016 and returns), the
+       untagged "@" blob (parse_blob_literal records 4019 at parser.c:1408-1413
+       and continues when a backtick follows), and a bare word that is a
+       keyword (4018, parser.c:1500-1503, which fails but has consumed the
+       word).
+   (2) parse_blob_literal CONSUMES "@" and the tag and, on failure, does not
+       put the position back (parse_numeric_literal does, parser.c:1288-1330).
+       parse_scalar_value then tries the bare word at the NEW position, and
+       parse_value_body then dispatches on the new byte ("[" "(" "{"). In a
+       document the recorded error (4019 or 5005) rejects all of that; in a
+       fragment it is accepted.
+   The shebang is read by source_from_buffer (source.c:431-490) for fragments
+   too; the header scan that gives 2011 / 2012 never runs for a fragment
+   (anvil_flat.c:239-297). These differences are listed for the owner as O12
+   (unterminated comment accepted), O13 (the "@" forms), O14 (keyword then
+   open bracket) and O15 (shebang in fragments). They are encoded here, NOT
+   corrected toward document mode. *)
+
+(* A standalone value: optional shebang, skip, one value, skip, an OPTIONAL
+   ';', skip, EOF. The shebang "#!amp" selects the AMP profile (fa-*, C35);
+   "#!aml" and "#!asl" are consumed and change nothing (the fragment is AML).
+   Any other "#!" is not a shebang and "#" is no value (2003). No varref at any
+   depth (2010); anything else after the value is 3100 (C39). Which code a
+   rejected fragment REPORTS follows the fragment rule of C30, not the
+   document rule. *)
+fragment          ::= ws* ( "#!amp" #x0A? FS fa-value FS ";"? FS
+                          | ( "#!" ( "aml" | "asl" ) #x0A? )? FS f-value FS ";"? FS ) EOF
+
+(* The fragment skipper. An unterminated "/*" is ACCEPTED and swallows the rest
+   of the input (O12): after the value it is harmless; before a value, or
+   inside a collection, the input then ends where a value or a closer is
+   required, so it is rejected (4016 first, C36). *)
+FS                ::= ( ws | line-comment | block-comment )* ( "/*" ANY* )?
+
+(* Fragment values, AML. Ordered as the parser tries them. *)
+f-value           ::= f-scalar | f-recovered | f-open
+f-scalar          ::= reserved | number | string | f-blob | bare
+f-open            ::= f-array | f-tuple | f-object
+
+(* The blob: the "@" with no tag before a backtick is ACCEPTED (4019 is
+   recorded and ignored, O13): @`a` is an untagged BLOB. *)
+f-blob            ::= ( "@" blob-tag? )? "`" [^`]* "`"
+
+(* A failed scalar that consumed bytes, then carried on (C37, C38):
+     "@" [tag] not followed by a backtick: the "@" and the tag are gone, then
+        the rest is read as a bare word (@709.7154 is the BARE 709.7154, @1 is
+        the BARE 1, @a.b is the BARE .b, 32 tag characters leave the last one
+        as the bare word) or, when no bare word starts there, as an array, a
+        tuple or an object ("@[1]" is the array [1]). The number rule is not
+        retried, so "@5." is the bare word "5.".
+     a keyword word (include, import, vars) directly followed by "[" "(" "{":
+        4018 is recorded, the word is gone, and the bracket is read
+        (include[1] is the array [1]). *)
+f-recovered       ::= "@" blob-tag? ( bare-word | keyword-word? f-open )
+                    | keyword-word f-open
+keyword-word      ::= ( "include" | "import" | "vars" ) !bare-part
+
+f-array           ::= "[" S f-value S ( "," S f-value S )* ( "," S )? "]"
+f-tuple           ::= "(" S f-value S "," S f-value S ( "," S f-value S )* ( "," S )? ")"
+f-object          ::= "{" S f-nested-statement+ "}"
+f-nested-statement ::= identifier-nk S ( attr-block S )? ( ":=" SL f-value SL ";" | f-object SL ";" ) S
+
+(* Fragment values, AMP (shebang "#!amp"): no object and no varref (3100), and
+   an array or tuple element may not START with "{", "[" or "(" (4401,
+   parser.c:1587-1593). The element check looks at the first byte only, so
+   "@[1]" still passes it and reads as an array (O13). *)
+fa-value          ::= f-scalar | fa-recovered | fa-open
+fa-open           ::= fa-array | fa-tuple
+fa-recovered      ::= "@" blob-tag? ( bare-word | keyword-word? fa-open )
+                    | keyword-word fa-open
+fa-element        ::= !( "{" | "[" | "(" ) fa-value
+fa-array          ::= "[" S fa-element S ( "," S fa-element S )* ( "," S )? "]"
+fa-tuple          ::= "(" S fa-element S "," S fa-element S ( "," S fa-element S )* ( "," S )? ")"
+
+(* ======================================================================== *)
+(* 9. AMP profile (shebang "#!amp" or extension ".amp") - C26               *)
+(* ======================================================================== *)
+
+(* AMP is the subset below. Each construct AML has that this subset lacks is
+   REFUSED, with the code in C26. *)
+amp-document      ::= ws* amp-shebang? S amp-statement* EOF
+amp-shebang       ::= "#!amp" #x0A?
+amp-statement     ::= identifier-nk S ":=" SL amp-value SL ";" S
+amp-value         ::= scalar | amp-array | amp-tuple
+amp-array         ::= "[" S scalar S ( "," S scalar S )* ( "," S )? "]"
+amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S )? ")"
+
+(* ======================================================================== *)
+(* 10. CONSTRAINTS (what the grammar cannot say)                            *)
+(* ======================================================================== *)
+(*
+ Error codes are the public anvl_err_code values. "pos" says where the
+ recorded line:column points (FORMAT.md "Errors"). First error wins: only the
+ first recorded error is reported (parser.c:1721-1758).
+
+ --- Shebang and dialect --------------------------------------------------
+ C01  A shebang whose three bytes are not aml/amp/asl, or that has fewer than
+      five bytes before EOF ("#!", "#!am", "#!AML", "#! aml", "#!xyz"):
+        2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1:1, dialect line ERROR.
+      (source.c:455-481; document.c:445-448.) No separator is ever needed
+      after a valid shebang (source.c:447-458, test_source.c SRC39).
+ C02  "#!asl" in a build without AnvilScript (the default, WITH_ASL=0):
+        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED. (document.c:455-461.)
+ C03  A second "#!" where a statement/header item could start, in a document
+      that opened with a shebang: 2004 ANVL_ERR_PARSER_MULTIPLE_SHEBANG.
+      A "#!" with no opening shebang (including one after a comment, or
+      after the first statement): 2005 ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS.
+      (document.c:490-497; parser.c:609-626.) A "#!" inside an object body is
+      not a shebang check: it is 4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT.
+ C04  Dialect = shebang if present; else the hint from the file path; a
+      buffer/stdin is AML. The hint (files.c:110-130 files_get_dialect_hint;
+      source.c:145-165) is taken from the text after the LAST "." of the
+      WHOLE path (strrchr) and compared EXACTLY and case-sensitively with
+      ".amp" -> AMP, ".asl" -> ASL, ".aml" and ".anvl" -> AML; anything else
+      (".AMP", ".txt", no "." at all) -> AML. A "." in a directory name
+      counts only when what follows it, to the end of the path, is exactly
+      one of those: "dir/a.amp" is AMP, "a.amp/f" is AML (the "extension" is
+      ".amp/f").
+
+ --- Header ----------------------------------------------------------------
+ C05  An "include" word followed by a non-identifier-part is read as an
+      include declaration only in the header. After a module attribute block:
+      4201 ANVL_ERR_INCLUDE_NOT_FIRST at the keyword (document.c:476-481,
+      step 2 of the order of work). After the first statement, as a statement
+      name: 4201 at the keyword (parser.c:1089-1094) in AML/ASL, raised while
+      the BODY is parsed (step 4), so a missing include file (4204, step 3)
+      masks it (include"nope.anvl";x:=1;include"a"; is 4204); in AMP it is
+      4003 ANVL_ERR_PARSER_IDENTIFIER_IS_KEYWORD. As a nested field name or
+      base: 4003. "include := 1;" before any statement is NOT 4201 or 4003 but
+      3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN at the byte after "include"
+      (header scan wants '"'; step 2). "include" in a value is 4018.
+ C06  include-decl errors, raised by the header scan of the root (step 2): path
+      not opening with '"' -> 3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN; no
+      closing '"' -> 5002 ANVL_ERR_PARSER_UNTERMINATED_STRING; no ';' after S
+      -> 3100; AMP -> 4202 ANVL_ERR_INCLUDE_AMP_FORBIDDEN (document.c:221-224).
+      The path has no escapes ("a.anvl\" ends at the backslash's quote).
+      LOADER errors (step 3, after the root header scan and BEFORE any body is
+      parsed, so they mask every body error of the root and of the included
+      files): file missing / is a directory 4204
+      ANVL_ERR_INCLUDE_FILE_NOT_FOUND; cycle 4206 ANVL_ERR_INCLUDE_CYCLIC;
+      joined path >= 1024 bytes 9002 ANVL_ERR_INVALID_ARGUMENT (category 3);
+      positioned at the include keyword of the including document (FORMAT.md).
+      include"nope.anvl";x=; is 4204 at 1:1; with the file present the same
+      root body is 2002 (x=;) or 2003 (x:=;). The included files' own header
+      errors (2011, ...) are also raised in step 3, in include order. Their
+      BODY errors come in step 4 after the root body: the root, then each
+      included document in depth-first pre-order of the includes (root
+      includes a and b, a includes c: c is parsed before b).
+ C07  Attribute blocks (module and statement):
+      "@[]" 2008 ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK;
+      key not identifier-start, or trailing/leading comma, or ",]"  4012
+        ANVL_ERR_PARSER_INVALID_ATTRIBUTE;
+      key is a keyword 4004 ANVL_ERR_PARSER_ATTRIBUTE_IS_KEYWORD (at key);
+      repeated key 4013 ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY (at the repeat;
+        module: across ALL blocks of the header; statement: within its block);
+      value starts with [ ( { ` @ 2006 ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE
+        (at the value), wherever a "," or "]" falls;
+      value starts with "$" 2009 ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_ATTRIBUTE;
+      a key followed by another key, no comma: 3014
+        ANVL_ERR_PARSER_MISSING_COMMA_IN_ATTRIBUTES; followed by anything else
+        (or EOF): 3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN;
+      "@" not followed by "[" where an attribute block is expected after a
+        statement name/base: 4011 ANVL_ERR_PARSER_INVALID_ATTRIBUTE_BLOCK;
+      second block on one statement ("x@[a]@[b]:=1;"): 4011 at the second "@";
+      a "@[" block where a top-level statement should start, after the first
+        statement ("x:=1;@[a]y:=1;"): 3015
+        ANVL_ERR_PARSER_UNEXPECTED_MODULE_ATTRIBUTES;
+      base AFTER attributes ("x@[a]:b:=...") is 2002
+        ANVL_ERR_PARSER_EXPECTED_ASSIGN (order is name, base, attributes).
+      Attribute values are never errors for a malformed NUMBER: "@[k=1.]",
+      "@[k=1e]" and "@[k=-]" are accepted (decode falls back to BARE).
+ C08  Comments are skipped (S) before and after the key and around "=" and
+      "," but NOT inside attr-raw: "@[k=//v\n]" skips the comment after "=",
+      leaving an empty value, i.e. a FLAG; "@[k=a//b]" keeps "a//b". An
+      UNTERMINATED "/*" at an S site is 4016 (C09): "x@[k=/*]:=1;" and
+      "x@[k=/*e]:=1;" are 4016 at the comment opener (the S after "=" meets
+      it), while "x@[k=1/*]:=1;" is accepted (the "/*" is raw text of the
+      value). Likewise "x@[ /*]:=1;", "x@[k /*]:=1;", "x@[k=1,/*]:=1;".
+      "x@[k=a /*" (the comment inside attr-raw) is 3100 at EOF: raw text has
+      no comments and the block never closes.
+
+ --- Comments / EOF ---------------------------------------------------------
+ C09  Unterminated "/*" at any S site of a document: 4016
+      ANVL_ERR_PARSER_UNTERMINATED_COMMENT. In the body (and in a statement's
+      attribute block) the position is where the comment OPENS
+      (source.c:556-566); in the header (before the first statement, module
+      attributes included) the position is EOF (document.c:179-196, 497-503),
+      category HEADER. A line comment never errors. Every S site gives 4016 in
+      native, none needs a skipper of its own: header, after ";" at any
+      depth, after a name, after a base, after an attribute block, inside it
+      (after "@[", after a key, after "=", after ","), inside an array or
+      tuple (after the opener, after an element, after ","), inside an object
+      body. Where SL, a raw attribute value or a glued word is read instead,
+      "/*" is not a comment and the code is the one of that site:
+      x:=1/*  4017, x:=[1/*  3007 (the "/" glues to the number, C31),
+      x:={a:=1;}/*  4017. (A value FRAGMENT accepts an unterminated comment:
+      O12, C36.)
+
+ --- Names, bases, statements ------------------------------------------------
+ C10  A statement name, nested field name, or base that is a keyword:
+      4003 ANVL_ERR_PARSER_IDENTIFIER_IS_KEYWORD (after the word; "Include",
+      "vars2", "includes" are fine). A name start that is not identifier-start
+      at top level: 2001 ANVL_ERR_PARSER_EXPECTED_IDENTIFIER (stray ';', '}',
+      digit, '-', non-ASCII byte, BOM, an anonymous top-level "{ ... };").
+      See C33 for the nested forms.
+ C11  Duplicate name inside ONE object body, any depth, either form: 4001
+      ANVL_ERR_PARSER_DUPLICATE_FIELD_IN_OBJECT at the repeated name
+      (parser.c:924-935; name_set 88-265). Duplicate TOP-LEVEL name (also
+      across includes): 4053 ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER, raised by
+      src/core/resolver.c (step 5) after every body parsed, category 5. Its
+      position: in one document, the repeated name (x:=1;x:=2; is 1:6, the
+      second x). Across an include the error is in the INCLUDED document
+      (FORMAT.md): root include"inc.anvl"; newline zinc:=2; with inc.anvl =
+      zinc:=1; is 4053, category 5, source "./inc.anvl", at 1:1 (the included
+      document's statement), NOT at the root's repeated name.
+ C12  Base: only a top-level statement may have one. On a nested statement,
+      ':' + identifier-start: 4022 ANVL_ERR_PARSER_NESTED_BASE at the base
+      name, before anything else is read (parser.c:952-955). A ':' with no
+      name (nested or top level), or a ':' then ' ' '=': 2001
+      ANVL_ERR_PARSER_EXPECTED_IDENTIFIER. A base on the ASSIGN form is
+      followed by ":=" SL "{" (the based-tail production); anything else after
+      the SL (y:b:=1; and y:b:= newline {...};) is 4020
+      ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT, category 4 (SYNTAX), at the
+      first byte of the value (parser.c:991-994). A base on the block form
+      "x : b { };" is allowed. RESOLVER codes (step 5, category 5): base
+      target missing 4051 ANVL_ERR_RESOLVER_MISSING_BASE, cycle 4050
+      ANVL_ERR_RESOLVER_CYCLE_DETECTED, anonymous (block-form) target 4052
+      ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS: these three print line 0 and
+      column 0 (FORMAT.md; the root is the source). Target that is not an
+      object: 4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT again, but
+      category 5 (RESOLVE), at the base name (a := 1; b : a := {c := 1;}; is
+      2:5): the same code as the syntax one, from resolver.c (O2).
+ C13  The value must START on the line of ":=": only SL is skipped there
+      (parser.c:985). A LF or CR where the value should start ("x :=\n 1;")
+      is 2003 ANVL_ERR_PARSER_EXPECTED_VALUE at that byte. A comment there is
+      not skipped: "x:=//c\n1;" reads "//c" as a BARE word and then fails at
+      the LF with 4017 (C14); "x:=/*c*/1;" reads "/" as a bare word and fails
+      at "*" with 4017. Applies to nested statements too.
+ C14  After the value only SL, then ";" (parser.c:1161). Newline, CR, or a
+      comment there, or "}" / ")" / "]" / EOF: 4017
+      ANVL_ERR_PARSER_UNTERMINATED_STATEMENT at the offending byte -- except a
+      nested "," that is followed (after blanks/newlines) by "}": 3004
+      ANVL_ERR_PARSER_TRAILING_COMMA_IN_OBJECT (parser.c:268-287). A block
+      statement's "}" is followed by SL ";" with the same codes (parser.c:1032).
+      A top-level token after the name that is not ":=", ":" base, "@[" or "{":
+      2002 ANVL_ERR_PARSER_EXPECTED_ASSIGN ("x = 1;", "x -> 1;", "x(" in a
+      non-ASL build). A missing value ("x := ;") is 2003.
+ C15  Objects: "{}" -> 3010 ANVL_ERR_PARSER_EMPTY_OBJECT_NOT_ALLOWED (at "}");
+      EOF before "}" -> 3003 ANVL_ERR_PARSER_EXPECTED_OBJECT_CLOSE;
+      no statements are separated by "," (4017 / 3004 as C14).
+ C33  Nested statement start (parser.c:293-316 statement_start_error), when
+      the byte at a statement start is not identifier-start:
+        ';' ',' ':' '=' ')' ']'      -> 3001 ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD
+        ',' then only blanks then '}' -> 3004 TRAILING_COMMA_IN_OBJECT
+        '@' '['                      -> 4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT
+        '@' not followed by '['      -> 4011 INVALID_ATTRIBUTE_BLOCK
+        anything else (digit, string, '-', '#', non-ASCII)
+                                      -> 4002 INVALID_KEY_IN_OBJECT
+      Top level: '@' not '[' -> 4011; '@[' after the header -> 3015; anything
+      else -> 2001. EOF inside an object body -> 3003.
+ C34  A stray ';' (";", "x:=1;;") where a statement starts: 2001 at the second
+      ';'.
+
+ --- Collections ---------------------------------------------------------------
+ C16  Array "[]" 4009 ANVL_ERR_PARSER_ARRAY_CANNOT_BE_EMPTY; tuple "()" 3012
+      ANVL_ERR_PARSER_EMPTY_TUPLE_NOT_ALLOWED; tuple with one element, with or
+      without a trailing comma, 3013 ANVL_ERR_PARSER_TUPLE_TOO_FEW_ELEMENTS
+      (at the ")"). An empty tuple slot "(1,,2)" "(,1)" 4007
+      ANVL_ERR_PARSER_EMPTY_TUPLE_ELEMENT; the same in an array ("[1,,2]",
+      "[,1]") is 2003 EXPECTED_VALUE. After an element, a byte that is neither
+      "," nor the closer (including EOF, ';', the other closer, another value):
+      array 3007 ANVL_ERR_PARSER_MISSING_COMMA_IN_ARRAY, tuple 4006
+      ANVL_ERR_PARSER_EXPECTED_COMMA_IN_TUPLE. EOF where an element
+      should start (right after the opener or after a ","): array 3008
+      ANVL_ERR_PARSER_EXPECTED_ARRAY_CLOSE, tuple 3009
+      ANVL_ERR_PARSER_EXPECTED_TUPLE_CLOSE. (3011, 4005 are reserved synonyms.)
+ C17  Nesting depth: arrays, tuples and objects (assign form, block form, and
+      object elements of collections) share ONE counter per document (each
+      included document and each fragment counts its own). Depth 256 is
+      accepted; the opening delimiter of level 257 is 4023
+      ANVL_ERR_PARSER_NESTING_TOO_DEEP (parser.c:851, 1655;
+      ANVIL_BUILDER_MAX_DEPTH 256, include/anvil_builder.h:55). The counter
+      is restored on the way out, so siblings are not cumulative.
+
+ --- Scalars --------------------------------------------------------------------
+ C18  Numbers. (a) "-" not followed by a digit, or a leading "+", or "-.5",
+      "--1", "-a", lone "-": no scalar starts there: 2003
+      EXPECTED_VALUE (and for "-a"/"-1a" too: '-' is not a bare-start).
+      ".5" is NOT an error: "." is a bare-start, so it reads as the BARE
+      word ".5" (corpus grammar/num_013___5.anvl is the "-.5" case, 2003).
+      (b), (c) The shapes of malformed-number, in the grammar above, are
+      rejected with a code and a position at the number's first byte (the
+      "-" if any): 5009 ANVL_ERR_PARSER_INVALID_NUMBER for a "." not followed
+      by a digit when the "." is followed by a boundary or an exponent shape
+      ("5." "5.;" "5.e3" "5.e" "-5."); 5008 ANVL_ERR_PARSER_INVALID_EXPONENT
+      for an exponent with a sign and no digit or with no digits at all
+      ("1e" "1e+" "1e-" "1e;" "1.5e"). (d) A second "." after the fraction
+      ("1.2.3") -> bare. (e) After the whole number the next byte must be a
+      value-boundary; if not ("1_000" "0x10" "12abc" "1-2" "1e5.5"
+      "09-02-2026" "1/*c*/" "1//c") the whole run is a bare word. Overflow of
+      the numeric value is NOT a parse error (a NUMERIC with overflow=1).
+ C19  reserved: "true" "false" "null" are bool/null only as a whole word
+      (next byte not a bare-part); "true-", "null.x", "nullable" are bare.
+      "$true" is a varref (no keyword check).
+ C20  Bare word: first byte non-bare-start ('-', '+', '*', '#', '!', '=',
+      non-ASCII bytes...) in value position: 2003 EXPECTED_VALUE. A stop byte
+      after a bare word that is not ';' ',' ']' ')' '}' or SL/ws ("a=b" "a*b"
+      "a+b" "a!" "a#b" "a\"x\"") -> by context: 4017 at statement end, 3007 /
+      4006 inside a collection. '@' or '`' immediately after -> 4021
+      ANVL_ERR_PARSER_INVALID_BARE_LITERAL. Keyword word -> 4018
+      ANVL_ERR_PARSER_VALUE_IS_KEYWORD (include, import, vars). A bare word
+      can start with "/" ("//host/share"): in value position directly after
+      ":=" "//" is NOT a comment (C13), but where S is skipped before a value
+      (array/tuple element, after "[" or ",") "//" and "/*" ARE comments.
+ C21  String: unterminated 5002 ANVL_ERR_PARSER_UNTERMINATED_STRING, position
+      EOF. "\" at EOF too.
+ C22  Blob: "@" followed by a non-identifier-start (including backtick, space,
+      digit): 4019 ANVL_ERR_PARSER_INVALID_BLOB_TAG at the byte after "@";
+      "@tag" not followed by a backtick (space, EOF, ';', '-', '.', or a tag
+      longer than 31 bytes) 5005 ANVL_ERR_PARSER_EXPECTED_BACKTICK; no closing
+      backtick 5003 ANVL_ERR_PARSER_UNTERMINATED_BLOB, position EOF. A tag of
+      exactly 31 bytes is fine. A keyword is a fine tag. (Documents only: a
+      fragment is C37.)
+ C23  Varref: "$" not followed by identifier-start (including "$1", "$" at
+      end), or target followed by "." ("$a.b") -> 5010
+      ANVL_ERR_VARS_INVALID_VARREF (at the byte after "$" / at the "."). The
+      target stops at the first non-identifier-part: "$a-b" is $a then 4017.
+ C24  A stray control byte (< 0x20 except tab/LF/CR, or 0x7F) where an
+      "expected X" error would be reported at that byte (2001, 2002, 2003,
+      3001, 4002) is reported as 5001 ANVL_ERR_PARSER_UNEXPECTED_CHAR instead
+      (parser.c:1721-1729). FF and VT count as stray control bytes.
+
+ --- Glue / boundaries -----------------------------------------------------------
+ C31  Because nothing is skipped inside a token, a comment cannot start
+      immediately after a NUMBER or a BARE word: "/" is a bare-part (and a
+      non-boundary after a number), so "1/*c*/" and "a//c" are bare words
+      that swallow the "/". After a string, blob, ")" "]" "}" the same text is
+      a real comment where S is allowed. Where only SL is allowed (before
+      ";" and after ":=") comments are never allowed. A bare word/number runs
+      into a following ";" "," "]" ")" "}" or ws with no space needed.
+      An identifier (name, key, base) stops at the first byte that is not
+      identifier-part, so "x@[", "x:=", "x:b", "x{" glue.
+ C30  Only the first error is recorded; the reported code is the one set at
+      the byte where the parser first could not continue, in the order of
+      work (a missing include file, step 3, is reported before a syntax error
+      of the root body, step 4, which is reported before a resolver error,
+      step 5). A malformed number inside an attribute value never counts:
+      decode is a trial, parser.c:338-398.
+      FRAGMENTS differ: the parser records some errors and carries on past
+      them (4016 from the skipper, 4019 from "@" without a tag, 4018 from a
+      keyword word; O12-O14), and anvl_parse_value_fragment returns the
+      FIRST recorded error (last_context_error, parser.c:456-466). So a
+      fragment rejected for a later reason reports that earlier, ignored
+      error instead: "@`a` 5" is 4019 at 1:2 (not 3100), "[@`a`,$a]" is
+      4019 at 1:3 (not 2010), "@`a`;;" is 4019 at 1:2, "@1 $a" is 4019 at
+      1:2, "include[1] x" is 4018 at 1:8. A fragment that is otherwise
+      accepted still loads (O12-O14). The C35-C39 codes apply only when no
+      such ignored error was recorded earlier.
+
+ --- Dialects ---------------------------------------------------------------------
+ C26  AMP (shebang #!amp, or .amp file without a shebang). Refused:
+        module attribute block, statement attribute block ..... 3100
+          ANVL_ERR_PARSER_UNEXPECTED_TOKEN (document.c:297; parser.c:967)
+        base clause (":" not ":=") ............................. 3100 (parser.c:943)
+        block form "x { };" .................................... 3100 (parser.c:1004)
+        object value "{" at statement value or ..... 3100 (parser.c:1125), as an
+          array/tuple element "[ { ]" / "[ [ ]" / "[ ( ]" ... 4401
+          ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR (parser.c:1592)
+        varref "$" (statement or element) ...................... 3100 (parser.c:1134)
+        include in the header ................................... 4202
+          ANVL_ERR_INCLUDE_AMP_FORBIDDEN; "include" later: 4003
+        keyword words as names/values: same as AML.
+      Allowed in AMP: scalars (string, blob, bare, number, bool, null), flat
+      arrays and tuples of scalars (the same min counts, trailing comma),
+      comments, CR/LF, the fragment form. The same lexical rules apply.
+ C27  ASL (shebang #!asl, or .asl). In the default build (WITH_ASL=0) the
+      shebang is 2012 (C02); an .asl file WITHOUT a shebang loads with dialect
+      ASL and parses exactly as AML (no core rule is ASL-gated apart from
+      function declarations). In a WITH_ASL=1 build, ONE extra statement form
+      attaches after the optional base/attributes where ":=" or "{" would
+      appear: name [base] [attrs] "(" params ")" "=>" "{" raw-body "}" ";"
+      (parser.c:1039-1047, src/core/asl_parser.c:285-345); with a non-ASL
+      dialect it is 3100. Without WITH_ASL that "(" is 2002. The body grammar
+      and parameter list are out of scope here.
+
+ --- Value fragments (section 8; the odd forms are O12-O15) ------------------------
+ C35  Fragment shebang. source_from_buffer reads it before the fragment parse
+      (source.c:431-490), after leading ws only. "#!aml" and "#!asl" (and the
+      LF after them) are consumed, nothing else changes: "#!asl\n[1]" is
+      accepted (a document would be 2012, C02), "#!aml[1]" is accepted. "#!amp"
+      selects AMP: "#!amp\n[1,2]" is accepted, "#!amp\n{a:=1;}" is 3100 at the
+      "{" (2:1), "#!amp\n$a" is 3100, "#!amp\n[[1]]" and "#!amp\n[1,(2,3)]"
+      are 4401. A "#!" that is not one of the three (or is shorter than five
+      bytes: "#!xyz[1]", "#!am", "#!AML") leaves the dialect in error and the
+      "#" in place: no value starts there, 2003 at the "#" (1:1), not the 2011
+      of a document. A comment before the shebang, a second shebang, or a
+      shebang after the value ("1 #!aml" is 3100) are not shebangs either.
+ C36  Fragment comments. The skipper records an unterminated "/*" (4016, at
+      the opener) and swallows the rest, and the fragment never checks the
+      recorded error (O12): "1 /*", "1; /*", "1 /*;" and "{a:=1;} /*" are
+      ACCEPTED. Before the value ("/*", "/* x") or inside a collection or
+      object ("[1 /*", "[/*", "{a:=1; /*") the swallowed input leaves no value
+      or no closer: 4016 at the opener. A terminated comment is skipped as in
+      a document ("/*c*/ 1" is accepted; "1/**/" is 3100, the "/" glues, C31).
+ C37  Fragment "@" (O13). After "@" and its optional tag (at most 31 bytes)
+      the parser has consumed them. If a backtick follows, the blob is read
+      ("@`a`" is an untagged BLOB, accepted in a fragment but 4019 in a
+      document; "@t`a`" is a tagged blob). Otherwise the rest is read as a bare
+      word, never as a number, string or reserved word: "@709.7154" is the
+      BARE "709.7154", "@1" and "@2" are BARE (corpus
+      coverage/errors/frag_at_digit_bare.frag is "@2"), "@.5", "@/", "@a.b",
+      "@5.", "@1e", "@.true" are accepted bare words. If no bare word starts
+      there, an opening bracket is read as a collection: "@[1]" is the array
+      [1], "@(1,2)" the tuple, "@{a:=1;}" the object ("#!amp\n@[1]" an array,
+      "#!amp\n@{a:=1;}" 4019). The same holds for every element and every
+      object field value ("[@1]", "{a:=@1;}", "(@1,2)"). Rejected: "@ 1"
+      4019 at 1:2 (a blank is no tag and no bare start), "@" 4019, "@-1"
+      4019, "@" then a string 4019, "@$a" 4019, "@true" 5005 at EOF (the tag
+      is "true", no backtick), "@a" and "@a;" 5005, a tag of 32 bytes then a
+      backtick 5005 (the 32nd byte starts a bare word that meets the
+      backtick), and "a@b" 4021 as in a document.
+ C38  Fragment keyword words (O14). include, import or vars directly followed
+      by "[" "(" or "{" is accepted: "include[1]" is the array [1],
+      "vars(1,2)" a tuple, "import{a:=1;}" an object, "{a:=include[1];}",
+      "@include[1]". With a blank before the bracket ("include [1]") or alone
+      ("include") it is 4018 as in a document. true, false and null are
+      whole words first: "true[1]" is 3100.
+ C39  Fragment, the rest. Empty or blank input: 2003 (at EOF). A varref at any
+      depth ("$a", "[$a]", "{a:=$b;}"): 2010
+      ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT, reported after the whole
+      value parsed. Anything after the value and its optional ";" ("1;;",
+      "1 2"): 3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN at that byte. Nesting
+      depth is counted from the fragment (C17). The number, string, bare
+      and collection rules are those of a document (C16, C18-C23), and so are
+      the object body rules (C11, C14, C15). These codes hold only when no
+      ignored error (4016, 4019, 4018) was recorded earlier in the fragment;
+      otherwise that earlier error is reported (C30, fragment rule).
+*)
