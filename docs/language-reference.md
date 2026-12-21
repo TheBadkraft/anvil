@@ -482,8 +482,31 @@ Two rules about the include path (changed in v0.13.0-rc). An `include` that name
 attributes; the first statement ends it. An `include` after any statement is
 `ANVL_ERR_INCLUDE_NOT_FIRST` (4201), reported at the line and column where the word `include` starts (category
 `ANVIL_ERR_SYNTAX`, or `ANVIL_ERR_HEADER` when only header lines precede it). A second `#!` after an opening shebang,
-wherever it is, is `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` (2004); a `#!` that is not on the first line, when no
-shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005).
+wherever it is, is `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` (2004); a `#!` that comes after a comment or
+statement, when no shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005).
+
+**The shebang comes first.** When a document has a shebang, it is the first thing in the file; only white space may
+precede it. A comment before it is 2005, the same as a statement before it (message: "Shebang must come first; put
+comments after it"). Header comments (a licence, a copyright line, an author, a date, a description) go after the shebang:
+
+```anvl
+#!aml
+// Copyright (c) 2026 Example Co.
+// Settings for the build service.
+/* author: A. Writer, 2026-12-21 */
+name := "build";
+```
+
+A comment before the shebang is refused:
+
+<!-- example: error 2005 -->
+```anvl
+// Copyright (c) 2026 Example Co.
+#!aml
+name := "build";
+```
+
+A file with no shebang at all may start with comments; its dialect then comes from the file's extension (above).
 
 The header scan reads the word `include` at the start of a document as an include declaration, so `include := 1;` before any
 statement is `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` (3100), at the byte after `include`. It is not 4003 and not 4201. As an object
@@ -609,7 +632,7 @@ code 0 and an empty message; the category is unchanged. The names were spelled `
 | 1003 | `ANVL_ERR_IO_INVALID_PATH` | loading an empty path (category `ANVIL_ERR_IO`) |
 | 2003 | `ANVL_ERR_PARSER_EXPECTED_VALUE` | a missing value after `:=`, including a line break right after it (§3) |
 | 2004 | `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` | a second `#!` after an opening shebang |
-| 2005 | `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` | a `#!` with no opening shebang on the first line |
+| 2005 | `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` | a `#!` that is not first: a comment or statement comes before it, with no opening shebang (put comments after the shebang) |
 | 2006 | `ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE` | an attribute value that is an array, tuple, object or blob (starts with `[`, `(`, `{`, a backtick or `@`) |
 | 2008 | `ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK` | `@[]` |
 | 3001 | `ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD` | a missing field name in an object body |
