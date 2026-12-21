@@ -217,7 +217,7 @@ malformed constraints, malformed enum values), then the schema's: `UNKNOWN_TYPE`
 `types.Prority`), `UNKNOWN_FORMAT`, `MALFORMED_CONSTRAINT`, `RULE_NOT_OBJECT`, `SELF_REFERENCE`
 (a type whose `fields` refer back to itself) and `CONFLICTING_CONSTRAINTS` (`min` greater than
 `max`). A well-formed schema has zero diagnostics, which makes a good CI gate. Diagnostics are
-copies, readable until the schema is disposed.
+copies, readable until the schema is disposed. Warnings (unknown rule keys, see "Extension keys") are a separate list and never count as diagnostics.
 
 ### Reading a schema back
 
@@ -230,8 +230,18 @@ declared, not a default, so a rule with no `min` and one whose `min` is 0 are di
 Nested rules are reached through `get_nested` / `find_nested` (an Object's `fields`) and
 `get_items` (an Array's or Tuple's element rule).
 
-**Extension keys.** A rule key the schema does not consume (a consumer's own annotation, such as
-FlyWire's `pooled` or `mask`) is never a diagnostic. It is exposed as an extra
+**Extension keys.** A rule key the schema does not consume is kept as an extra and reported once as a
+*warning*, `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY` (code 8), naming the field and the key. A warning is not a diagnostic:
+`anvil_schema_get_diagnostic_count` does not count it, so a gate on `diagnostic_count == 0` still means "no declared
+constraint was weakened or dropped by a malformed value". It does not mean every key was understood: keys the schema
+does not know (`pattern`, `default`, a typo) are reported as warnings and are never enforced, so a strict gate checks
+both counts. Warnings are listed separately by `anvil_schema_get_warning_count` / `anvil_schema_get_warning`
+(the same handle type as a diagnostic, so `anvil_schema_diagnostic_get_category`, `_get_field` and `_get_message` read
+them). The schema still loads and validation does not change. The warning catches a typo (`requried`) and a feature
+the schema does not have (`pattern`, `default` and `anyOf` are not enforced; a rule with only `anyOf` is untyped and
+accepts any value). A nested rule is named by its path: `o.a` for a `fields` member, `l[]` for an array's `items` rule.
+No key prefix is exempt. A consumer that annotates rules on purpose (such as FlyWire's `pooled` or `mask`) ignores the
+warnings; a CI gate that wants strictness checks both counts. The key is exposed as an extra
 (`get_extra_count`, `get_extra_name`, `get_extra_value`), in declaration order, on a rule at any
 depth. Each value is a copy owned by the schema, readable with the ordinary `anvil_value`
 accessors and valid until the schema is disposed, so it survives disposing the source document.

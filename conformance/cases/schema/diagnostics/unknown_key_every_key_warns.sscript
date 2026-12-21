@@ -1,0 +1,7 @@
+anvil-schema-script 1
+# no key prefix is exempt
+file "s.anvl"
+|#!aml
+|@[schema]
+|a := { type := String; x_note := 1; _hidden := 2; ext_pooled := 3; };
+schema s load "s.anvl"

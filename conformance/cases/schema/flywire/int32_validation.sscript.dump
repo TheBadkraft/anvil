@@ -1,5 +1,13 @@
 anvil-schema-run 1
-schema line=62 name=s file="assets.meta.anvl" doc=ok result=ok diagnostics=0 fields=12
+schema line=62 name=s file="assets.meta.anvl" doc=ok result=ok diagnostics=0 warnings=8 fields=12
+  warn index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="asset_id" message="field 'asset_id': unknown rule key 'indexBy'; kept as an extra, not enforced"
+  warn index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="vin_serial" message="field 'vin_serial': unknown rule key 'ascii'; kept as an extra, not enforced"
+  warn index=2 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="make" message="field 'make': unknown rule key 'pooled'; kept as an extra, not enforced"
+  warn index=3 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="model" message="field 'model': unknown rule key 'pooled'; kept as an extra, not enforced"
+  warn index=4 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="license_plate" message="field 'license_plate': unknown rule key 'pooled'; kept as an extra, not enforced"
+  warn index=5 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="state" message="field 'state': unknown rule key 'ascii'; kept as an extra, not enforced"
+  warn index=6 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="fleet_id" message="field 'fleet_id': unknown rule key 'pooled'; kept as an extra, not enforced"
+  warn index=7 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="status" message="field 'status': unknown rule key 'pooled'; kept as an extra, not enforced"
   field name="asset_id" kind=ANVIL_TYPE_NUMERIC type="types.Int32" required=0 nullable=0 integer=1 size=none min=i64:-2147483648 max=i64:2147483647 min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=1
     extra index=0 name="indexBy"
       value type=NUMERIC text="1" kind=integer overflow=0 i64=1

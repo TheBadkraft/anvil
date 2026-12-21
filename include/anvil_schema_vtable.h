@@ -77,6 +77,8 @@ typedef struct anvil_schema_i {
    anvil_schema (*load_ex)(anvil_document doc, anvil_schema_err_code *out_err);
    const char *(*err_code_name)(anvil_schema_err_code code);
    const char *(*err_code_message)(anvil_schema_err_code code);
+   size_t (*get_warning_count)(anvil_schema schema);
+   anvil_schema_diagnostic (*get_warning)(anvil_schema schema, size_t index);
 } anvil_schema_i;
 extern const anvil_schema_i Schema;
 

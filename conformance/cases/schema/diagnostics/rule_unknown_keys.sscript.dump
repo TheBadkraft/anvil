@@ -1,5 +1,8 @@
 anvil-schema-run 1
-schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=2
+schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=0 warnings=3 fields=2
+  warn index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="a" message="field 'a': unknown rule key 'pooled'; kept as an extra, not enforced"
+  warn index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="a" message="field 'a': unknown rule key 'mask'; kept as an extra, not enforced"
+  warn index=2 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="a" message="field 'a': unknown rule key 'whatever'; kept as an extra, not enforced"
   field name="a" kind=ANVIL_TYPE_STRING type="String" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=3
     extra index=0 name="pooled"
       value type=BOOL text="true"

@@ -326,6 +326,23 @@ case(D, "registry_collision_in_schema", [("t1.anvl", TYPES + "T := { type := Str
      ['schema s load "s.anvl"', vv("s", '{ a := 1; }'), vv("s", '{ a := "x"; }')])
 case(D, "diagnostic_order", [("t.anvl", TYPES + "Bad := { type := Nope; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nz := 5;\ny := { type := types.Typo; };\nx := { min := 3; max := 1; };\nw := { type := Object; fields := { v := { type := Nope; }; u := 1; }; };\n')],
      ['schema s load "s.anvl"'])
+# FR-2612-anvl-schema-001: an unknown rule key is a load diagnostic (UNKNOWN_RULE_KEY); the key stays an extra, validation is unchanged
+case(D, "unknown_key_top_level", [("s.anvl", SCHEMA + "a := { type := String; note := 1; };\nb := { type := Bool; };\n")],
+     ['schema s load "s.anvl"', vv("s", '{ a := "x"; b := true; }')])
+case(D, "unknown_key_typo_next_to_real", [("s.anvl", SCHEMA + "a := { type := String; requried := true; size := 3; };\n")],
+     ['schema s load "s.anvl"', vv("s", "{ }"), vv("s", '{ a := "xyz"; }')],
+     desc="the typo is diagnosed and does not make the field required")
+case(D, "unknown_key_pattern_default_anyof", [("s.anvl", SCHEMA + "p := { type := String; pattern := \"^a\"; };\nd := { type := Numeric; default := 5; };\nu := { anyOf := [ String, Numeric ]; };\n")],
+     ['schema s load "s.anvl"', vv("s", '{ p := "NOT-A-PATTERN"; d := 1; u := true; }')],
+     desc="pattern, default and anyOf are not supported: each is diagnosed and nothing is enforced")
+case(D, "unknown_key_nested_fields", [("s.anvl", SCHEMA + "o := { type := Object; fields := { a := { type := String; note := \"n\"; }; b := { type := Object; fields := { c := { type := Bool; cap := 1; }; }; }; }; };\n")],
+     ['schema s load "s.anvl"', vv("s", '{ o := { a := "x"; b := { c := true; }; }; }')])
+case(D, "unknown_key_items", [("s.anvl", SCHEMA + "l := { type := Array; items := { type := String; cap := 3; }; };\nm := { type := Array; items := { type := Object; fields := { z := { type := Numeric; cap := 1; }; }; }; };\n")],
+     ['schema s load "s.anvl"', vv("s", '{ l := [ "a" ]; m := [ { z := 1; } ]; }')])
+case(D, "unknown_key_in_type_fields_warns_per_use", [("t.anvl", TYPES + "T := { type := Object; fields := { a := { type := String; note := 1; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nx := { type := types.T; };\ny := { type := types.T; };\n')],
+     ['schema s load "s.anvl"'], desc="an unknown key inside a type's fields warns once per use site, with the use-site path")
+case(D, "unknown_key_every_key_warns", [("s.anvl", SCHEMA + "a := { type := String; x_note := 1; _hidden := 2; ext_pooled := 3; };\n")],
+     ['schema s load "s.anvl"'], desc="no key prefix is exempt")
 case(D, "self_reference_direct", [("t.anvl", TYPES + "Node := { type := Object; fields := { next := { type := types.Node; }; value := { type := Numeric; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nroot := { type := types.Node; };\n')],
      ['schema s load "s.anvl"', vv("s", "{ root := { value := 1; next := { value := 2; }; }; }"), vv("s", "{ root := { value := 1; }; }")])
 case(D, "self_reference_indirect", [("t.anvl", TYPES + "A := { type := Object; fields := { b := { type := types.B; }; }; };\nB := { type := Object; fields := { a := { type := types.A; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nroot := { type := types.A; };\n')],
