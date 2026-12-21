@@ -2581,6 +2581,21 @@ class DotnetRunOutcomes(unittest.TestCase):
         self.assertIn("no test report", res["note"])
 
 
+    # a solution of many assemblies: a test project each; and no pin (BlockWork Studio, the pure port)
+    def test_a_failure_is_not_hidden_by_a_pass_of_the_same_id_in_another_project(self):
+        ok = fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed")))
+        bad = fake_trx(trx_doc(trx_result("Fx.T", "A", "Failed", message="Assert.Equal() Failure")))
+        for failing in ('A', 'B'):
+            script = 'case "$2" in *' + failing + '.csproj) ' + bad + ';; *) ' + ok + ';; esac\nexit 0'
+            res, _, _ = self.run_script(script, projects=("A/A.csproj", "B/B.csproj"))
+            self.assertEqual(res["tests"].get("Fx.T::A", {}).get("s"), "fail", (failing, res))
+
+    def test_a_repo_with_no_vendor_pin_runs_its_projects_and_builds_no_pin(self):
+        res, d, work = self.run_script("exit 0", projects=("Core.Tests/Core.Tests.csproj", "Ui.Tests/Ui.Tests.csproj"))
+        self.assertFalse(os.path.exists(os.path.join(work, "vendor")))
+        self.assertIn("no test report", res["note"])
+
+
     # --- a run that says nothing about the commit (6b) ---
     def test_a_killed_dotnet_is_not_a_verdict(self):
         for script in ("exit 137", "kill -9 $$", "exit 143"):
@@ -2955,6 +2970,66 @@ class DotnetNativePin(DnBase):
         self.pin(only_library, "T-1: REFACTOR. pin a native that has no anvil-dump")
         rc, commits, _ = self.check_dn(b)
         self.assertEqual((rc, [c["status"] for c in commits]), (0, ["PASS"]), commits)
+
+
+class DotnetSlnx(unittest.TestCase):
+    """The .NET 10 SDK writes a new solution as `<name>.slnx`: that is a solution too (BlockWork Studio)."""
+    def test_a_slnx_solution_with_a_test_project_picks_dotnet(self):
+        d = tempfile.mkdtemp(prefix="ctdd-slnx-")
+        self.addCleanup(shutil.rmtree, d, True)
+        for p in ("blockwork.slnx", "test/BlockWork.Core.Tests/BlockWork.Core.Tests.csproj"):
+            os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True)
+            open(os.path.join(d, p), "w").close()
+        try:
+            picked = ct.pick_adapter(d, "auto", None).name
+        except SystemExit as e:
+            picked = str(e)
+        self.assertEqual(picked, "dotnet")
+
+    def test_the_tree_of_the_head_commit_decides_for_a_slnx_too(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"x.slnx": "", "test/A.Tests/A.Tests.csproj": "", "src/A/A.cs": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "dotnet")
+
+
+class DotnetSolutionWithoutPin(DnBase):
+    """A solution with no vendor/anvil (the pure anvil.net port, BlockWork Studio): several src assemblies, a test project of each under
+    test/, xunit's own Assert, a .slnx solution, auto-detected."""
+    LIB2 = DN_LIB
+    TEST2 = DN_TEST.replace("Fx.csproj", "Fx2.csproj").replace("src\\Fx\\", "src\\Fx2\\")
+
+    def base(self):
+        return self.fx.commit("init", {
+            "fx.slnx": "<Solution />\n", "src/Fx/Fx.csproj": DN_LIB, "src/Fx/Calc.cs": CALC_CS,
+            "src/Fx2/Fx2.csproj": self.LIB2, "src/Fx2/Calc2.cs": CALC_CS.replace("namespace Fx;", "namespace Fx2;").replace("Calc", "Calc2"),
+            "test/Fx.Tests/Fx.Tests.csproj": DN_TEST, "test/Fx.Tests/CalcTests.cs": xtest("CalcTests", xfact("Add", "Assert.Equal(3, Calc.Add(1, 2));")),
+            "test/Fx2.Tests/Fx2.Tests.csproj": self.TEST2,
+            "test/Fx2.Tests/Calc2Tests.cs": ("namespace Fx2.Tests;\n\npublic class Calc2Tests\n{\n" + xfact("Add", "Assert.Equal(3, Calc2.Add(1, 2));") + "}\n")})
+
+    def test_a_red_in_the_second_test_project_and_its_green_are_judged_with_no_pin_built(self):
+        b = self.base()
+        stub = CALC_CS.replace("namespace Fx;", "namespace Fx2;").replace("Calc", "Calc2")
+        stub = stub.replace("}\n", "    public static int Mul(int a, int b) => 0;\n}\n")
+        self.fx.commit("T-1: RED. mul", {"src/Fx2/Calc2.cs": stub, "test/Fx2.Tests/MulTests.cs":
+                       "namespace Fx2.Tests;\n\npublic class MulTests\n{\n" + xfact("Mul", "Assert.Equal(6, Calc2.Mul(2, 3));") + "}\n"})
+        self.fx.commit("T-1: GREEN. mul [tests: MulTests.Mul]", {"src/Fx2/Calc2.cs": stub.replace("=> 0;", "=> a * b;")})
+        rc, commits, _ = self.check(b)
+        self.assertEqual((rc, [(c["status"], c["kind"]) for c in commits]), (0, [("PASS", "RED"), ("PASS", "GREEN")]), commits)
+
+
+class XunitV3Reports(unittest.TestCase):
+    """xunit v3 on the VSTest logger (xunit.runner.visualstudio 3.x with Microsoft.NET.Test.Sdk) writes the same TRX as v2, with the v3
+    texts of the assertions (`Assert.Equal() Failure: Values differ`). The shape is written by hand: no xunit.v3 package is in the offline
+    cache, so a real v3 run could not be captured."""
+    V3_EXECUTOR = "executor://xunit/VsTestRunner3/netcoreapp"
+
+    def test_a_v3_assertion_is_an_assertion_and_a_v3_exception_is_an_error(self):
+        a = trx_result("Fx.T", "Eq", "Failed", message="Assert.Equal() Failure: Values differ\nExpected: 6\nActual:   0", executor=self.V3_EXECUTOR)
+        s = trx_result("Fx.T", "Str", "Failed", message="Assert.Equal() Failure: Strings differ\n          \u2193 (pos 0)", executor=self.V3_EXECUTOR)
+        e = trx_result("Fx.T", "Boom", "Failed", message="System.InvalidOperationException : nope", executor=self.V3_EXECUTOR)
+        t = ct.parse_trx([trx_doc(a, s, e)], "/w")
+        self.assertEqual({k: v["k"] for k, v in t.items()}, {"Fx.T::Eq": "assertion", "Fx.T::Str": "assertion", "Fx.T::Boom": "error"})
 
 
 if __name__ == "__main__":
