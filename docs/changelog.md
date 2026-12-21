@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`spec/grammar`: shebang-first is recorded as the owner's ruling (O16, 2026-12-21; specification only).** C03 and the shebang production say a comment before the shebang is 2005 by design; README section 9 gains O16; canonical.md gains hazard H27 (put header comments after the shebang). Gate: zero disagreements with anvil-dump at 2b1fd2a over 2,287 corpus files, 756 probes and 20,000 fuzz inputs.
+
 - **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-002 and -003 (specification only).** C04 and C27 say that a shebang-less `.asl` file is 2012 at 1:1 in a build without AnvilScript. C35 records that a fragment's shebang errors are category HEADER, as a document's are. C02 and C03 give the `#!asl` position and the categories. Gate: zero disagreements with anvil-dump at 6df2af5 over 2,286 corpus files, 756 probes and 46,000 fuzz inputs.
 
 - **AnvilSchema: an unknown rule key is a load warning (FR-2612-anvl-schema-001, owner decision 2026-12-21).**
