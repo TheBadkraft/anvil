@@ -1,0 +1,11 @@
+anvil-dump 2
+mode document
+input-bytes 44
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=44
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="T" name-span=16-17 base="" base-span=none attrs=0
+    value type=OBJECT span=21-42 text="{\n   type := Tuple;\n}" count=1
+      stmt kind=ASSIGN name="type" name-span=26-30 base="" base-span=none attrs=0
+        value type=BARE span=34-39 text="Tuple"

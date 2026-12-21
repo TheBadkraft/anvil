@@ -625,7 +625,7 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
    }
    if (field->has_min_items && field->has_max_items && field->min_items > field->max_items) {
       add_diag(schema, ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS, ANVIL_TYPE_DIAG_NONE, path,
-               "field '%s': 'min_items' is greater than 'max_items'; no array can satisfy it",
+               "field '%s': 'min_items' is greater than 'max_items'; no value can satisfy it",
                path);
    }
 }
