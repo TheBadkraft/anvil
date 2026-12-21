@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`spec/grammar/canonical.md` rule 8 follows writer fix W6 (25d3915, BR-2612-anvl-writer-001; specification only).**
-  An integral double is now documented as written with `.0` (`1.0`, `-0.0`, `9007199254740992.0`), with C's exponent form for large or small values, so a double the writer writes reads back as a double. The old round-trip caution is gone. A pointer warns against `values` lists on double fields until BR-2612-anvl-schema-004 lands.
+  An integral double is now documented as written with `.0` (`1.0`, `-0.0`, `9007199254740992.0`), with C's exponent form for large or small values, so a double the writer writes reads back as a double. The old round-trip caution is gone. Since BR-2612-anvl-schema-004 merged (82ae941), rule 8 also states that a Numeric `values` list compares by number (`90.0` and `9e1` match `90`).
 
 - **`spec/grammar/canonical.md`: prefer bare literals, and quote only when required (owner convention 2026-12-20; specification only).**
   BARE and STRING are distinct kinds in the value type and the dump. AnvilSchema treats them alike for text (a String rule accepts STRING, BARE and BLOB; enum accepts STRING and BARE), so unquoting a valid bare literal never changes a schema outcome.
