@@ -12,6 +12,15 @@ each commit and at its parent, classifies each commit by its subject tag and che
   <ticket>: GREEN.     no test that passed at the parent fails; at least one that failed passes; the test
                        files of the open REDs are unchanged. Name the targets: [tests: a, b]. Tests that
                        flipped beyond the named ones are a FAIL (a batch).
+                       A RED may also carry a declared correction of a WRONG pending test of an open RED: `[corrects: a, b]`
+                       (same names as [tests: ...]) and a `Reason: ...` line in the body. The named pending tests may then pass,
+                       change, be renamed or be removed, and the RED needs no newly failing test; a pending test not named still
+                       weakens (FAIL). Every name must be a pending test; no reason, or a stray name, is a FAIL. Only a RED.
+                       One name, one test (a file or class name that covers several pending tests is refused). Every named test must
+                       pass or disappear (one that still fails is not corrected). No collateral: a test that passed at the parent must
+                       still pass, and only the test files that contain the corrected tests change (new files may be added).
+                       The tag and the Reason line are read only from the subject and the trailer paragraphs, never from earlier prose.
+                       The notes and the pass record (`corrections`) list each corrected test and the reason.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
@@ -26,13 +35,13 @@ src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; 
 name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
 *AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
 and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
-dotnet (a .NET solution repo, as anvil.net: a *.sln and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
+dotnet (a .NET solution repo, as anvil.net: a .sln or .slnx and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
 runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
 folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg); the pin is built first (`make so-release anvil-dump`). The TRX has no exception-type field: a failure is an assertion only
 when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
 AssertionException or MSTest's AssertFailedException, and only for an outcome Failed (a Timeout, Aborted or unknown outcome is an error whatever its message);
 any other type, an xunit cleanup failure, a build failure (<build:project>) and a crashed test host (not cached) are errors. xunit elides the type of every
-Xunit.Sdk exception, a product stub's too, so the stack decides: an assertion counts only when the first frame with a file path (a Debug build's PDB) is under
+Xunit.Sdk exception, a product stub's too, so the stack decides: an assertion counts only when the first frame with a file path (it needs a PDB; Release builds emit portable PDBs too) is under
 the checkout and not under src/, harness/ or vendor/anvil; no frame with a path, or one outside the checkout, is an error (fail safe). A skipped test is never
 a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included); only the dotnet adapter's
 ids get these dotnet aliases.)
@@ -61,6 +70,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TAG = re.compile(r"^(?P<ticket>[A-Za-z0-9._/-]+(?:,\s*[A-Za-z0-9._/-]+)*): (?P<kind>RED|GREEN|PERF|REFACTOR)\.")
 GATE_TAG = re.compile(r"\[gate:\s*([^\]\s]+)\s*\]")
+ATTRIBUTION_LINE = re.compile(r"^\s*(Co-Authored-By|Signed-off-by):", re.I)
+REASON_LINE = re.compile(r"^[ \t]*reason:[ \t]*(\S.*?)\s*$", re.I | re.M)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -457,7 +468,7 @@ def trx_assertion_site(stack, work_root):
     file path lies in the checkout and not under a product path (src/, harness/, vendor/anvil), "product" when it does, "" when no
     frame has a path or the path is outside the checkout. xunit trims its own frames, so the first frame of a real assertion is the
     test method or a helper of test code; a stub that throws an Xunit.Sdk exception (the type is elided just the same) has a frame of
-    product code on top. The paths come from the PDBs of a Debug build."""
+    product code on top. The paths come from the PDBs (portable PDBs, which Release builds emit too)."""
     for line in (stack or "").splitlines():
         m = TRX_FRAME.search(line)
         if not m:
@@ -483,7 +494,7 @@ def trx_kind(message, stack="", work_root=""):
 
     The type of an Xunit.Sdk exception is elided whoever throws it, so a product stub that throws one looks like an assertion. The stack
     decides what the message cannot: an assertion counts only when the first frame with a file path is in test code (trx_assertion_site).
-    With no frame that has a path (a Release build has no PDB, or the stack is empty) or a path outside the checkout, nothing says where
+    With no frame that has a path (no PDB, as when the build was told not to emit one, or the stack is empty) or a path outside the checkout, nothing says where
     it was thrown: an error."""
     lines = [ln.strip() for ln in (message or "").splitlines() if ln.strip()]
     if not lines:
@@ -637,6 +648,14 @@ DOTNET_NETWORK_FAILURES = ("Name or service not known", "Temporary failure in na
 NUGET_ERROR = re.compile(r"error NU\d{4}")  # a failed restore: with an empty source only the global packages folder can satisfy it
 
 
+def merge_rank(rec):
+    """How bad a test's outcome is when one id appears in several projects: fail over skip over pass; among failures an error over an
+    assertion over a build failure (the strictest reading of a RED wins). A tie keeps the first project's."""
+    if rec["s"] == "fail":
+        return (2, {"error": 2, "assertion": 1, "build": 0}.get(rec.get("k"), 2))
+    return (1 if rec["s"] == "skip" else 0, 0)
+
+
 class DotnetAdapter(Adapter):
     """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only.
     Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
@@ -700,8 +719,8 @@ class DotnetAdapter(Adapter):
                     tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
                     found["<build:%s>" % os.path.basename(project)] = {
                         "s": "fail", "k": "build", "m": "dotnet test exit %d without a failed test (compile error, crash, setup): %s" % (p.returncode, tail)}
-                for tid, rec in found.items():  # a failure of an id is never hidden by a pass of the same id in another project
-                    if tid not in tests or tests[tid]["s"] != "fail":
+                for tid, rec in found.items():  # the worst outcome of an id wins, so the verdict does not depend on the project order
+                    if tid not in tests or merge_rank(rec) > merge_rank(tests[tid]):
                         tests[tid] = rec
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -764,11 +783,11 @@ def pick_adapter(repo, name, changed=None, head=None):
 # ---------------------------------------------------------------------------------------------
 # the rules (pure: parent result, commit result, facts -> verdict)
 # ---------------------------------------------------------------------------------------------
-def parse_tests_tag(msg):
-    """Names in every `[tests: a, b]` of the message. The tag ends at its matching `]`: brackets inside names
+def parse_tag(msg, label):
+    """Names in every `[<label>: a, b]` of the message. The tag ends at its matching `]`: brackets inside names
     (`@[schema]`) nest. An unbalanced tag takes the rest of the line."""
     names = []
-    for m in re.finditer(r"\[tests:", msg):
+    for m in re.finditer(r"\[%s:" % re.escape(label), msg):
         depth, i, body = 1, m.end(), []
         while i < len(msg) and depth:
             c = msg[i]
@@ -796,6 +815,32 @@ def parse_tests_tag(msg):
         parts.append("".join(cur))
         names += [x.strip() for x in parts if x.strip()]
     return names
+
+
+def parse_tests_tag(msg):
+    return parse_tag(msg, "tests")
+
+
+def parse_correction(msg):
+    """A RED's declared correction of pending tests: `[corrects: a, b]` (same syntax as `[tests: ...]`) and the
+    reason, the text of every `Reason: ...` line of the message. {"names": [...], "reason": "..."}."""
+    region = trailer_region(msg)
+    return {"names": parse_tag(region, "corrects"), "reason": " ".join(REASON_LINE.findall(region))}
+
+
+def trailer_region(msg):
+    """The text a correction is read from: the subject line and the final paragraph, plus the paragraph before it when the
+    final one is only attribution lines (Co-Authored-By, Signed-off-by). Earlier prose never declares a correction, so an
+    example of the syntax written in the body is only an example. ([tests: ...] is still read anywhere in the message.)"""
+    paras = [p for p in re.split(r"\n[ \t]*\n", msg.strip("\n")) if p.strip()]
+    if not paras:
+        return ""
+    region = [paras[0].splitlines()[0]]
+    if len(paras) > 1:
+        region.append(paras[-1])
+        if all(ATTRIBUTION_LINE.match(ln) for ln in paras[-1].splitlines()) and len(paras) > 2:
+            region.append(paras[-2])
+    return "\n".join(region)
 
 
 def has_pytest(py):
@@ -944,12 +989,52 @@ def judge(kind, parent, cur, facts, state, opts):
         reasons.append("the suite did not run at this commit (%s)" % cur.get("note", ""))
         return reasons, notes, data
 
+    corr = facts.get("correction") or {"names": [], "reason": ""}
+    if corr["names"] and kind != "RED":
+        reasons.append("[corrects: ...] is only for a RED commit (a %s may not correct a pending test)" % kind)
+
     if kind == "RED":
+        # A declared correction (`[corrects: a, b]` and a `Reason:` line): the named pending tests of open REDs may pass, change,
+        # be renamed or be removed. Every name must match a pending test; any other pending test still may not weaken.
+        corrected = set()
+        if corr["names"]:
+            dotnet = facts.get("adapter") == "dotnet"
+            pend = {t for r in state["open_reds"] for t in r["pending"]}
+            names = join_names(corr["names"], pend, dotnet)
+            stray = [n for n in names if not any(name_matches(n, t, dotnet) for t in pend)]
+            for n in names:  # one name, one test: a file or class name would correct a whole set at once
+                many = [t for t in pend if name_matches(n, t, dotnet)]
+                if len(many) > 1:
+                    reasons.append("[corrects: ...] %s names %d pending tests: name each test" % (n, len(many)))
+            if stray:
+                reasons.append("[corrects: ...] names a test that is not a pending test of an open RED: %s" % ", ".join(stray))
+            if not corr["reason"]:
+                reasons.append("[corrects: ...] needs a Reason: line in the commit body")
+            corrected = {t for t in pend if any(name_matches(n, t, dotnet) for n in names)}
+            unchanged = {t for t in corrected if t in ct and ct[t]["s"] != "pass"}
+            if unchanged:  # a correction makes a wrong test pass or removes it: a test that still fails (or is skipped) was not corrected
+                reasons.append("[corrects: ...] %d named test(s) still fail or are skipped, so they are not corrected: %s" % (len(unchanged), summarize(unchanged)))
+            # No collateral: a test that passed at the parent must still exist and pass, and only the test files that contain the
+            # corrected tests may change (a new test file may be added). The checker sees outcomes, so a passing test weakened inside a
+            # corrected test's own file is for the reviewer: the notes name the files.
+            if regress:
+                reasons.append("a correcting RED may not remove or fail a passing test: %d of them: %s" % (len(regress), summarize(regress)))
+            allowed = set(facts.get("added_files", ()))
+            for r in state["open_reds"]:
+                for t in r["pending"] & corrected:  # the file that holds the test (a file-prefixed id says which), else every file of its RED
+                    holds = {f for f in r["files"] if t.startswith(f + " > ") or t.startswith(f + "::")}
+                    allowed |= holds or set(r["files"])
+            other = sorted(f for f in facts["test_files"] if f not in allowed)
+            if other:
+                reasons.append("a correcting RED may change only the test files of the pending tests it corrects (and add new ones): %s" % ", ".join(other[:4]))
+            if corrected:
+                data.update(corrected=sorted(corrected), correction_reason=corr["reason"])
+                notes.append("RED corrects %d pending test(s) of an open RED: %s; reason: %s" % (len(corrected), summarize(corrected, 20), corr["reason"] or "(none)"))
         if not facts["test_files"] and not facts["input_files"]:
             reasons.append("RED changes no test file")
         elif not facts["test_files"]:
             notes.append("RED moves a vendored test input (%s), no test file" % ", ".join(facts["input_files"]))
-        if not newfail:
+        if not newfail and not corrected:
             reasons.append("no test newly fails (all tests that passed or were new still pass)")
         bad = {t for t in newfail if ct[t].get("k") != "assertion"}
         if bad:
@@ -964,7 +1049,7 @@ def judge(kind, parent, cur, facts, state, opts):
         # emptied, `assertTrue(True)`) is as good as deleted. A pending test that still fails with a different expectation
         # is allowed on purpose: the checker sees outcomes, not intent, and a RED may correct a wrong expectation; the test
         # diff is what the reviewer reads. A RED that weakens a test that already passes is out of scope (it is no open RED's).
-        weakened = {t for r in state["open_reds"] for t in r["pending"] if t not in ct or ct[t]["s"] != "fail"}
+        weakened = {t for r in state["open_reds"] for t in r["pending"] if t not in ct or ct[t]["s"] != "fail"} - corrected
         if weakened:
             reasons.append("RED weakens an open RED: %d of its still failing test(s) are gone, renamed or now pass: %s" % (len(weakened), summarize(weakened)))
         if newfail and not bad:
@@ -1046,7 +1131,7 @@ def judge_untagged(facts):
     if facts["product_files"]:
         out.append("touches product code without a RED/GREEN/PERF/REFACTOR tag: %s" % summarize(facts["product_files"], 3))
     if facts["test_files"]:
-        out.append("touches test files without a RED/REFACTOR tag: %s" % summarize(facts["test_files"], 3))
+        out.append("touches test files without a RED tag: %s" % summarize(facts["test_files"], 3))
     return out
 
 
@@ -1216,13 +1301,13 @@ def has_pass(repo, ref):
         return 1
 
 
-def write_pass_record(repo, base_sha, head_sha, opts, adapter, count):
+def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=()):
     try:
         commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"
     except OSError:
         commit = "unknown"
     rec = {"head": head_sha, "base": base_sha, "range": opts.range, "adapter": adapter.name, "checker_version": CHECKER_VERSION,
-           "checker_commit": commit, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
+           "checker_commit": commit, "corrections": list(corrections), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
            "options": {"lenient_tests": bool(opts.lenient_tests), "batch_limit": opts.batch_limit,
                        "max_green_lines": opts.max_green_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
     d = pass_dir(repo)
@@ -1230,6 +1315,12 @@ def write_pass_record(repo, base_sha, head_sha, opts, adapter, count):
     with open(os.path.join(d, head_sha + ".json.tmp"), "w") as f:
         json.dump(rec, f, indent=1)
     os.replace(os.path.join(d, head_sha + ".json.tmp"), os.path.join(d, head_sha + ".json"))
+
+
+def corrections_of(records):
+    """Every declared correction of the run, for the pass record: the commit, the corrected tests and the reason."""
+    return [{"sha": r["sha"], "subject": r["subject"], "tests": r["data"]["corrected"], "reason": r["data"].get("correction_reason", "")}
+            for r in records if r.get("data", {}).get("corrected")]
 
 
 def main(argv=None):
@@ -1318,6 +1409,8 @@ def main(argv=None):
             kind = m.group("kind") if m else None
             parent = parents[0] if parents else None
             facts = commit_facts(repo, adapter, sha, parent)
+            facts["correction"] = parse_correction(msg)
+            facts["added_files"] = set(git(repo, "diff", "--name-only", "--diff-filter=A", "--no-renames", parent, sha).split()) if parent else set()
             if len(parents) > 1:
                 rec.update(status="PASS", kind="MERGE", reasons=[], notes=["merge commit, not classified"])
                 records.append(rec)
@@ -1371,7 +1464,8 @@ def main(argv=None):
     if incomplete:
         return 3
     if records:
-        write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records))
+        write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records),
+                          corrections_of(records))
     return 0
 
 

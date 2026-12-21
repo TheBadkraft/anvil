@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **check-tdd: a RED may declare a correction of a wrong pending test (FR-2612-anvl-tooling-001; tooling only).**
+  `[corrects: a, b]` plus a `Reason:` line in a RED commit lets the named pending tests of open REDs pass, change, be renamed or be removed, and the RED needs no newly failing test. Pending tests not named still fail as "weakened"; a stray name, a missing reason, or `[corrects: ...]` on a GREEN, PERF or REFACTOR is a FAIL. Notes and the pass record (`corrections`) list each corrected test and the reason. The untagged-commit message now says "without a RED tag" (a REFACTOR never changed tests). Documented in `agents/STANDARDS.md` section 3 item 8 and the `scripts/tdd/check-tdd.py` header.
+  Hardened after verification: a correcting RED may not remove or fail a passing test nor change test files other than those of the corrected tests (new test files are allowed); one name corrects exactly one test (a file or class name covering several is refused); the tag and `Reason:` are read only from the subject and the trailer paragraphs.
+  Final round: a named test must pass or disappear (one that still fails is not corrected); only the test files that contain the corrected tests may change (not every file of the open RED); on the dotnet adapter a correction may name `Class.Method`.
+
+- **check-tdd dotnet adapter: one test id in several projects takes the worst outcome whatever the project order (FR-2612-anvl-tooling-001; tooling only).**
+  Error over assertion over build among failures, and fail over skip over pass, so a pass in one project no longer overwrites a skip in another. Docs: the stack rule needs a PDB, and Release builds emit portable PDBs too; the solution is a `.sln` or `.slnx`.
+
 - **`spec/grammar`: shebang-first is recorded as the owner's ruling (O16, 2026-12-21; specification only).** C03 and the shebang production say a comment before the shebang is 2005 by design; README section 9 gains O16; canonical.md gains hazard H27 (put header comments after the shebang). Gate: zero disagreements with anvil-dump at 2b1fd2a over 2,287 corpus files, 756 probes and 20,000 fuzz inputs.
 
 - **`make test_<suite> val` now fails when valgrind finds a problem (BR-2612-anvl-tooling-006; test tooling only).** The recipe joined valgrind and its log message with `;`, so the exit status was always 0. It now exits with valgrind's status, and a definite, indirect or possible leak counts as an error. The recipe is shared by `test/unit/Makefile` and `test/sigma/Makefile` (`test/infra/valgrind-gate/run_test_bin.mk`), and `make check-valgrind-gate` proves it with a clean, a leaking and an erroring binary. All 26 unit suites and the 10 sigma suites pass under it.
@@ -128,7 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exceptions; MSTest names it after `threw exception:`): only an elided assertion exception or exactly `Xunit.Sdk.*Exception`, NUnit's `AssertionException` or
   MSTest's `AssertFailedException` is an assertion (a valid RED), and only for an outcome `Failed` (a `Timeout`, `Aborted` or unknown outcome is an error whatever its
   message). xunit elides the type of every `Xunit.Sdk` exception whoever throws it, so a product stub that throws `XunitException` or `TrueException` (or a class
-  derived from one) would look like an assertion: the stack decides, and the failure counts only when the first stack frame with a file path (a Debug build's PDB) is
+  derived from one) would look like an assertion: the stack decides, and the failure counts only when the first stack frame with a file path (it needs a PDB; Release builds emit portable PDBs too) is
   under the checkout and not under `src/`, `harness/` or `vendor/anvil`; no frame with a path, or one outside the checkout, is an error (fail safe;
   FR-2611-anvl-tooling-002 item 22). An xunit cleanup failure (a fixture's `Dispose` threw) is an error. A custom exception, `ArgumentOutOfRangeException` or `NotImplementedException` from a
   stub, a test timeout, a fixture that threw, a build failure (`<build:project>`) and an outcome the parser does not know are errors; a failure with no message

@@ -71,7 +71,40 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      (it picks the adapter, native, python, node, pypackage, gradle or dotnet, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
      it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
-     commits touch no tests.
+     commits touch no tests (an untagged commit that touches tests FAILs, and so does a REFACTOR).
+   - **Correcting a wrong pending test (since 2026-12-21, FR-2612-anvl-tooling-001).** A RED's test can turn out
+     wrong, and the corrected expectation may already pass against the code. Without a declared shape that RED
+     fails as a "weakened" open RED. Declare it in a RED commit: `[corrects: name, name]` (names as in
+     `[tests: ...]`; the subject or the body) and a `Reason: <why>` line in the body. Rules:
+     - Only a RED may correct (not GREEN, PERF or REFACTOR), and it stays a RED commit.
+     - Every name must match a test that is still pending (failing) in an open RED, and a `Reason:` line is
+       required; a stray name or a missing reason is a FAIL. On the dotnet adapter a name may be `Class.Method`, as in
+       `[tests: ...]`.
+     - A named pending test must pass or disappear (it may be changed, renamed or removed). A named test that still
+       fails or is skipped is not a correction: FAIL. A pending test that is not named and weakens still FAILs.
+     - The RED needs no newly failing test when it corrects at least one; it may add new failing tests as usual,
+       and those must fail on an assertion. A RED that corrects nothing keeps the old rules.
+     - The notes and the pass record (`corrections`: commit, tests, reason) list every correction for the reviewer.
+     - **A real ruling is required.** Section 3 item 4 applies: decide which side is wrong, the test or the code. A correction
+       is for a test a ruling on the merits found wrong (by the repo owner, the spec or the ticket's owner). `Reason:` must cite
+       that ruling (who, where), never convenience: "the code passes now" is not a reason.
+     - **One name, one test.** Name each test. A name that covers several pending tests (a test file path, a Java class name)
+       is refused with "name each test".
+     - **No collateral.** A test that passed at the parent must still exist and still pass, and the RED may change only the
+       test files that contain the corrected tests (it may add new test files; another file of the same open RED is
+       not allowed). Where an id carries its file (`file > name`, `file::name`) the file is exact; for ids that do not
+       (JUnit, dotnet) every test file of the RED that made the test pending counts. The checker sees outcomes, not intent, so a
+       passing test weakened inside a corrected test's own file is for the reviewer to read in the diff.
+     - **Where it is read.** `[corrects: ...]` and `Reason:` are read only from the subject line and the trailer paragraphs (the
+       final paragraph, plus the one before it when the final one is only `Co-Authored-By` / `Signed-off-by` lines). Earlier body
+       text never declares a correction, so a literal example in prose is harmless. `[tests: ...]` is unchanged: it is read
+       anywhere in the message, so do not write a literal `[tests: ...]` example in a commit message.
+     Example:
+     ```
+     BWS-12: RED. negative inflate is valid [corrects: Inflate_rejects(-1), Inflate_rejects(-2)]
+
+     Reason: the repo owner ruled on 2026-12-20 that a negative inflate value is valid.
+     ```
    - A PASS writes `<git-common-dir>/check-tdd/pass/<head>.json`. `.claude/hooks/require-tdd-pass.py`
      refuses `git merge` / `git pull` of a branch whose tip has no such record. Never write a record or
      an override by hand: an override (`check-tdd/override/<sha>`) is written only by the Principal
@@ -108,8 +141,8 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `NUnit.Framework.AssertionException` or MSTest's `AssertFailedException`, and only for an outcome `Failed`: a `Timeout`, `Aborted`, `Error`,
      `Disconnected` or unknown outcome is an error whatever its message. xunit elides the type of every `Xunit.Sdk` exception whoever throws it, so a
      product stub that throws `XunitException`, `TrueException`, a class derived from them or one declared in `Xunit.Sdk` looks like an assertion; the stack
-     decides: the type counts only when the first stack frame that has a file path (xunit trims its own frames; the paths come from the PDB of a Debug build) is
-     under the checkout and not under `src/`, `harness/` or `vendor/anvil`. With no frame that has a path (a Release build, an empty stack) or a path outside
+     decides: the type counts only when the first stack frame that has a file path (xunit trims its own frames; the paths come from a PDB, so the build must emit one; Release builds emit portable PDBs too) is
+     under the checkout and not under `src/`, `harness/` or `vendor/anvil`. With no frame that has a path (no PDB, an empty stack) or a path outside
      the checkout nothing says where it was thrown, and the failure is an error (fail safe). An xunit cleanup failure (`[Test Class|Collection|Assembly
      Cleanup Failure (X)]: Type : message`, a fixture's `Dispose` threw) is an error. Any other type (a custom exception, `ArgumentOutOfRangeException` or
      `NotImplementedException` from a stub) and an infrastructure failure xunit reports without a type (a test timeout, a fixture that threw, constructor
