@@ -1,0 +1,6 @@
+#!aml
+include "schema_numeric_values_types.anvl";
+@[schema]
+
+angle := { type := types.Rotation; };
+own := { type := types.Rotation; values := [1, 2]; };

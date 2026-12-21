@@ -2949,6 +2949,124 @@ static void test_sch98_schema_error_codes_have_names_and_messages(void) {
                    "SCH98: and the placeholder message");
 }
 
+/* ---------------------------------------------------------------------- *
+ * BR-2612-anvl-schema-004 - a Numeric rule's `values` compares by numeric value
+ * ---------------------------------------------------------------------- */
+#define VALUES_ROT "#!aml\n@[schema]\nangle := { type := Numeric; values := [0, 90, 180, 270]; };\n"
+#define VAL_CASE(rule, text) numeric_case(rule, "#!aml\nangle := " text ";\n", "angle")
+
+static void test_sch99_numeric_values_compare_by_value(void) {
+   const int V = ANVIL_SCHEMA_ERR_VALIDATION_VALUES;
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "90.0"), "SCH99: 90.0 is the member 90");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "90"), "SCH99: 90 still passes");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "270.0"), "SCH99: 270.0 is the member 270");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "-0"), "SCH99: -0 is the member 0");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "0.0"), "SCH99: 0.0 is the member 0");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "-0.0"), "SCH99: -0.0 is the member 0");
+   TestBit.is_equal_int(0, VAL_CASE(VALUES_ROT, "9e1"), "SCH99: 9e1 is the member 90");
+   TestBit.is_equal_int(V, VAL_CASE(VALUES_ROT, "91"), "SCH99: 91 is not a member");
+   TestBit.is_equal_int(V, VAL_CASE(VALUES_ROT, "90.5"), "SCH99: 90.5 is not a member");
+   TestBit.is_equal_int(V, VAL_CASE(VALUES_ROT, "-90"), "SCH99: -90 is not a member");
+   TestBit.is_equal_int(V, VAL_CASE(VALUES_ROT, "1e999"), "SCH99: an overflowed value is no member");
+   // The members may be written any way too.
+   const char *r1 = "#!aml\n@[schema]\nangle := { type := Numeric; values := [100]; };\n";
+   TestBit.is_equal_int(0, VAL_CASE(r1, "1e2"), "SCH99: 1e2 is the member 100");
+   TestBit.is_equal_int(0, VAL_CASE(r1, "100.0"), "SCH99: 100.0 is the member 100");
+   const char *r2 = "#!aml\n@[schema]\nangle := { type := Numeric; values := [1e2, 0.10, -0]; };\n";
+   TestBit.is_equal_int(0, VAL_CASE(r2, "100"), "SCH99: member 1e2 accepts 100");
+   TestBit.is_equal_int(0, VAL_CASE(r2, "0.1"), "SCH99: member 0.10 accepts 0.1");
+   TestBit.is_equal_int(0, VAL_CASE(r2, "0"), "SCH99: member -0 accepts 0");
+   TestBit.is_equal_int(V, VAL_CASE(r2, "0.2"), "SCH99: 0.2 is not a member");
+   // Exact, never rounded: 2^53 + 1 is not 2^53.
+   const char *r3 = "#!aml\n@[schema]\nangle := { type := Numeric; values := [9007199254740992]; };\n";
+   TestBit.is_equal_int(0, VAL_CASE(r3, "9007199254740992"), "SCH99: 2^53 is a member");
+   TestBit.is_equal_int(V, VAL_CASE(r3, "9007199254740993"), "SCH99: 2^53+1 is not");
+   // Every other kind keeps the text comparison.
+   const char *s1 = "#!aml\n@[schema]\nangle := { type := String; values := [abc, \"90\"]; };\n";
+   TestBit.is_equal_int(0, VAL_CASE(s1, "\"90\""), "SCH99: a String member compares as text");
+   TestBit.is_equal_int(V, VAL_CASE(s1, "\"90.0\""), "SCH99: String 90.0 is not the text 90");
+}
+
+static void test_sch100_numeric_values_non_numeric_member(void) {
+   const char *rule = "#!aml\n@[schema]\nangle := { type := Numeric; values := [1, two, 3]; };\n";
+   anvil_document sdoc = anvil_load_buffer(rule, strlen(rule));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH100: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH100: a non-numeric member is one diagnostic");
+      anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, 0);
+      TestBit.is_equal_int(ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT,
+                           d ? (int)anvil_schema_diagnostic_get_category(d) : -1,
+                           "SCH100: it is MALFORMED_CONSTRAINT");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+   // Treated as not declared, as a bad min or max is.
+   TestBit.is_equal_int(0, VAL_CASE(rule, "7"), "SCH100: the bad list is treated as not declared");
+   // A quoted number is text, not a number.
+   const char *q = "#!aml\n@[schema]\nangle := { type := Numeric; values := [1, \"2\"]; };\n";
+   sdoc = anvil_load_buffer(q, strlen(q));
+   schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH100: a quoted member is diagnosed");
+      anvil_schema_dispose(schema);
+   } else {
+      TestBit.is_not_null(schema, "SCH100: quoted-member schema loaded");
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+   // An enum is unchanged: its numeric-looking labels stay text.
+   const char *e = "#!aml\n@[schema]\nangle := { type := enum; values := [one, 2]; };\n";
+   sdoc = anvil_load_buffer(e, strlen(e));
+   schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH100: an enum label list is not numeric-checked");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+   // With the diagnostic as the only new behaviour, the enum case above passes before and after;
+   // the diagnostic count for the Numeric rule is what this test turns on.
+}
+
+static void test_sch101_numeric_values_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_numeric_values_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH101: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH101: no diagnostics");
+      const char *src = "#!aml\nangle := 90.0;\nown := 2.0;\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_true(anvil_schema_validate(schema, ddoc),
+                         "SCH101: 90.0 matches an inherited 90, and an own [1, 2] holds 2.0");
+         anvil_dispose(ddoc);
+      }
+      src = "#!aml\nangle := 91.0;\nown := 90.0;\n";
+      ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH101: non-members fail");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema),
+                              "SCH101: both are VALUES violations");
+         NESTED_PATH_IS(0, "angle", ANVIL_SCHEMA_ERR_VALIDATION_VALUES, "SCH101: angle");
+         NESTED_PATH_IS(1, "own", ANVIL_SCHEMA_ERR_VALIDATION_VALUES, "SCH101: own overrides the type");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("SCH01_valid_document", NULL, test_sch01_valid_document, th);
    TestBit.run_ex("SCH02_reject_non_schema_document", NULL,
@@ -3149,6 +3267,13 @@ int main(void) {
    TestBit.run_ex("SCH98_schema_error_codes_have_names_and_messages", NULL,
                   test_sch98_schema_error_codes_have_names_and_messages, th);
    TestBit.run_ex("SCH96_UNRESOLVED_LATER_RESOLUTION", NULL, test_sch96_unresolved_value_form_and_later_resolution, th);
+
+   TestBit.run_ex("SCH99_NUMERIC_VALUES_COMPARE_BY_VALUE", NULL,
+                  test_sch99_numeric_values_compare_by_value, th);
+   TestBit.run_ex("SCH100_NUMERIC_VALUES_NON_NUMERIC_MEMBER", NULL,
+                  test_sch100_numeric_values_non_numeric_member, th);
+   TestBit.run_ex("SCH101_NUMERIC_VALUES_FROM_TYPE", NULL,
+                  test_sch101_numeric_values_from_type, th);
 
    return TestBit.report();
 }
