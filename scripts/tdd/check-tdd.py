@@ -829,8 +829,10 @@ def parse_correction(msg):
 
 
 def parse_enabling(msg):
-    """STUB (RED): a GREEN is never enabling yet."""
-    return {"declared": False, "reason": ""}
+    """A GREEN's declared enabling shape: `[enabling]` and the reason, the text of every `Reason: ...` line. Both are read only from
+    the subject line and the trailer paragraphs, as `[corrects: ...]` is. {"declared": bool, "reason": "..."}."""
+    region = trailer_region(msg)
+    return {"declared": "[enabling]" in region, "reason": " ".join(REASON_LINE.findall(region))}
 
 
 def trailer_region(msg):
@@ -1416,6 +1418,7 @@ def main(argv=None):
             parent = parents[0] if parents else None
             facts = commit_facts(repo, adapter, sha, parent)
             facts["correction"] = parse_correction(msg)
+            facts["enabling"] = parse_enabling(msg)
             facts["added_files"] = set(git(repo, "diff", "--name-only", "--diff-filter=A", "--no-renames", parent, sha).split()) if parent else set()
             if len(parents) > 1:
                 rec.update(status="PASS", kind="MERGE", reasons=[], notes=["merge commit, not classified"])

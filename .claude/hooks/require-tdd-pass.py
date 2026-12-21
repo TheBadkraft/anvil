@@ -373,7 +373,7 @@ def git_out(directory, *args):
     return p.stdout.strip() if p.returncode == 0 else None
 
 
-MAX_BATCH_LIMIT, MAX_GREEN_LINES = 10, 150  # check-tdd's defaults: a record made with looser options does not count
+MAX_BATCH_LIMIT, MAX_GREEN_LINES, MAX_ENABLING_LINES = 10, 150, 30  # check-tdd's defaults: a record made with looser options does not count
 
 
 def record_problem(path, sha, directory):
@@ -393,7 +393,9 @@ def record_problem(path, sha, directory):
     loose = [k for k, bad in (("lenient_tests", o.get("lenient_tests") is not False), ("no_compat", o.get("no_compat") is not False),
                               ("first_parent", o.get("first_parent") is not False),
                               ("batch_limit", not isinstance(o.get("batch_limit"), int) or o["batch_limit"] > MAX_BATCH_LIMIT),
-                              ("max_green_lines", not isinstance(o.get("max_green_lines"), int) or o["max_green_lines"] > MAX_GREEN_LINES)) if bad]
+                              ("max_green_lines", not isinstance(o.get("max_green_lines"), int) or o["max_green_lines"] > MAX_GREEN_LINES),
+                              # no key: a checker from before the enabling shape made the record, and it could not pass an enabling GREEN
+                              ("max_enabling_lines", "max_enabling_lines" in o and (type(o["max_enabling_lines"]) is not int or o["max_enabling_lines"] > MAX_ENABLING_LINES))) if bad]
     if loose:
         return "options: it was made with loosened options (%s)" % ", ".join(loose)
     base, mb = rec.get("base"), git_out(directory, "merge-base", "HEAD", sha)
