@@ -642,7 +642,7 @@ class DotnetAdapter(Adapter):
     Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
     empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
     project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
-    so a RED has to compile (stubs, not missing symbols). The pin is built first (`make so-release anvil-dump`, as its harness documents). A run that says nothing about the commit is ran False and never cached: dotnet
+    so a RED has to compile (stubs, not missing symbols). The pin, when the repo has a vendor/anvil, is built first (`make so-release anvil-dump`, as its harness documents); a repo without one (the pure port) skips it. The solution is a *.sln or a *.slnx. A run that says nothing about the commit is ran False and never cached: dotnet
     killed (the OOM killer, the cap), a test host that crashed, the network failing. A restore that fails is a setup error: the package
     is not in the local cache."""
     name = "dotnet"

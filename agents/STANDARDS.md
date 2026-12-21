@@ -91,7 +91,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. A killed gradle or a
      network failure is not cached as a verdict; only a compile failure is. `GRADLE_OPTS` defaults to `-Xmx1g`; `JAVA_HOME`,
      `GRADLE_OPTS` and `GRADLE_USER_HOME` are part of the cache key.
-   - `dotnet` (a .NET solution repo with a `*.sln` at its root and a test project under `test/`, as anvil.net): product is `src/`, `harness/` and the
+   - `dotnet` (a .NET solution repo with a `*.sln` or `*.slnx` at its root and a test project under `test/`, as anvil.net): product is `src/`, `harness/` and the
      `vendor/anvil` pin; tests are `test/` only. It runs `dotnet test --logger trx` on every project under `test/` in the checker's scratch clone and reads the
      TRX. Restore is offline: the restore source is an empty directory, so only the NuGet global packages folder can satisfy it, and a package that
      folder lacks is a setup error (exit 2), never a verdict. The TRX has no field for the exception type, so the message decides: xunit and NUnit write
@@ -112,7 +112,8 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `Class.Method`, `Class::Method`, the bare method, or the simple or full class name; a theory's rows (named `Class.Method(a: 1, b: 2)`) and a `DisplayName`
      test are named by any of those, or by their display name (the `Class.Method` forms are for the dotnet adapter's ids only). A killed `dotnet`, a crashed test host and a network failure are not cached as a verdict. The SDK
      version (`dotnet --version`, run in the repo), the `dotnet` binary, `--dotnet-arg` and every `DOTNET_*` and `NUGET_*` variable are part of the cache key.
-     The pin is built first, as its harness documents (`make so-release anvil-dump` in `vendor/anvil`; a pin whose `so-release` fails is a setup error, a pin
+     A repo with no `vendor/anvil` (the pure anvil.net port) skips the pin build; a solution of many assemblies (`src/<Assembly>/`, `test/<Assembly>.Tests/`) runs every test project, and a failure of a test id is never hidden by a pass of the same id in another project. xunit v2 is exercised by the fixtures; xunit v3 is read through the same VSTest TRX (its assertion texts carry no type either), but no v3 package is in the offline cache, so a real v3 run is unverified (and v3 on Microsoft.Testing.Platform, which `--logger` does not drive, is not supported).
+     The pin, when there is one, is built first, as its harness documents (`make so-release anvil-dump` in `vendor/anvil`; a pin whose `so-release` fails is a setup error, a pin
      with no `anvil-dump` target still runs). Options `--dotnet BIN` (or `CHECK_TDD_DOTNET`) and `--dotnet-arg` (e.g. `--dotnet-arg=-c --dotnet-arg=Release`). The fixture tests in
      `scripts/tdd/test_check_tdd.py` generate a tiny xunit project per case and need the .NET SDK and xunit 2.9.2, Microsoft.NET.Test.Sdk 17.12.0,
      xunit.runner.visualstudio 2.8.2 and coverlet.collector 6.0.2 in `~/.nuget/packages` (offline).
