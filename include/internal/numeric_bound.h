@@ -46,6 +46,10 @@ const char *anvil_type_def_fields_text(anvil_type_def def);
 /// Its exact byte length: the text may contain NUL bytes (a string inside a nested rule can).
 size_t anvil_type_def_fields_length(anvil_type_def def);
 
+/// A Numeric type's `values` member `index` as an exact number (BR-2612-anvl-schema-004); false for
+/// any other kind, or an index out of range. Members are compared by value, not by text.
+bool anvil_type_def_value_numeric(anvil_type_def def, size_t index, anvil_numeric_t *out);
+
 /// An enum label, length-carried (it may contain NUL bytes), or NULL. See internal/text_alloc.h.
 const struct anvil_label *anvil_type_def_value_label(anvil_type_def def, size_t index);
 
