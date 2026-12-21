@@ -1260,6 +1260,17 @@ anvil_schema_diagnostic anvil_schema_get_diagnostic(anvil_schema schema, size_t 
    return (anvil_schema_diagnostic)d;
 }
 
+size_t anvil_schema_get_warning_count(anvil_schema schema) {
+   (void)schema;
+   return 0;
+}
+
+anvil_schema_diagnostic anvil_schema_get_warning(anvil_schema schema, size_t index) {
+   (void)schema;
+   (void)index;
+   return NULL;
+}
+
 anvil_schema_diag_code anvil_schema_diagnostic_get_category(anvil_schema_diagnostic diag) {
    return diag ? diag->category : ANVIL_SCHEMA_DIAG_NONE;
 }

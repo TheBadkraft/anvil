@@ -270,6 +270,22 @@ size_t anvil_schema_get_diagnostic_count(anvil_schema schema);
 anvil_schema_diagnostic anvil_schema_get_diagnostic(anvil_schema schema, size_t index);
 
 /**
+ * @brief How many warnings loading this schema produced, in the order found. A warning is not
+ * a diagnostic: it never changes how the schema is enforced, so a schema with
+ * anvil_schema_get_diagnostic_count() == 0 is fine whatever this returns. Today the only warning
+ * is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY. A strict gate checks both counts.
+ * @param schema The schema to read. NULL returns 0.
+ */
+size_t anvil_schema_get_warning_count(anvil_schema schema);
+
+/**
+ * @brief One warning by index, as the same handle type a diagnostic is, so the
+ * anvil_schema_diagnostic_get_* accessors read it. Valid until the schema is disposed.
+ * @return The handle, or NULL if schema is NULL or index is out of bounds.
+ */
+anvil_schema_diagnostic anvil_schema_get_warning(anvil_schema schema, size_t index);
+
+/**
  * @brief The diagnostic's category. NULL returns ANVIL_SCHEMA_DIAG_NONE.
  */
 anvil_schema_diag_code anvil_schema_diagnostic_get_category(anvil_schema_diagnostic diag);
