@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-002 and -003 (specification only).** C04 and C27 say that a shebang-less `.asl` file is 2012 at 1:1 in a build without AnvilScript. C35 records that a fragment's shebang errors are category HEADER, as a document's are. C02 and C03 give the `#!asl` position and the categories. Gate: zero disagreements with anvil-dump at 6df2af5 over 2,286 corpus files, 756 probes and 46,000 fuzz inputs.
+
 - **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-001 (specification only).** A value fragment is now the document productions minus varref, plus the document's shebang checks (12 fragment-only productions removed, 73 to 61). C30 and C35-C39 are rewritten, gaps G20 and G22 are closed, and README section 9 records the owner's decisions on O1-O15. Gate: zero disagreements with anvil-dump at d17ec89 over 2,181 corpus files (185 fragments), 721 probes and 87,000 fuzz inputs.
 
 - **`spec/grammar/canonical.md` rule 8 follows writer fix W6 (25d3915, BR-2612-anvl-writer-001; specification only).**

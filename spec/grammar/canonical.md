@@ -53,7 +53,9 @@ Two things I expected to be L1 and are not unconditional: whitespace removal cha
 (section 5).
 
 Drop the shebang only if the reader will pick AML anyway. Dialect is the shebang, else the file extension (`.amp`, `.asl`;
-exact, case-sensitive), else AML (C04). An AMP document needs its `#!amp` unless it is a `.amp` file.
+exact, case-sensitive), else AML (C04). An AMP document needs its `#!amp` unless it is a `.amp` file. A `.asl` file never
+drops its shebang: without one the file is ASL, and a build without AnvilScript refuses it with 2012 at 1:1 (C27), so an AML
+document in a `.asl` file keeps its `#!aml`.
 
 ### L2 - same typed value, different text
 
