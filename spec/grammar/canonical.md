@@ -119,8 +119,9 @@ layout. Rules:
    form above has a `.` or an exponent, so **a double written by the writer reads back as a double** (`-0.0`, `100.0`, `1e+21`
    and `9007199254740994.0` all read as `kind=float` with the same bits). A hand-written document should do the same: spell a
    double with a `.` or an exponent (`16.0`, not `16`, for a double field).
-   Until BR-2612-anvl-schema-004 lands, a schema `values` list on a Numeric field compares the source text, so `90.0` does not
-   match `90`; don't put a `values` list on a double-typed field until then.
+   A schema `values` list on a Numeric field or type compares by number, not by spelling, so `90`, `90.0` and `9e1` match one
+   another and `-0` matches `0`. A non-numeric member is MALFORMED_CONSTRAINT and voids the list; String and enum `values`
+   still compare text (BR-2612-anvl-schema-004, merged in 82ae941; corpus: `conformance/cases/schema/numeric/values_*`).
 9. The order of the statements and of the attributes is whatever the caller emitted; the writer sorts nothing.
 
 One representative document in this form (the example was dumped: `status ok`, 9 fields in `server` counting the 2 inherited
