@@ -2175,6 +2175,27 @@ class CorrectionParse(unittest.TestCase):
         self.assertEqual((c["names"], c["reason"]), (["a"], ""))
 
 
+class CorrectionDotnet(unittest.TestCase):
+    """judge() on the dotnet adapter's ids: a correction names a test as Class.Method, as `[tests: ...]` does."""
+
+    def judge(self, names, adapter="dotnet"):
+        parent = {"ran": True, "tests": {"Fx.T::Add": {"s": "fail", "k": "assertion"}, "Fx.T::Sub": {"s": "pass"}}}
+        cur = {"ran": True, "tests": {"Fx.T::Add": {"s": "pass"}, "Fx.T::Sub": {"s": "pass"}}}
+        facts = {"sha": "b" * 40, "test_files": ["test/T.cs"], "input_files": [], "product_files": [], "product_lines": 0, "adapter": adapter,
+                 "correction": {"names": names, "reason": "the owner ruled"}, "added_files": set(), "named": []}
+        state = {"open_reds": [{"sha": "a" * 40, "files": {"test/T.cs"}, "pending": {"Fx.T::Add"}}]}
+        return ct.judge("RED", parent, cur, facts, state, type("O", (), {"lenient_tests": False, "batch_limit": 10, "max_green_lines": 150}))
+
+    def test_a_class_dot_method_name_corrects_a_dotnet_test(self):
+        reasons, notes, data = self.judge(["T.Add"])
+        self.assertEqual(reasons, [])
+        self.assertEqual(data.get("corrected"), ["Fx.T::Add"])
+
+    def test_the_dotnet_alias_is_for_the_dotnet_adapter_only(self):
+        reasons, _, _ = self.judge(["T.Add"], adapter="gradle")
+        self.assertIn("not a pending test", " ".join(reasons))
+
+
 class CorrectingRed(Base):
     def correct(self, rows=(ROW_A_RIGHT, ROW_B_RIGHT, ROW_C), tag="[corrects: row_a, row_b]", body=CORRECT_BODY, kind="RED", extra=None):
         files = {ROWS: TESTJS + "".join(rows)}
@@ -2231,14 +2252,18 @@ class CorrectingRed(Base):
         self.correct(rows=(renamed, ROW_B_RIGHT, ROW_C))
         self.assertPasses(b)
 
-    def test_a_named_test_that_still_fails_stays_pending(self):
+    def test_a_named_test_that_still_fails_is_not_a_correction(self):
         b = rows_then(self.fx)
         still_wrong = case("row_a", "assert.strictEqual(lib.inflate(-1), 99);")
         self.correct(rows=(still_wrong, ROW_B_RIGHT, ROW_C))
-        self.fx.commit("T-1: RED. weaken row_a", {ROWS: TESTJS + ROW_A_RIGHT + ROW_B_RIGHT + ROW_C + case("new", "assert.strictEqual(lib.inflate(1), 3);")})
-        rec = self.assertFails(b, "RED weakens an open RED")
+        rec = self.assertFails(b, "still fail")
         self.assertIn("row_a", " ".join(rec["reasons"]))
         self.assertNotIn("row_b", " ".join(rec["reasons"]))
+
+    def test_a_named_test_that_is_unchanged_and_still_failing_is_not_a_correction(self):
+        b = rows_then(self.fx)
+        self.correct(rows=(ROW_A_WRONG, ROW_B_RIGHT, ROW_C))
+        self.assertFails(b, "still fail")
 
     def test_a_correcting_red_may_add_new_failing_tests(self):
         b = rows_then(self.fx)
@@ -2270,6 +2295,17 @@ class CorrectingRed(Base):
         b = rows_then(self.fx)
         self.fx.commit("T-1: RED. fix a [corrects: row_a]", {"test/lib.test.js": TESTJS + case("add", "assert.ok(true);")}, CORRECT_BODY)
         self.assertFails(b, "may change only the test files of the pending tests it corrects")
+
+    def test_a_correction_may_not_edit_another_file_of_the_same_open_red(self):
+        b = self.fx.base()
+        other = case("d", "assert.strictEqual(lib.add(1, 2), 3);") + case("e", "assert.strictEqual(lib.inflate(1), 999);")
+        self.fx.commit("T-1: RED. rows and other", {"src/lib.js": INFLATE_STUB, ROWS: TESTJS + ROW_A_WRONG + ROW_B_WRONG + ROW_C,
+                                                     "test/other.test.js": TESTJS + other})
+        self.fx.commit("T-1: GREEN. inflate [tests: row_c]", {"src/lib.js": INFLATE_REAL})
+        weakened = case("d", "assert.ok(true);") + case("e", "assert.strictEqual(lib.inflate(1), 999);")
+        self.correct(rows=(ROW_A_RIGHT, ROW_B_WRONG, ROW_C), tag="[corrects: row_a]", extra={"test/other.test.js": TESTJS + weakened})
+        rec = self.assertFails(b, "may change only the test files")
+        self.assertIn("test/other.test.js", " ".join(rec["reasons"]))
 
     def test_a_correction_may_not_delete_passing_tests(self):
         b = rows_then(self.fx)
@@ -2789,6 +2825,25 @@ class DotnetRunOutcomes(unittest.TestCase):
             script = 'case "$2" in *' + failing + '.csproj) ' + bad + ';; *) ' + ok + ';; esac\nexit 0'
             res, _, _ = self.run_script(script, projects=("A/A.csproj", "B/B.csproj"))
             self.assertEqual(res["tests"].get("Fx.T::A", {}).get("s"), "fail", (failing, res))
+
+    def merged(self, first, second):
+        script = 'case "$2" in *A.csproj) ' + first + ';; *) ' + second + ';; esac\nexit 0'
+        res, _, _ = self.run_script(script, projects=("A/A.csproj", "B/B.csproj"))
+        return res["tests"].get("Fx.T::A", {})
+
+    def test_one_id_in_two_projects_keeps_the_worst_failure_whatever_the_order(self):
+        frame = "   at Fx.Tests.T.A() in @D@/work/test/Fx.Tests/T.cs:line 7"
+        assertion = fake_trx(trx_doc(trx_result("Fx.T", "A", "Failed", message="Assert.Equal() Failure", stack=frame)))
+        error = fake_trx(trx_doc(trx_result("Fx.T", "A", "Failed", message="System.InvalidOperationException : boom", stack=frame)))
+        self.assertEqual(self.merged(assertion, assertion).get("k"), "assertion")
+        self.assertEqual(self.merged(assertion, error).get("k"), "error")
+        self.assertEqual(self.merged(error, assertion).get("k"), "error")
+
+    def test_one_id_in_two_projects_keeps_a_skip_over_a_pass_whatever_the_order(self):
+        skipped = fake_trx(trx_doc(trx_result("Fx.T", "A", "NotExecuted", message="no")))
+        passed = fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed")))
+        self.assertEqual(self.merged(skipped, passed).get("s"), "skip")
+        self.assertEqual(self.merged(passed, skipped).get("s"), "skip")
 
     def test_a_repo_with_no_vendor_pin_runs_its_projects_and_builds_no_pin(self):
         res, d, work = self.run_script("exit 0", projects=("Core.Tests/Core.Tests.csproj", "Ui.Tests/Ui.Tests.csproj"))
