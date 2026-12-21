@@ -379,6 +379,16 @@ static void build_children(anvil_value fields_obj, anvil_type_registry types,
    }
 }
 
+// Whether def is already being expanded further out: a type that reaches itself would expand forever.
+static bool in_expansion(anvil_type_def def, const struct expand_frame *stack) {
+   for (const struct expand_frame *f = stack; f; f = f->up) {
+      if (f->def == def) {
+         return true;
+      }
+   }
+   return false;
+}
+
 // A field referencing an Object type that declares `fields` inherits that shape, unless it
 // declared its own (inline replaces, never merges - same rule as every other constraint). The
 // registry keeps the nested rules as source text and stays ignorant of the rule vocabulary, so
@@ -390,19 +400,51 @@ static void expand_type_fields(anvil_type_def def, anvil_type_registry types,
    if (!text) {
       return;
    }
-   for (const struct expand_frame *f = stack; f; f = f->up) {
-      if (f->def == def) {
-         add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
-                  "field '%s': its type's 'fields' refer back to the type itself; not expanded",
-                  path);
-         return;
-      }
+   if (in_expansion(def, stack)) {
+      add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
+               "field '%s': its type's 'fields' refer back to the type itself; not expanded", path);
+      return;
    }
    anvil_document frag = anvil_parse_value_fragment(text, anvil_type_def_fields_length(def));
    anvil_value obj = frag ? anvil_document_get_fragment_value(frag) : NULL;
    if (obj && anvil_value_get_type(obj) == ANVIL_VALUE_OBJECT) {
       struct expand_frame frame = {def, stack};
       build_children(obj, types, field, schema, path, &frame);
+   }
+   if (frag) {
+      anvil_dispose(frag);
+   }
+}
+
+// A field referencing an Array or Tuple type that declares `items` inherits that element rule, unless
+// it declared its own (BR-2612-anvl-schema-003). Like `fields`, the registry keeps it as source text and
+// the text is re-parsed here; the element rule may itself reference types, and a type that reaches
+// itself through its `items` is a SELF_REFERENCE diagnostic, as through `fields`.
+static void expand_type_items(anvil_type_def def, anvil_type_registry types,
+                              struct anvil_schema_field_t *field, struct anvil_schema_t *schema,
+                              const char *path, const struct expand_frame *stack) {
+   const char *text = anvil_type_def_items_text(def);
+   if (!text) {
+      return;
+   }
+   if (in_expansion(def, stack)) {
+      add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
+               "field '%s': its type's 'items' refer back to the type itself; not expanded", path);
+      return;
+   }
+   anvil_document frag = anvil_parse_value_fragment(text, anvil_type_def_items_length(def));
+   anvil_value obj = frag ? anvil_document_get_fragment_value(frag) : NULL;
+   if (obj && anvil_value_get_type(obj) == ANVIL_VALUE_OBJECT) {
+      size_t plen = strlen(path);
+      char *items_path = Allocator.alloc(plen + 3);
+      field->items = items_path ? new_field(anvil_text_dup("")) : NULL;
+      if (field->items) {
+         memcpy(items_path, path, plen);
+         memcpy(items_path + plen, "[]", 3);
+         struct expand_frame frame = {def, stack};
+         build_rule(obj, types, field->items, schema, items_path, &frame);
+      }
+      Allocator.dispose(items_path);
    }
    if (frag) {
       anvil_dispose(frag);
@@ -621,6 +663,15 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
          if (declared) {
             field->nullable = value;
          }
+      }
+      if (!field->has_min_items) {
+         field->has_min_items = anvil_type_def_get_min_items(resolved, &field->min_items);
+      }
+      if (!field->has_max_items) {
+         field->has_max_items = anvil_type_def_get_max_items(resolved, &field->max_items);
+      }
+      if (!field->items) {
+         expand_type_items(resolved, types, field, schema, path, stack);
       }
       if (!field->has_fields) {
          expand_type_fields(resolved, types, field, schema, path, stack);
