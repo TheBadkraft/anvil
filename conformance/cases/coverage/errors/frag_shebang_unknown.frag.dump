@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 8
+status error
+error code=2011 name=ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=1 source="" message="Shebang dialect not recognized (must be #!aml, #!amp, or #!asl)"

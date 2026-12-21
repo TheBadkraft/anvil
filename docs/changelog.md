@@ -171,6 +171,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Every other kind, and `enum`, keep the text comparison; the label getters still return the source text. No ABI change.
   Load speed: a `values` array's labels now share one allocation and the numbers are read only for a Numeric rule or type, so loading schemas and registries with `values` lists is not slower than before (measured against 85c9f14; see the ticket). A float spelling beyond 2^53 rounds on read like `min` and `max`. Docs: `docs/schema/README.md`, `docs/types-reference.md`.
 
+- **A value fragment is exactly as strict as a document (BR-2612-anvl-parser-001; owner decision 2026-12-20; the reader gets stricter, nothing is relaxed; no ABI change).**
+  `anvil_parse_value_fragment` now fails on any error the parser records and carries on past, as a document does: an unterminated `/*`
+  after the value (`1 /*`, `1; /*`) is 4016; an `@` without a valid tag (`` @`a` ``, `@709.7154`, `@1`, `@2`, `@[1]`, `[@1]`, `{a:=@1;}`)
+  is 4019 at the byte after the `@`; a keyword glued to a bracket (`include[1]`, `vars(1,2)`, `import{a:=1;}`) is 4018. A fragment
+  rejected for a later reason still reports the first recorded error, which is what a document reports. A fragment also runs the
+  shebang header checks of a document with the same codes and positions: `#!asl` is 2012 (in a build without AnvilScript), an unknown or
+  short `#!` word is 2011 (it was 2003), a second shebang is 2004 and a `#!` after a comment is 2005. `#!aml` and `#!amp` behave as before.
+  Callers that relied on the old leniency (a fragment holding `@`, `include[` or a trailing unterminated comment) now get an error.
+  The conformance corpus gains 36 fragment cases; `coverage/errors/frag_at_digit_bare.frag` (`@2`) changes from ok to 4019. Document
+  parsing is untouched.
+
 - **Writer and builder output reads back as written: integral doubles keep their kind, attribute values follow the reader (BR-2612-anvl-writer-001; changes written output).**
   The reader's grammar is the contract, so the producer changed. `anvil_writer_double` and `anvil_builder_double` now write an integral
   double with a `.0` when its shortest round-trip text has no `.`, `e` or `E`: `1.0` is `1.0` (was `1`), `-0.0` is `-0.0` (was `-0`, read

@@ -409,6 +409,72 @@ static void test_vf15_unsigned_exponent_fragment(void) {
    anvil_dispose(doc);
 }
 
+/* VF16..VF21 - BR-2612-anvl-parser-001 (owner, 2026-12-20: a fragment is exactly as strict as a
+ * document). The parser records some errors and carries on past them (4016, 4019, 4018); a
+ * document fails on any recorded error, and so must a fragment. A fragment also runs the
+ * document's shebang header checks (2011, 2012, and 2004/2005 for a second shebang). */
+static void expect_fragment_code(const char *text, size_t length, anvl_err_code code, size_t line,
+                                 size_t column, const char *label) {
+   anvil_document doc = anvil_parse_value_fragment(text, length);
+   TestBit.is_not_null(doc, label);
+   if (!doc) {
+      return;
+   }
+   TestBit.is_true(anvil_has_errors(doc), label);
+   anvil_error err = anvil_document_get_error(doc);
+   TestBit.is_equal_int((int)code, (int)anvil_error_get_code(err), label);
+   TestBit.is_equal_int((int)line, (int)anvil_error_get_line(err), label);
+   TestBit.is_equal_int((int)column, (int)anvil_error_get_column(err), label);
+   anvil_dispose(doc);
+}
+
+#define EXPECT_FRAG(text, code, line, col)                                                        \
+   expect_fragment_code((text), sizeof(text) - 1, (code), (line), (col), "VF: " text)
+
+static void test_vf16_unterminated_comment_after_value_rejected(void) {
+   EXPECT_FRAG("1 /*", ANVL_ERR_PARSER_UNTERMINATED_COMMENT, 1, 3);
+   EXPECT_FRAG("1; /*", ANVL_ERR_PARSER_UNTERMINATED_COMMENT, 1, 4);
+   EXPECT_FRAG("1 /*;", ANVL_ERR_PARSER_UNTERMINATED_COMMENT, 1, 3);
+   EXPECT_FRAG("{a:=1;} /*", ANVL_ERR_PARSER_UNTERMINATED_COMMENT, 1, 9);
+}
+
+static void test_vf17_at_without_tag_rejected(void) {
+   EXPECT_FRAG("@`a`", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@709.7154", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@1", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@2", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@[1]", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@(1,2)", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("@{a:=1;}", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 2);
+   EXPECT_FRAG("[@1]", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 3);
+   EXPECT_FRAG("{a:=@1;}", ANVL_ERR_PARSER_INVALID_BLOB_TAG, 1, 6);
+}
+
+static void test_vf18_keyword_glued_to_bracket_rejected(void) {
+   EXPECT_FRAG("include[1]", ANVL_ERR_PARSER_VALUE_IS_KEYWORD, 1, 8);
+   EXPECT_FRAG("vars(1,2)", ANVL_ERR_PARSER_VALUE_IS_KEYWORD, 1, 5);
+   EXPECT_FRAG("import{a:=1;}", ANVL_ERR_PARSER_VALUE_IS_KEYWORD, 1, 7);
+   EXPECT_FRAG("{a:=include[1];}", ANVL_ERR_PARSER_VALUE_IS_KEYWORD, 1, 12);
+}
+
+static void test_vf19_asl_shebang_rejected_as_in_a_document(void) {
+#if !WITH_ASL
+   EXPECT_FRAG("#!asl\n[1]", ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, 2, 1);
+   EXPECT_FRAG("#!asl\n1 /*", ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, 2, 1);
+#endif
+}
+
+static void test_vf20_invalid_shebang_rejected_as_in_a_document(void) {
+   EXPECT_FRAG("#!xyz[1]", ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1, 1);
+   EXPECT_FRAG("#!am", ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1, 1);
+   EXPECT_FRAG("#!AML", ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1, 1);
+}
+
+static void test_vf21_second_or_late_shebang_rejected_as_in_a_document(void) {
+   EXPECT_FRAG("#!aml\n#!aml\n1", ANVL_ERR_PARSER_MULTIPLE_SHEBANG, 2, 1);
+   EXPECT_FRAG("/*c*/ #!aml\n1", ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS, 1, 7);
+}
+
 int main(void) {
    TestBit.run_ex("VFP01_bare_numeric_scalar", NULL, test_vfp01_bare_numeric_scalar, th);
    TestBit.run_ex("VFP02_trailing_semicolon_tolerated", NULL,
@@ -436,6 +502,17 @@ int main(void) {
    TestBit.run_ex("VF14_malformed_number_in_collection_rejected", NULL,
                   test_vf14_malformed_number_in_collection_rejected, th);
    TestBit.run_ex("VF15_unsigned_exponent_fragment", NULL, test_vf15_unsigned_exponent_fragment, th);
+   TestBit.run_ex("VF16_unterminated_comment_after_value_rejected", NULL,
+                  test_vf16_unterminated_comment_after_value_rejected, th);
+   TestBit.run_ex("VF17_at_without_tag_rejected", NULL, test_vf17_at_without_tag_rejected, th);
+   TestBit.run_ex("VF18_keyword_glued_to_bracket_rejected", NULL,
+                  test_vf18_keyword_glued_to_bracket_rejected, th);
+   TestBit.run_ex("VF19_asl_shebang_rejected_as_in_a_document", NULL,
+                  test_vf19_asl_shebang_rejected_as_in_a_document, th);
+   TestBit.run_ex("VF20_invalid_shebang_rejected_as_in_a_document", NULL,
+                  test_vf20_invalid_shebang_rejected_as_in_a_document, th);
+   TestBit.run_ex("VF21_second_or_late_shebang_rejected_as_in_a_document", NULL,
+                  test_vf21_second_or_late_shebang_rejected_as_in_a_document, th);
 
    return TestBit.report();
 }

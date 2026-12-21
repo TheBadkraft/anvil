@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 7
+status ok
+value type=NUMERIC span=6-7 text="1" kind=integer overflow=0 i64=1

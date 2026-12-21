@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 11
+status error
+error code=4401 name=ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR category=4 category-name=ANVIL_ERR_SYNTAX line=2 column=2 source="" message="AMP array/tuple elements must be scalar or blob values"
