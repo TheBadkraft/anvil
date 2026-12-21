@@ -1,0 +1,14 @@
+anvil-schema-run 1
+registry line=14 name=r how=includes file="s.anvl" doc=ok result=ok diagnostics=0 warnings=3
+  warn index=0 code=5 name=ANVIL_TYPE_DIAG_UNKNOWN_KEY type="P" source="./t.anvl" message="type 'P': unknown rule key 'pattern'; not enforced"
+  warn index=1 code=5 name=ANVIL_TYPE_DIAG_UNKNOWN_KEY type="P" source="./t.anvl" message="type 'P': unknown rule key 'default'; not enforced"
+  warn index=2 code=5 name=ANVIL_TYPE_DIAG_UNKNOWN_KEY type="P" source="./t.anvl" message="type 'P': unknown rule key 'sise'; not enforced"
+schema line=15 name=s file="s.anvl" doc=ok result=ok diagnostics=0 warnings=3 fields=2
+  warn index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="P" message="type 'P': unknown rule key 'pattern'; not enforced"
+  warn index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="P" message="type 'P': unknown rule key 'default'; not enforced"
+  warn index=2 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="P" message="type 'P': unknown rule key 'sise'; not enforced"
+  field name="p" kind=ANVIL_TYPE_STRING type="types.P" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+  field name="q" kind=ANVIL_TYPE_NUMERIC type="types.Q" required=0 nullable=0 integer=0 size=none min=i64:0 max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=16 schema=s doc=ok opts=default result=pass count=0
+steps 5
+status ok

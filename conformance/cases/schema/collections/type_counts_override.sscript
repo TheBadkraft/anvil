@@ -1,0 +1,21 @@
+anvil-schema-script 1
+# a field's own max_items, min_items and items win over the type's; what it does not declare is inherited
+file "t.anvl"
+|#!aml
+|@[types]
+|Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|wide := { type := types.Vec3d; max_items := 4; };
+|flat := { type := types.Vec3d; items := { type := String; }; };
+|exact := { type := types.Vec3d; min_items := 1; max_items := 1; };
+schema s load "s.anvl"
+field s "wide"
+field s "flat"
+field s "exact"
+validate_value s "{ wide := (1, 2, 3); flat := (1, 2, 3); exact := (1, 2, 3); }"
+validate_value s "{ wide := (1, 2, 3, 4); flat := (1, 2, 3, 4); exact := (1, 2, 3, 4); }"
+validate_value s "{ wide := (a, b, c); flat := (a, b, c); exact := (a, b, c); }"
+validate_value s "{ wide := (1, 2); flat := (1, 2); exact := (1, 2); }"

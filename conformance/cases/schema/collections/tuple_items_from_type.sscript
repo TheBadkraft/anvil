@@ -1,0 +1,13 @@
+anvil-schema-script 1
+file "t.anvl"
+|#!aml
+|@[types]
+|Id := { type := String; size := 3; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|ids := { type := Tuple; items := { type := types.Id; }; };
+schema s load "s.anvl"
+validate_value s "{ ids := (abc, def); }"
+validate_value s "{ ids := (abc, abcd, 7); }"

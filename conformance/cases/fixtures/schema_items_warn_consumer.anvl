@@ -1,0 +1,5 @@
+#!aml
+include "schema_items_warn_types.anvl";
+@[schema]
+
+r := { type := types.Req; };

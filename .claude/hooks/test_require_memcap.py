@@ -22,6 +22,79 @@ def run_hook(command):
     return json.loads(p.stdout) if p.stdout.strip() else None
 
 
+def refused(command):
+    """True when the hook denies the command because it holds a heredoc."""
+    out = run_hook(command)
+    return bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny" and "heredoc" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+# FR-2612-anvl-tooling-002 (owner 2026-12-21, "tighten the hook to block heredocs"): every heredoc is refused, wherever it is.
+HEREDOCS = [
+    "cat <<EOF\nbody\nEOF", "cat <<-EOF\n\tbody\n\tEOF", "cat <<'EOF'\nbody\nEOF", 'cat <<"EOF"\nbody\nEOF', "cat << EOF\nbody\nEOF",
+    "cat <<- EOF\nbody\nEOF", "cat << 'EOF'\nbody\nEOF", "cat <<\\EOF\nbody\nEOF", "cat > f.txt <<EOF\nbody\nEOF", "cat<<EOF\nbody\nEOF",
+    "python3 - <<'PY'\nprint(1)\nPY", "bash <<EOF\nls\nEOF", "sh <<'X'\nls\nX", "node <<EOF\n1\nEOF",
+    "git commit -F - <<'MSG'\nsubject\nMSG", "cat <<EOF | wc -l\nbody\nEOF", "ls && cat <<EOF\nbody\nEOF", "ls; cat <<EOF\nbody\nEOF",
+    "false || cat <<EOF\nbody\nEOF", "echo $(cat <<EOF\nbody\nEOF\n)", 'echo "$(cat <<EOF\nbody\nEOF\n)"', "echo `cat <<EOF\nbody\nEOF\n`",
+    "(cat <<EOF\nbody\nEOF\n)", "{ cat <<EOF\nbody\nEOF\n}", "if true; then cat <<EOF\nbody\nEOF\nfi", "ls | cat <<EOF\nbody\nEOF",
+    "cat 3<<EOF\nbody\nEOF", "echo it's; cat <<EOF\nbody\nEOF", "echo $((1 << 2)) && cat <<EOF\nbody\nEOF",
+    "systemd-run -p MemoryMax=4G -- python3 - <<'PY'\nprint(1)\nPY", "x=$(( 1 + 2 )); cat <<EOF\nbody\nEOF", "[[ a == b ]] && cat <<EOF\nbody\nEOF",
+    "(( x <<= 1 )); cat <<EOF\nbody\nEOF",
+    # a `#` comment with an apostrophe is not a quote that the body's apostrophe closes
+    "echo ok # don't\ncat <<EOF\nit's\nEOF", "# don't do this\ncat > f <<EOF\nit's\nEOF", "echo a#b; cat <<EOF\nx\nEOF",
+    "echo ${#x}; cat <<EOF\nx\nEOF", "echo $#; cat <<EOF\nx\nEOF", "echo \"#\" ; cat <<EOF\nx\nEOF",
+    # delimiters that are not words
+    "cat <<!\nx\n!", "cat <<.\nx\n.", "cat <<%EOF\nx\n%EOF", "cat <</\nx\n/", "cat <<-\nx\n", "cat <<~\nx\n~", "cat <<@\nx\n@",
+    # a stray `[[` (not a command word) hides nothing
+    "echo [[ ; cat <<EOF\nx\nEOF\necho ]]", "echo [[ a << b ]]",
+    # a string that a shell runs
+    "bash -c 'cat <<EOF\nx\nEOF'", 'sh -c "cat <<EOF\nx\nEOF"', "zsh -c 'cat <<EOF\nx\nEOF'", "eval 'cat <<EOF\nx\nEOF'",
+    "ssh host 'cat <<EOF\nx\nEOF'", 'ssh -p 22 host "cat <<EOF\nx\nEOF"', "systemd-run -p MemoryMax=1G -- bash -c 'cat <<EOF\nx\nEOF'",
+    "sudo bash -lc 'cat <<EOF\nx\nEOF'", "bash -c \"bash -c 'cat <<EOF\\nx\\nEOF'\"",
+]
+# Not heredocs: herestrings, `<<` in quotes or in arithmetic and test expressions, and commands without any.
+NOT_HEREDOCS = [
+    "cat <<< word", "cat <<<'a b'", 'python3 - <<< "print(1)"', "grep x <<<\"$y\"", 'git commit -m "a << b"', "git commit -m 'a <<EOF b'", "echo 'x<<y'",
+    'echo "x<<y"', "echo $(( 1 << 2 ))", "echo $((1<<2))", "x=$((1 << 3)); echo $x", "(( x <<= 1 ))", "(( x << 1 ))", "(( y = x<<2 ))",
+    "[[ $a -lt 1 ]]", "[[ a << b ]]", "if [[ $x == *'<<'* ]]; then echo y; fi", "grep -n '<<EOF' file", 'grep -n "<<-EOF" file',
+    "sed -n '/<<EOF/p' file", 'sed "s/<<EOF/X/" file', "echo $(( 1 << 2 )) $(( 3 << 4 ))", 'echo "$((1 << 2))"', "git status", "ls -l",
+    "echo a<<<b", 'echo "it\'s" "a << b"', "echo \\<<EOF", "cat f | node -e 1", "echo '<<' \"<<\"",
+    # a comment is not code; `#` inside a word or a quote is text
+    "echo x # <<EOF", "# just a comment <<EOF", "echo ok # don't\necho fine", "echo a#b", "echo ${#x} $# a#b", 'echo "# <<" x',
+    "echo '#' <<< x", "cat <<< a#b",
+    # `[[` as a command word is a test; `<<=` is not a heredoc
+    "x && [[ a << b ]]", "if [[ a << b ]]; then echo y; fi", "let 'x<<=1'",
+    # strings that a shell runs, without a heredoc
+    "bash -c 'echo hi'", 'sh -c "echo a <<< b"', "eval 'echo 1'", "ssh host ls -l", "ssh -p 22 host 'echo \"x << y\"'",
+    "bash -c 'echo \"a << b\"'", "systemd-run -p MemoryMax=1G -- bash -c 'echo 1'",
+]
+
+
+class HeredocsAreRefused(unittest.TestCase):
+    def test_every_heredoc_form_is_refused_wherever_it_is(self):
+        for c in HEREDOCS:
+            self.assertTrue(refused(c), c)
+
+    def test_a_herestring_a_quoted_or_arithmetic_double_angle_and_a_plain_command_are_allowed(self):
+        for c in NOT_HEREDOCS:
+            self.assertIsNone(run_hook(c), c)
+
+    def test_the_refusal_says_what_to_do_instead(self):
+        out = run_hook("cat <<EOF\nx\nEOF")
+        self.assertIsNotNone(out, "the hook must deny a heredoc")
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("Refused: heredocs are not allowed (owner 2026-12-21).", reason)
+        self.assertIn("Write tool", reason)
+        self.assertIn("git commit -F FILE", reason)
+
+    def test_a_heredoc_is_refused_even_when_the_command_is_capped(self):
+        self.assertTrue(refused("systemd-run -p MemoryMax=4G -- python3 - <<EOF\nx\nEOF"))
+
+    def test_the_memory_cap_refusal_is_unchanged_without_a_heredoc(self):
+        out = run_hook("node x.js")
+        self.assertIsNotNone(out)
+        self.assertIn("runs without a memory cap", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+
 class QuoteAwareSplitting(unittest.TestCase):
     def test_a_pipe_inside_a_quoted_pattern_is_not_a_separator(self):
         self.assertIsNone(hook.heavy_use('grep -E "a|node --test" file'))
@@ -50,8 +123,10 @@ class UnquotedBehaviourIsKept(unittest.TestCase):
         for c in ("node -e '1'", 'python3 -c "print(1)"', "node --version", "python3 -", "make --version", "make -n all"):
             self.assertIsNone(hook.heavy_use(c), c)
 
-    def test_heredoc_body_lines_only_count_when_they_start_with_a_runtime(self):
-        self.assertIsNone(hook.heavy_use("cat <<'EOF'\nyou run it with node x.js\nEOF"))
+    def test_a_heredoc_is_refused_whatever_its_body_says(self):
+        # Owner 2026-12-21 ("tighten the hook to block heredocs") replaces the earlier ruling that a heredoc was allowed
+        # and only its body lines were examined (BR-2612-anvl-tooling-002).
+        self.assertTrue(refused("cat <<'EOF'\nyou run it with node x.js\nEOF"))
 
 
 class HookOutput(unittest.TestCase):
@@ -83,7 +158,6 @@ BASE = [
     ("echo 'a && python3 run.py'", None), ('git commit -m "tidy; python3 adapter notes"', None),
     ("systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=60 -- node x.js", None),
     ("systemd-run --user --scope -q -p MemoryMax=4G -- taskset -c 6-7 python3 y.py", None),
-    ("cat <<'EOF'\nyou run it with node x.js\nEOF", None),
 ]
 SUBST = [
     ('echo "$(node x.js)"', "node"), ('x="$(python3 y.py)"', "python3"), ('x="$(make all)"', "make"), ("echo $(npm test)", "npm"),

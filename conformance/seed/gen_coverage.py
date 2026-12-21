@@ -373,6 +373,17 @@ put(R + "block_comment_nested_unterminated.anvl", "/* a /* b */ x := 1;\n")
 put(R + "keyword_as_name.anvl", "true := 1;\n")
 put(R + "keyword_as_value_name.anvl", "x := true_;\ny := nul;\nz := null;\n")
 put(R + "asl_dialect_without_asl.anvl", "#!asl\nx := 1;\n")
+# BR-2612-anvl-parser-002: the .asl extension alone selects ASL, which a build without AnvilScript refuses (2012)
+put(R + "asl_ext_no_shebang.asl", "x := 1;\n")
+put(R + "asl_ext_reported.asl", "y:=1;x:y:={a:=1;};z@[k]:=$y;")
+put(R + "asl_ext_empty.asl", "")
+put(R + "asl_ext_leading_ws.asl", "\n\n  x := 1;\n")             # refused at 1:1 whatever leads the file
+put(R + "asl_ext_blank.asl", "   ")
+put(R + "asl_ext_shebang_aml.asl", "#!aml\nx := 1;\n")      # a shebang beats the extension
+put(R + "asl_ext_upper.ASL", "x := 1;\n")                    # the extension is case-sensitive
+put(R + "asl_ext_dir.asl/x.anvl", "x := 1;\n")               # only the file's own extension counts
+put(R + "asl_ext_include.anvl", 'include "asl_ext_inc.asl";\nr := 1;\n')
+put(R + "asl_ext_inc.asl", "i := 1;\n")
 put(R + "amp_object_not_allowed.amp", "#!amp\nx := { a := 1; };\n")
 put(R + "amp_array_of_array.amp", "#!amp\nx := [[1]];\n")
 put(R + "amp_tuple_not_allowed.amp", "#!amp\nx := (1, 2);\n")
@@ -400,9 +411,11 @@ put(R + "string_very_long.anvl", 'x := "' + "s" * 30000 + '";\n')
 for name, text in {"minified": "#!amlx := 1;", "leading_ws": " \n\t#!amp\nx := 1;\n", "short": "#!am", "short_nl": "#!am\nx := 1;\n",
                    "upper": "#!AML\nx := 1;\n", "bang_only": "#!\nx := 1;\n", "bang_only_eof": "#!", "unknown": "#!xyz\nx := 1;\n",
                    "four_letters": "#!amlx\ny := 1;\n", "crlf": "#!aml\r\nx := 1;\n", "space_after_bang": "#! aml\nx := 1;\n",
-                   "amp_in_anvl_file": "#!amp\nx := 1;\n", "after_comment": "# c\n#!amp\nx := 1;\n", "trailing_text": "#!aml trailing\nx := 1;\n",
+                   "amp_in_anvl_file": "#!amp\nx := 1;\n", "after_comment": "// c\n#!amp\nx := 1;\n", "trailing_text": "#!aml trailing\nx := 1;\n",
                    "asl_short": "#!as", "asl_then_aml": "#!asl\n#!aml\n"}.items():
     put(R + "shebang_%s.anvl" % name, text)
+# FR-2612-anvl-parser-001: shebang_after_comment is a real comment, so 2005; '#' is no comment, so a '#' line is 2001 before any shebang check
+put(R + "hash_line_is_not_a_comment.anvl", "# c\n#!amp\nx := 1;\n")
 put(R + "shebang_aml_in_amp_file.amp", "#!aml\nx := { a := 1; };\n")
 put(R + "amp_no_shebang.amp", "x := 1;\ny := { a := 1; };\n")
 put(R + "amp_no_shebang_ok.amp", "x := 1;\ny := [1, 2];\n")

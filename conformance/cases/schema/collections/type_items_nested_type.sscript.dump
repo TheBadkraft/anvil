@@ -1,0 +1,34 @@
+anvil-schema-run 1
+schema line=14 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=2
+  field name="m" kind=ANVIL_TYPE_TUPLE type="types.Mat2" required=0 nullable=0 integer=0 size=none min=none max=none min_items=2 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_TUPLE type="types.Vec3d" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=3 format=none tag=none values=0 nested=0 items=1 extras=0
+      items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+  field name="b" kind=ANVIL_TYPE_ARRAY type="types.Bag" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_TUPLE type="types.Mat2" required=0 nullable=0 integer=0 size=none min=none max=none min_items=2 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+      items name="" kind=ANVIL_TYPE_TUPLE type="types.Vec3d" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=3 format=none tag=none values=0 nested=0 items=1 extras=0
+        items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+field line=15 schema=s path="m" depth=1 result=found
+  field name="m" kind=ANVIL_TYPE_TUPLE type="types.Mat2" required=0 nullable=0 integer=0 size=none min=none max=none min_items=2 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_TUPLE type="types.Vec3d" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=3 format=none tag=none values=0 nested=0 items=1 extras=0
+      items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+field line=16 schema=s path="b" depth=1 result=found
+  field name="b" kind=ANVIL_TYPE_ARRAY type="types.Bag" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_TUPLE type="types.Mat2" required=0 nullable=0 integer=0 size=none min=none max=none min_items=2 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+      items name="" kind=ANVIL_TYPE_TUPLE type="types.Vec3d" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=3 format=none tag=none values=0 nested=0 items=1 extras=0
+        items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=17 schema=s doc=ok opts=default result=pass count=0
+validate_value line=18 schema=s doc=ok opts=default result=fail count=4
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="m[1]" message="tuple has fewer items than min_items"
+  violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="m[1][1]" message="field value does not match the declared type"
+  violation index=2 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="b[0][1]" message="tuple has fewer items than min_items"
+  violation index=3 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="b[0][1][1]" message="field value does not match the declared type"
+validate_value line=19 schema=s doc=ok opts=default result=fail count=2
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="m" message="tuple has more items than max_items"
+  violation index=1 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="b[0]" message="tuple has more items than max_items"
+validate_value line=20 schema=s doc=ok opts=default result=fail count=4
+  violation index=0 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="m[0]" message="field value does not match the declared type"
+  violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="m[1]" message="field value does not match the declared type"
+  violation index=2 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="b[0][0]" message="field value does not match the declared type"
+  violation index=3 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="b[0][1]" message="field value does not match the declared type"
+steps 9
+status ok

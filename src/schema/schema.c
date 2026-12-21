@@ -118,21 +118,20 @@ struct anvil_schema_t {
    map by_name;      // field->name -> struct anvil_schema_field_t* (presence/lookup)
    list violations;  // struct anvil_schema_violation_t* — from the most recent validate() call
    list diagnostics; // struct anvil_schema_diagnostic_t* — what anvil_schema_load noticed
+   list warnings;    // struct anvil_schema_diagnostic_t* — notices that change nothing enforced
 };
 
-// Records one load diagnostic. The message is formatted to its exact length: field names and
-// type names have no fixed bound.
-static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
-                     anvil_type_diag_code type_code, const char *field, const char *fmt, ...) {
+// Appends one entry (a diagnostic or a warning) to `target`. The message is formatted to its
+// exact length: field names and type names have no fixed bound.
+static void add_entry(list target, anvil_schema_diag_code code, anvil_type_diag_code type_code,
+                      const char *field, const char *fmt, va_list ap) {
    struct anvil_schema_diagnostic_t *d = Allocator.alloc(sizeof(struct anvil_schema_diagnostic_t));
    if (!d) {
       return;
    }
-   va_list ap, ap2;
-   va_start(ap, fmt);
+   va_list ap2;
    va_copy(ap2, ap);
    int len = vsnprintf(NULL, 0, fmt, ap);
-   va_end(ap);
    d->category = code;
    d->type_category = type_code;
    d->field = anvil_text_dup(field);
@@ -147,7 +146,25 @@ static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
       Allocator.dispose(d);
       return;
    }
-   List.append(schema->diagnostics, d);
+   List.append(target, d);
+}
+
+// Records one load diagnostic: something that makes a constraint not enforced.
+static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                     anvil_type_diag_code type_code, const char *field, const char *fmt, ...) {
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(schema->diagnostics, code, type_code, field, fmt, ap);
+   va_end(ap);
+}
+
+// Records one load warning: a notice that leaves the schema enforced exactly as written.
+static void add_warning(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                        const char *field, const char *fmt, ...) {
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(schema->warnings, code, ANVIL_TYPE_DIAG_NONE, field, fmt, ap);
+   va_end(ap);
 }
 
 // Type definitions being expanded into nested rules right now, innermost first: a type whose
@@ -257,6 +274,15 @@ static void add_extra(struct anvil_schema_field_t *field, const char *name, anvi
    List.append(field->extras, e);
 }
 
+// An unknown key (one the loader doesn't consume) is kept for the consumer and warned about once, by
+// the code of the construct it sits in. Shared by every place that reads keys: rules today, type
+// definitions next. `what` is "field" or "type"; `owner` is the rule's path or the type's name.
+static void note_unknown_key(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                             const char *what, const char *owner, const char *key) {
+   add_warning(schema, code, owner,
+               "%s '%s': unknown rule key '%s'; kept as an extra, not enforced", what, owner, key);
+}
+
 static struct anvil_schema_field_t *new_field(char *name) {
    struct anvil_schema_field_t *f = Allocator.alloc(sizeof(struct anvil_schema_field_t));
    if (!f) {
@@ -353,6 +379,16 @@ static void build_children(anvil_value fields_obj, anvil_type_registry types,
    }
 }
 
+// Whether def is already being expanded further out: a type that reaches itself would expand forever.
+static bool in_expansion(anvil_type_def def, const struct expand_frame *stack) {
+   for (const struct expand_frame *f = stack; f; f = f->up) {
+      if (f->def == def) {
+         return true;
+      }
+   }
+   return false;
+}
+
 // A field referencing an Object type that declares `fields` inherits that shape, unless it
 // declared its own (inline replaces, never merges - same rule as every other constraint). The
 // registry keeps the nested rules as source text and stays ignorant of the rule vocabulary, so
@@ -364,19 +400,51 @@ static void expand_type_fields(anvil_type_def def, anvil_type_registry types,
    if (!text) {
       return;
    }
-   for (const struct expand_frame *f = stack; f; f = f->up) {
-      if (f->def == def) {
-         add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
-                  "field '%s': its type's 'fields' refer back to the type itself; not expanded",
-                  path);
-         return;
-      }
+   if (in_expansion(def, stack)) {
+      add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
+               "field '%s': its type's 'fields' refer back to the type itself; not expanded", path);
+      return;
    }
    anvil_document frag = anvil_parse_value_fragment(text, anvil_type_def_fields_length(def));
    anvil_value obj = frag ? anvil_document_get_fragment_value(frag) : NULL;
    if (obj && anvil_value_get_type(obj) == ANVIL_VALUE_OBJECT) {
       struct expand_frame frame = {def, stack};
       build_children(obj, types, field, schema, path, &frame);
+   }
+   if (frag) {
+      anvil_dispose(frag);
+   }
+}
+
+// A field referencing an Array or Tuple type that declares `items` inherits that element rule, unless
+// it declared its own (BR-2612-anvl-schema-003). Like `fields`, the registry keeps it as source text and
+// the text is re-parsed here; the element rule may itself reference types, and a type that reaches
+// itself through its `items` is a SELF_REFERENCE diagnostic, as through `fields`.
+static void expand_type_items(anvil_type_def def, anvil_type_registry types,
+                              struct anvil_schema_field_t *field, struct anvil_schema_t *schema,
+                              const char *path, const struct expand_frame *stack) {
+   const char *text = anvil_type_def_items_text(def);
+   if (!text) {
+      return;
+   }
+   if (in_expansion(def, stack)) {
+      add_diag(schema, ANVIL_SCHEMA_DIAG_SELF_REFERENCE, ANVIL_TYPE_DIAG_NONE, path,
+               "field '%s': its type's 'items' refer back to the type itself; not expanded", path);
+      return;
+   }
+   anvil_document frag = anvil_parse_value_fragment(text, anvil_type_def_items_length(def));
+   anvil_value obj = frag ? anvil_document_get_fragment_value(frag) : NULL;
+   if (obj && anvil_value_get_type(obj) == ANVIL_VALUE_OBJECT) {
+      size_t plen = strlen(path);
+      char *items_path = Allocator.alloc(plen + 3);
+      field->items = items_path ? new_field(anvil_text_dup("")) : NULL;
+      if (field->items) {
+         memcpy(items_path, path, plen);
+         memcpy(items_path + plen, "[]", 3);
+         struct expand_frame frame = {def, stack};
+         build_rule(obj, types, field->items, schema, items_path, &frame);
+      }
+      Allocator.dispose(items_path);
    }
    if (frag) {
       anvil_dispose(frag);
@@ -550,7 +618,9 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
                      "field '%s': 'items' must be a field rule object", path);
          }
       } else {
-         add_extra(field, fname, fval); // not ours: passed on to the consumer, never diagnosed
+         // not ours: passed on to the consumer as an extra, and reported
+         note_unknown_key(schema, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, "field", path, fname);
+         add_extra(field, fname, fval);
       }
       Allocator.dispose(fname);
    }
@@ -594,6 +664,17 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
             field->nullable = value;
          }
       }
+      if (anvil_type_def_has_item_rules(resolved)) {
+         if (!field->has_min_items) {
+            field->has_min_items = anvil_type_def_get_min_items(resolved, &field->min_items);
+         }
+         if (!field->has_max_items) {
+            field->has_max_items = anvil_type_def_get_max_items(resolved, &field->max_items);
+         }
+         if (!field->items) {
+            expand_type_items(resolved, types, field, schema, path, stack);
+         }
+      }
       if (!field->has_fields) {
          expand_type_fields(resolved, types, field, schema, path, stack);
       }
@@ -625,7 +706,7 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
    }
    if (field->has_min_items && field->has_max_items && field->min_items > field->max_items) {
       add_diag(schema, ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS, ANVIL_TYPE_DIAG_NONE, path,
-               "field '%s': 'min_items' is greater than 'max_items'; no array can satisfy it",
+               "field '%s': 'min_items' is greater than 'max_items'; no value can satisfy it",
                path);
    }
 }
@@ -645,7 +726,7 @@ static const struct { anvil_schema_err_code code; const char *name; const char *
    {ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD, "ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD",
     "A data field is not declared in the schema"},
    {ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT",
-    "An array has fewer than min_items or more than max_items elements"},
+    "An array or tuple has fewer than min_items or more than max_items elements"},
    {ANVIL_SCHEMA_ERR_VALIDATION_TAG, "ANVIL_SCHEMA_ERR_VALIDATION_TAG",
     "A blob's tag is not the one the rule requires"},
    {ANVIL_SCHEMA_ERR_VALIDATION_FORMAT, "ANVIL_SCHEMA_ERR_VALIDATION_FORMAT",
@@ -695,6 +776,7 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
    schema->by_name = Map.new(8);
    schema->violations = NULL;
    schema->diagnostics = List.new(4, sizeof(struct anvil_schema_diagnostic_t *));
+   schema->warnings = List.new(2, sizeof(struct anvil_schema_diagnostic_t *));
 
    // types. access comes purely from doc's own includes — @[schema] never implies it, matching
    // how any other document would resolve types.X. Only needed for the duration of the load
@@ -702,10 +784,15 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
    // need to outlive this function.
    anvil_type_registry types = anvil_type_registry_load_from_includes(doc);
 
-   // The registry's own diagnostics come first, so one list gives the full picture.
+   // The registry's own diagnostics come first, so one list gives the full picture. Its warnings (a
+   // key a type definition does not consume, BR-2612-anvl-schema-003) join the schema's warnings the
+   // same way, whether or not a field uses the type: the type is part of this schema's includes.
    size_t registry_diags = anvil_type_registry_get_diagnostic_count(types);
-   for (size_t i = 0; i < registry_diags; i++) {
-      anvil_type_diagnostic rd = anvil_type_registry_get_diagnostic(types, i);
+   size_t registry_warns = anvil_type_registry_get_warning_count(types);
+   for (size_t i = 0; i < registry_diags + registry_warns; i++) {
+      bool is_warning = i >= registry_diags;
+      anvil_type_diagnostic rd = is_warning ? anvil_type_registry_get_warning(types, i - registry_diags)
+                                            : anvil_type_registry_get_diagnostic(types, i);
       size_t name_len = anvil_type_diagnostic_get_name(rd, NULL, 0);
       size_t msg_len = anvil_type_diagnostic_get_message(rd, NULL, 0);
       char *name = Allocator.alloc(name_len + 1);
@@ -713,8 +800,12 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
       if (name && msg) {
          anvil_type_diagnostic_get_name(rd, name, name_len + 1);
          anvil_type_diagnostic_get_message(rd, msg, msg_len + 1);
-         add_diag(schema, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, anvil_type_diagnostic_get_category(rd),
-                  name, "%s", msg);
+         if (is_warning) {
+            add_warning(schema, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, name, "%s", msg);
+         } else {
+            add_diag(schema, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, anvil_type_diagnostic_get_category(rd),
+                     name, "%s", msg);
+         }
       }
       Allocator.dispose(name);
       Allocator.dispose(msg);
@@ -792,6 +883,18 @@ void anvil_schema_dispose(anvil_schema schema) {
          Allocator.dispose(d);
       }
       List.dispose(s->diagnostics);
+   }
+   if (s->warnings) {
+      for (usize i = 0, n = List.size(s->warnings); i < n; i++) {
+         struct anvil_schema_diagnostic_t *d = NULL;
+         List.get(s->warnings, i, (object *)&d);
+         if (d) {
+            Allocator.dispose(d->field);
+            Allocator.dispose(d->message);
+         }
+         Allocator.dispose(d);
+      }
+      List.dispose(s->warnings);
    }
    if (s->fields) {
       usize n = List.size(s->fields);
@@ -1100,15 +1203,20 @@ static void check_value(struct anvil_schema_t *s, const struct anvil_schema_fiel
       validate_members(s, rule->children, rule->child_by_name, &inner, path, vo);
       data_view_dispose(&inner);
    }
-   if (actual == ANVIL_VALUE_ARRAY) {
+   // A Tuple rule applies its `items` rule and counts to a tuple the way an Array rule does to an
+   // array (BR-2612-anvl-schema-002); an untyped rule keeps checking arrays only.
+   bool is_array = actual == ANVIL_VALUE_ARRAY;
+   if (is_array || (actual == ANVIL_VALUE_TUPLE && rule->has_kind && rule->kind == ANVIL_TYPE_TUPLE)) {
       size_t count = anvil_value_get_count(data_val);
       if (rule->has_min_items && (long long)count < rule->min_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has fewer items than min_items");
+                       is_array ? "array has fewer items than min_items"
+                                : "tuple has fewer items than min_items");
       }
       if (rule->has_max_items && (long long)count > rule->max_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has more items than max_items");
+                       is_array ? "array has more items than max_items"
+                                : "tuple has more items than max_items");
       }
       if (rule->items) {
          for (size_t i = 0; i < count; i++) {
@@ -1241,6 +1349,21 @@ anvil_schema_diagnostic anvil_schema_get_diagnostic(anvil_schema schema, size_t 
    }
    struct anvil_schema_diagnostic_t *d = NULL;
    List.get(s->diagnostics, index, (object *)&d);
+   return (anvil_schema_diagnostic)d;
+}
+
+size_t anvil_schema_get_warning_count(anvil_schema schema) {
+   struct anvil_schema_t *s = (struct anvil_schema_t *)schema;
+   return s && s->warnings ? (size_t)List.size(s->warnings) : 0;
+}
+
+anvil_schema_diagnostic anvil_schema_get_warning(anvil_schema schema, size_t index) {
+   struct anvil_schema_t *s = (struct anvil_schema_t *)schema;
+   if (!s || !s->warnings || index >= (size_t)List.size(s->warnings)) {
+      return NULL;
+   }
+   struct anvil_schema_diagnostic_t *d = NULL;
+   List.get(s->warnings, index, (object *)&d);
    return (anvil_schema_diagnostic)d;
 }
 

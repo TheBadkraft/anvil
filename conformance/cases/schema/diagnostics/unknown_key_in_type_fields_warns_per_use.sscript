@@ -1,0 +1,13 @@
+anvil-schema-script 1
+# an unknown key inside a type's fields warns once per use site, with the use-site path
+file "t.anvl"
+|#!aml
+|@[types]
+|T := { type := Object; fields := { a := { type := String; note := 1; }; }; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|x := { type := types.T; };
+|y := { type := types.T; };
+schema s load "s.anvl"

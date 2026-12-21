@@ -51,21 +51,8 @@ coverage:
 	genhtml $(COVERAGE_FILTERED) --output-directory $(BIN)/$(COVERAGE_DIR)
 	@echo "Coverage report: $(BIN)/$(COVERAGE_DIR)/index.html"
 
-define run_test_bin
-	@if [ -n "$(filter build,$(MAKECMDGOALS))" ]; then \
-		echo "-- build only: $(1) --"; \
-	elif [ -n "$(filter val,$(MAKECMDGOALS))" ]; then \
-		mkdir -p $(BIN); \
-		echo "-- valgrind: $(1) --"; \
-		valgrind --leak-check=full --track-origins=yes \
-			--error-exitcode=42 \
-			--log-file=$(VALGRIND_LOG) \
-			$(BIN)/$(1); \
-		echo "Valgrind log: $(VALGRIND_LOG)"; \
-	else \
-		$(BIN)/$(1); \
-	fi
-endef
+# The run recipe (plain, build-only, valgrind) is shared with the valgrind-gate self-test.
+include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 
 .PHONY: all clean val build test
 .PHONY: build_test_list build_test_map build_test_math build_test_strings

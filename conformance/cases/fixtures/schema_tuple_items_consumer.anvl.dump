@@ -1,0 +1,24 @@
+anvil-dump 2
+mode document
+input-bytes 117
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=117
+  attr key="schema" key-span=49-55 raw="" raw-span=none flag=1
+  include decl-span=6-45 decl="include \"schema_tuple_items_types.anvl\"" path-span=14-45 path="\"schema_tuple_items_types.anvl\"" resolved=1
+  stmt kind=ASSIGN name="ids" name-span=58-61 base="" base-span=none attrs=0
+    value type=OBJECT span=65-115 text="{ type := Tuple; items := { type := types.Id; }; }" count=2
+      stmt kind=ASSIGN name="type" name-span=67-71 base="" base-span=none attrs=0
+        value type=BARE span=75-80 text="Tuple"
+      stmt kind=ASSIGN name="items" name-span=82-87 base="" base-span=none attrs=0
+        value type=OBJECT span=91-112 text="{ type := types.Id; }" count=1
+          stmt kind=ASSIGN name="type" name-span=93-97 base="" base-span=none attrs=0
+            value type=BARE span=101-109 text="types.Id"
+doc 1 path="schema_tuple_items_types.anvl" dialect=AML bytes=60
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Id" name-span=16-18 base="" base-span=none attrs=0
+    value type=OBJECT span=22-58 text="{\n   type := String;\n   size := 3;\n}" count=2
+      stmt kind=ASSIGN name="type" name-span=27-31 base="" base-span=none attrs=0
+        value type=BARE span=35-41 text="String"
+      stmt kind=ASSIGN name="size" name-span=46-50 base="" base-span=none attrs=0
+        value type=NUMERIC span=54-55 text="3" kind=integer overflow=0 i64=3

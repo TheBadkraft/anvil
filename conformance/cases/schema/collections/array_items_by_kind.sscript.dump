@@ -1,5 +1,6 @@
 anvil-schema-run 1
-schema line=14 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=9
+schema line=14 name=s file="s.anvl" doc=ok result=ok diagnostics=0 warnings=1 fields=9
+  warn index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="untyped[]" message="field 'untyped[]': unknown rule key 'pooled'; kept as an extra, not enforced"
   field name="numeric" kind=ANVIL_TYPE_ARRAY type="Array" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=1 extras=0
     items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
   field name="string" kind=ANVIL_TYPE_ARRAY type="Array" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=1 extras=0

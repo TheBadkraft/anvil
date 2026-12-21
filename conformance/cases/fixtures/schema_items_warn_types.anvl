@@ -1,0 +1,5 @@
+#!aml
+@[types]
+
+Req := { type := String; required := true; };
+Pat := { type := String; pattern := "^a"; default := x; };

@@ -2,4 +2,4 @@ anvil-dump 2
 mode fragment
 input-bytes 13
 status error
-error code=2005 name=ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=7 source="" message="Shebang must be first non-whitespace line"
+error code=2005 name=ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS category=2 category-name=ANVIL_ERR_HEADER line=1 column=7 source="" message="Shebang must come first; put comments after it"

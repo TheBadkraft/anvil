@@ -6,7 +6,7 @@
  file:line it was derived from (worktree f1eadcf; src/core/parser.c,
  source.c, document.c, include/constants.h). Where a document disagrees
  with the code, the code is encoded here and the disagreement is listed in
- section 9 of README.md (the O-numbers).
+ section 9 of README.md (the O-numbers, with the owner's decision on each).
 
  NOTATION. This grammar is a PEG (parsing expression grammar) written in
  W3C-EBNF syntax. It is read top-down, left to right, with ORDERED choice and
@@ -106,9 +106,9 @@
 
  DIALECTS: AML (default), AMP, ASL. The productions below are AML. AMP and
  ASL are described as restrictions in section 9 of this file (C26, C27, and
- the amp-* productions). A value fragment (section 8) has its own
- productions, because its parser path differs from the document path (the
- owner items O12 to O15 in README.md section 9).
+ the amp-* productions). A value fragment (section 8) is one value read with
+ the document's rules (owner decisions O12 to O15, README.md section 9); its
+ productions are the document's with varref taken out.
 *)
 
 (* ======================================================================== *)
@@ -180,7 +180,9 @@ document          ::= ws* shebang? header body EOF
    followed by the statement "x:=1;". One immediately following LF, if
    present, is consumed (cosmetic, source.c:482); a CR is not. Leading ws is
    skipped only as ws: a COMMENT before the shebang makes it a "#!" in the
-   wrong place (C03, 2005). The shebang selects the dialect (C01, C04). *)
+   wrong place (C03, 2005). That is an owner ruling, not only reader
+   behaviour: the shebang comes first (C03, README.md O16). The shebang
+   selects the dialect (C01, C04). *)
 shebang           ::= "#!" ( "aml" | "amp" | "asl" ) #x0A?
 
 (* ======================================================================== *)
@@ -337,8 +339,8 @@ string            ::= '"' ( "\" ANY | [^#x22 #x5C] )* '"'
    bytes and is NOT keyword-checked; no space between "@", tag and the
    backtick. The content is every byte up to the next backtick: NO escapes,
    NO way to include a backtick. Errors: C22. The untagged form is a bare
-   backtick; "@`...`" with an EMPTY tag is an error (4019) in a DOCUMENT, not
-   an untagged blob (O1; a value fragment accepts it, O13). *)
+   backtick; "@`...`" with an EMPTY tag is an error (4019), not an untagged
+   blob, in a document and in a value fragment alike (O1, O13). *)
 blob              ::= ( "@" blob-tag )? "`" [^`]* "`"
 blob-tag          ::= identifier-start identifier-part{0,30}
 
@@ -372,90 +374,36 @@ tuple             ::= "(" S value S "," S value S ( "," S value S )* ( "," S )? 
 object-value      ::= object-body
 
 (* ======================================================================== *)
-(* 8. Value fragments (anvl_parse_value_fragment, parser.c:474-536)         *)
+(* 8. Value fragments (anvl_parse_value_fragment, parser.c:474-570)         *)
 (* ======================================================================== *)
 
-(* WHY THE FRAGMENT DIFFERS FROM A DOCUMENT. Both paths read values through
-   the same functions (parse_value_body, parse_scalar_value, parse_blob_literal,
-   parse_bare_literal). They differ in two places.
-   (1) parse_source (documents) ends with Source.has_errors (parser.c:646-653):
-       any error that was RECORDED, even one the parser then carried on from,
-       rejects the document. anvl_parse_value_fragment never calls it. It
-       reports only a FAILURE of parse_value_body, or leftover input. Errors
-       that are recorded and then carried on from: an unterminated block
-       comment (source.c:556-566: the skipper records 4016 and returns), the
-       untagged "@" blob (parse_blob_literal records 4019 at parser.c:1408-1413
-       and continues when a backtick follows), and a bare word that is a
-       keyword (4018, parser.c:1500-1503, which fails but has consumed the
-       word).
-   (2) parse_blob_literal CONSUMES "@" and the tag and, on failure, does not
-       put the position back (parse_numeric_literal does, parser.c:1288-1330).
-       parse_scalar_value then tries the bare word at the NEW position, and
-       parse_value_body then dispatches on the new byte ("[" "(" "{"). In a
-       document the recorded error (4019 or 5005) rejects all of that; in a
-       fragment it is accepted.
-   The shebang is read by source_from_buffer (source.c:431-490) for fragments
-   too; the header scan that gives 2011 / 2012 never runs for a fragment
-   (anvil_flat.c:239-297). These differences are listed for the owner as O12
-   (unterminated comment accepted), O13 (the "@" forms), O14 (keyword then
-   open bracket) and O15 (shebang in fragments). They are encoded here, NOT
-   corrected toward document mode. *)
+(* A FRAGMENT IS READ AS A DOCUMENT READS A VALUE (BR-2612-anvl-parser-001,
+   merged in c481bec; owner decisions O12-O15, README.md section 9). It goes
+   through the same value functions (parse_value_body and the scalar rules), it
+   runs the document's shebang checks with the same codes and positions
+   (parser.c:487-508), and it fails on any error the parser recorded and
+   carried on from (Source.has_errors, parser.c:534, as parse_source does at
+   parser.c:682): an unterminated block comment, "@" without a tag, a keyword
+   word. So the productions are the document's, and only three things differ
+   from a statement value: no varref at any depth (2010), the ";" is optional,
+   and nothing may follow it (3100) (C39).
 
-(* A standalone value: optional shebang, skip, one value, skip, an OPTIONAL
-   ';', skip, EOF. The shebang "#!amp" selects the AMP profile (fa-*, C35);
-   "#!aml" and "#!asl" are consumed and change nothing (the fragment is AML).
-   Any other "#!" is not a shebang and "#" is no value (2003). No varref at any
-   depth (2010); anything else after the value is 3100 (C39). Which code a
-   rejected fragment REPORTS follows the fragment rule of C30, not the
-   document rule. *)
-fragment          ::= ws* ( "#!amp" #x0A? FS fa-value FS ";"? FS
-                          | ( "#!" ( "aml" | "asl" ) #x0A? )? FS f-value FS ";"? FS ) EOF
+   Optional shebang, skip, one value, skip, an OPTIONAL ";", skip, EOF.
+   "#!amp" selects AMP and the value is amp-value (section 9: no object, no
+   varref, every array or tuple element a scalar). "#!aml", "#!asl" or no
+   shebang reads AML; "#!asl" is 2012 in a default build (C02). Any other
+   "#!" is 2011 (C01). A "#!" where the value would start is 2004 after a
+   shebang and 2005 otherwise (C03). See C35. *)
+fragment          ::= ws* ( "#!amp" #x0A? S !"#!" amp-value S ( ";" S )?
+                          | ( !"#!amp" shebang )? S !"#!" f-value S ( ";" S )? ) EOF
 
-(* The fragment skipper. An unterminated "/*" is ACCEPTED and swallows the rest
-   of the input (O12): after the value it is harmless; before a value, or
-   inside a collection, the input then ends where a value or a closer is
-   required, so it is rejected (4016 first, C36). *)
-FS                ::= ( ws | line-comment | block-comment )* ( "/*" ANY* )?
-
-(* Fragment values, AML. Ordered as the parser tries them. *)
-f-value           ::= f-scalar | f-recovered | f-open
-f-scalar          ::= reserved | number | string | f-blob | bare
-f-open            ::= f-array | f-tuple | f-object
-
-(* The blob: the "@" with no tag before a backtick is ACCEPTED (4019 is
-   recorded and ignored, O13): @`a` is an untagged BLOB. *)
-f-blob            ::= ( "@" blob-tag? )? "`" [^`]* "`"
-
-(* A failed scalar that consumed bytes, then carried on (C37, C38):
-     "@" [tag] not followed by a backtick: the "@" and the tag are gone, then
-        the rest is read as a bare word (@709.7154 is the BARE 709.7154, @1 is
-        the BARE 1, @a.b is the BARE .b, 32 tag characters leave the last one
-        as the bare word) or, when no bare word starts there, as an array, a
-        tuple or an object ("@[1]" is the array [1]). The number rule is not
-        retried, so "@5." is the bare word "5.".
-     a keyword word (include, import, vars) directly followed by "[" "(" "{":
-        4018 is recorded, the word is gone, and the bracket is read
-        (include[1] is the array [1]). *)
-f-recovered       ::= "@" blob-tag? ( bare-word | keyword-word? f-open )
-                    | keyword-word f-open
-keyword-word      ::= ( "include" | "import" | "vars" ) !bare-part
-
+(* The AML value without varref (2010, C39): value, array, tuple and
+   nested-statement of sections 6 and 7 with "varref" taken out. *)
+f-value           ::= scalar | f-array | f-tuple | f-object
 f-array           ::= "[" S f-value S ( "," S f-value S )* ( "," S )? "]"
 f-tuple           ::= "(" S f-value S "," S f-value S ( "," S f-value S )* ( "," S )? ")"
 f-object          ::= "{" S f-nested-statement+ "}"
 f-nested-statement ::= identifier-nk S ( attr-block S )? ( ":=" SL f-value SL ";" | f-object SL ";" ) S
-
-(* Fragment values, AMP (shebang "#!amp"): no object and no varref (3100), and
-   an array or tuple element may not START with "{", "[" or "(" (4401,
-   parser.c:1587-1593). The element check looks at the first byte only, so
-   "@[1]" still passes it and reads as an array (O13). *)
-fa-value          ::= f-scalar | fa-recovered | fa-open
-fa-open           ::= fa-array | fa-tuple
-fa-recovered      ::= "@" blob-tag? ( bare-word | keyword-word? fa-open )
-                    | keyword-word fa-open
-fa-element        ::= !( "{" | "[" | "(" ) fa-value
-fa-array          ::= "[" S fa-element S ( "," S fa-element S )* ( "," S )? "]"
-fa-tuple          ::= "(" S fa-element S "," S fa-element S ( "," S fa-element S )* ( "," S )? ")"
 
 (* ======================================================================== *)
 (* 9. AMP profile (shebang "#!amp" or extension ".amp") - C26               *)
@@ -482,15 +430,24 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
  C01  A shebang whose three bytes are not aml/amp/asl, or that has fewer than
       five bytes before EOF ("#!", "#!am", "#!AML", "#! aml", "#!xyz"):
         2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1:1, dialect line ERROR.
-      (source.c:455-481; document.c:445-448.) No separator is ever needed
+      (source.c:455-481; document.c:448-451.) No separator is ever needed
       after a valid shebang (source.c:447-458, test_source.c SRC39).
  C02  "#!asl" in a build without AnvilScript (the default, WITH_ASL=0):
-        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED. (document.c:455-461.)
+        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, category HEADER, at the byte
+      after the shebang and its optional LF: "#!asl\nx:=1;" 2:1,
+      "#!aslx:=1;" and "#!asl\r\nx:=1;" 1:6. The same check refuses a
+      shebang-less .asl file (C27). (document.c:453-468.)
  C03  A second "#!" where a statement/header item could start, in a document
       that opened with a shebang: 2004 ANVL_ERR_PARSER_MULTIPLE_SHEBANG.
       A "#!" with no opening shebang (including one after a comment, or
       after the first statement): 2005 ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS.
-      (document.c:490-497; parser.c:609-626.) A "#!" inside an object body is
+      Category HEADER, except a 2005 after the first statement: SYNTAX.
+      OWNER RULING (2026-12-21, README.md O16): the shebang comes first.
+      Only whitespace may precede it; header comments go after it, and a
+      document without a shebang may start with comments. So a comment
+      before "#!" is 2005 by design ("// c\n#!amp\nx := 1;" is 2005 at 2:1,
+      message "Shebang must come first; put comments after it").
+      (document.c:500-507; parser.c:609-626.) A "#!" inside an object body is
       not a shebang check: it is 4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT.
  C04  Dialect = shebang if present; else the hint from the file path; a
       buffer/stdin is AML. The hint (files.c:110-130 files_get_dialect_hint;
@@ -500,12 +457,14 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       (".AMP", ".txt", no "." at all) -> AML. A "." in a directory name
       counts only when what follows it, to the end of the path, is exactly
       one of those: "dir/a.amp" is AMP, "a.amp/f" is AML (the "extension" is
-      ".amp/f").
+      ".amp/f"), "dir.asl/x.anvl" is AML. A shebang always beats the hint:
+      "#!aml" in a .asl file is AML, "#!amp" in one is AMP. A .asl file
+      with no shebang is ASL, refused in the default build (C27).
 
  --- Header ----------------------------------------------------------------
  C05  An "include" word followed by a non-identifier-part is read as an
       include declaration only in the header. After a module attribute block:
-      4201 ANVL_ERR_INCLUDE_NOT_FIRST at the keyword (document.c:476-481,
+      4201 ANVL_ERR_INCLUDE_NOT_FIRST at the keyword (document.c:493-497,
       step 2 of the order of work). After the first statement, as a statement
       name: 4201 at the keyword (parser.c:1089-1094) in AML/ASL, raised while
       the BODY is parsed (step 4), so a missing include file (4204, step 3)
@@ -578,8 +537,7 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       body. Where SL, a raw attribute value or a glued word is read instead,
       "/*" is not a comment and the code is the one of that site:
       x:=1/*  4017, x:=[1/*  3007 (the "/" glues to the number, C31),
-      x:={a:=1;}/*  4017. (A value FRAGMENT accepts an unterminated comment:
-      O12, C36.)
+      x:={a:=1;}/*  4017. A value fragment is the same (O12, C36).
 
  --- Names, bases, statements ------------------------------------------------
  C10  A statement name, nested field name, or base that is a keyword:
@@ -704,8 +662,8 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       "@tag" not followed by a backtick (space, EOF, ';', '-', '.', or a tag
       longer than 31 bytes) 5005 ANVL_ERR_PARSER_EXPECTED_BACKTICK; no closing
       backtick 5003 ANVL_ERR_PARSER_UNTERMINATED_BLOB, position EOF. A tag of
-      exactly 31 bytes is fine. A keyword is a fine tag. (Documents only: a
-      fragment is C37.)
+      exactly 31 bytes is fine. A keyword is a fine tag. A value fragment is
+      the same (C37).
  C23  Varref: "$" not followed by identifier-start (including "$1", "$" at
       end), or target followed by "." ("$a.b") -> 5010
       ANVL_ERR_VARS_INVALID_VARREF (at the byte after "$" / at the "."). The
@@ -731,16 +689,14 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       of the root body, step 4, which is reported before a resolver error,
       step 5). A malformed number inside an attribute value never counts:
       decode is a trial, parser.c:338-398.
-      FRAGMENTS differ: the parser records some errors and carries on past
-      them (4016 from the skipper, 4019 from "@" without a tag, 4018 from a
-      keyword word; O12-O14), and anvl_parse_value_fragment returns the
-      FIRST recorded error (last_context_error, parser.c:456-466). So a
-      fragment rejected for a later reason reports that earlier, ignored
-      error instead: "@`a` 5" is 4019 at 1:2 (not 3100), "[@`a`,$a]" is
-      4019 at 1:3 (not 2010), "@`a`;;" is 4019 at 1:2, "@1 $a" is 4019 at
-      1:2, "include[1] x" is 4018 at 1:8. A fragment that is otherwise
-      accepted still loads (O12-O14). The C35-C39 codes apply only when no
-      such ignored error was recorded earlier.
+      Some errors are recorded and the parser carries on past them (4016 from
+      the skipper, 4019 from "@" without a tag, 4018 from a keyword word);
+      the input is still rejected, and that first recorded error is the one
+      reported even when a later byte also fails. A value fragment follows
+      the same rule (parser.c:534, last_context_error at parser.c:456-466):
+      "@`a` 5" is 4019 at 1:2 (not 3100), "[@`a`,$a]" is 4019 at 1:3 (not
+      2010), "@`a`;;" is 4019 at 1:2, "@1 $a" is 4019 at 1:2, "include[1] x"
+      is 4018 at 1:8, "$a /*" is 4016 at 1:4 (not 2010).
 
  --- Dialects ---------------------------------------------------------------------
  C26  AMP (shebang #!amp, or .amp file without a shebang). Refused:
@@ -759,65 +715,65 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       arrays and tuples of scalars (the same min counts, trailing comma),
       comments, CR/LF, the fragment form. The same lexical rules apply.
  C27  ASL (shebang #!asl, or .asl). In the default build (WITH_ASL=0) the
-      shebang is 2012 (C02); an .asl file WITHOUT a shebang loads with dialect
-      ASL and parses exactly as AML (no core rule is ASL-gated apart from
-      function declarations). In a WITH_ASL=1 build, ONE extra statement form
-      attaches after the optional base/attributes where ":=" or "{" would
-      appear: name [base] [attrs] "(" params ")" "=>" "{" raw-body "}" ";"
+      shebang is 2012 (C02), and so is a .asl file WITHOUT a shebang (C04):
+        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED at 1:1, category HEADER,
+        message "Document is AnvilScript by its '.asl' extension, but this
+        build of Anvil Native was compiled without AnvilScript support
+        (WITH_ASL=0)", whatever the file holds: empty, blank, a comment, a
+        valid or invalid body. The dump still prints dialect ASL. The check
+        runs after the shebang check (C01) and before every other header
+        check, so a comment-led "/*c*/#!aml" in a .asl file is 2012 at 1:1,
+        not the 2005 it is in an .anvl file. An included .asl file is
+        refused the same way: 2012, category INCLUDE, at 1:1 of the
+        included file (document.c:453-468, 518-524; BR-2612-anvl-parser-002,
+        owner decision O8). The extension test is exact: ".ASL" is AML.
+      In a WITH_ASL=1 build ASL parses as AML (no core rule is ASL-gated)
+      plus ONE extra statement form, a function declaration. It attaches
+      after the optional base/attributes where ":=" or "{" would appear:
+      name [base] [attrs] "(" params ")" "=>" "{" raw-body "}" ";"
       (parser.c:1039-1047, src/core/asl_parser.c:285-345); with a non-ASL
       dialect it is 3100. Without WITH_ASL that "(" is 2002. The body grammar
       and parameter list are out of scope here.
 
- --- Value fragments (section 8; the odd forms are O12-O15) ------------------------
- C35  Fragment shebang. source_from_buffer reads it before the fragment parse
-      (source.c:431-490), after leading ws only. "#!aml" and "#!asl" (and the
-      LF after them) are consumed, nothing else changes: "#!asl\n[1]" is
-      accepted (a document would be 2012, C02), "#!aml[1]" is accepted. "#!amp"
-      selects AMP: "#!amp\n[1,2]" is accepted, "#!amp\n{a:=1;}" is 3100 at the
-      "{" (2:1), "#!amp\n$a" is 3100, "#!amp\n[[1]]" and "#!amp\n[1,(2,3)]"
-      are 4401. A "#!" that is not one of the three (or is shorter than five
-      bytes: "#!xyz[1]", "#!am", "#!AML") leaves the dialect in error and the
-      "#" in place: no value starts there, 2003 at the "#" (1:1), not the 2011
-      of a document. A comment before the shebang, a second shebang, or a
-      shebang after the value ("1 #!aml" is 3100) are not shebangs either.
- C36  Fragment comments. The skipper records an unterminated "/*" (4016, at
-      the opener) and swallows the rest, and the fragment never checks the
-      recorded error (O12): "1 /*", "1; /*", "1 /*;" and "{a:=1;} /*" are
-      ACCEPTED. Before the value ("/*", "/* x") or inside a collection or
-      object ("[1 /*", "[/*", "{a:=1; /*") the swallowed input leaves no value
-      or no closer: 4016 at the opener. A terminated comment is skipped as in
-      a document ("/*c*/ 1" is accepted; "1/**/" is 3100, the "/" glues, C31).
- C37  Fragment "@" (O13). After "@" and its optional tag (at most 31 bytes)
-      the parser has consumed them. If a backtick follows, the blob is read
-      ("@`a`" is an untagged BLOB, accepted in a fragment but 4019 in a
-      document; "@t`a`" is a tagged blob). Otherwise the rest is read as a bare
-      word, never as a number, string or reserved word: "@709.7154" is the
-      BARE "709.7154", "@1" and "@2" are BARE (corpus
-      coverage/errors/frag_at_digit_bare.frag is "@2"), "@.5", "@/", "@a.b",
-      "@5.", "@1e", "@.true" are accepted bare words. If no bare word starts
-      there, an opening bracket is read as a collection: "@[1]" is the array
-      [1], "@(1,2)" the tuple, "@{a:=1;}" the object ("#!amp\n@[1]" an array,
-      "#!amp\n@{a:=1;}" 4019). The same holds for every element and every
-      object field value ("[@1]", "{a:=@1;}", "(@1,2)"). Rejected: "@ 1"
-      4019 at 1:2 (a blank is no tag and no bare start), "@" 4019, "@-1"
-      4019, "@" then a string 4019, "@$a" 4019, "@true" 5005 at EOF (the tag
-      is "true", no backtick), "@a" and "@a;" 5005, a tag of 32 bytes then a
-      backtick 5005 (the 32nd byte starts a bare word that meets the
-      backtick), and "a@b" 4021 as in a document.
- C38  Fragment keyword words (O14). include, import or vars directly followed
-      by "[" "(" or "{" is accepted: "include[1]" is the array [1],
-      "vars(1,2)" a tuple, "import{a:=1;}" an object, "{a:=include[1];}",
-      "@include[1]". With a blank before the bracket ("include [1]") or alone
-      ("include") it is 4018 as in a document. true, false and null are
-      whole words first: "true[1]" is 3100.
- C39  Fragment, the rest. Empty or blank input: 2003 (at EOF). A varref at any
-      depth ("$a", "[$a]", "{a:=$b;}"): 2010
-      ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT, reported after the whole
-      value parsed. Anything after the value and its optional ";" ("1;;",
-      "1 2"): 3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN at that byte. Nesting
-      depth is counted from the fragment (C17). The number, string, bare
-      and collection rules are those of a document (C16, C18-C23), and so are
-      the object body rules (C11, C14, C15). These codes hold only when no
-      ignored error (4016, 4019, 4018) was recorded earlier in the fragment;
-      otherwise that earlier error is reported (C30, fragment rule).
+ --- Value fragments (section 8; owner decisions O12-O15) ------------------------
+ C35  Fragment shebang: the codes and positions of a document (C01-C03),
+      checked before anything else (parser.c:487-508). "#!asl\n[1]" is 2012
+      at 2:1 (as "#!asl\nx:=1;"); "#!xyz[1]", "#!am", "#!AML", "#!" and
+      "#! aml" are 2011 at 1:1, "  #!xyz" at 1:3; "#!aml\n#!aml\n1" is 2004
+      at 2:1 and "#!aml\n/*c*/#!aml 1" 2004 at 2:6; "/*c*/ #!aml\n1" is 2005
+      at 1:7. Accepted: "#!aml[1]", "#!aml1", " \n#!aml\n1". "#!amp" selects
+      AMP (C26): "#!amp\n[1,2]" is accepted, "#!amp\n{a:=1;}" and "#!amp\n$a"
+      are 3100 at 2:1, "#!amp\n[[1]]" is 4401 at 2:2, "#!amp\n[1,(2,3)]"
+      4401 at 2:4, "#!amp\n@[1]" 4019 at 2:2. After the value a "#!" is
+      leftover input: "1 #!aml" is 3100 at 1:3. "#" and "#x" start no value:
+      2003 at 1:1. Categories agree with a document's too (since
+      BR-2612-anvl-parser-003): 2011, 2012, 2004 and 2005 are HEADER (2),
+      and every other fragment error is SYNTAX (4). A fragment has no
+      statement, so its 2005 is the document's before-any-statement case
+      ("/*c*/#!aml\nx:=1;" HEADER at 1:6); a document's 2005 after a
+      statement is SYNTAX ("x:=1;\n#!aml" at 2:1).
+ C36  Fragment comments: as in a document (C09). An unterminated "/*" is
+      4016 at the opener wherever it is: "1 /*" 1:3, "1; /*" 1:4, "1 /*;"
+      1:3, "{a:=1;} /*" 1:9, "/*" 1:1, "[1 /*" 1:4. Accepted: "/*c*/ 1",
+      "1 /* c */", "null\n;". "1/**/" is 3100 at 1:3 (the "/" glues, C31).
+ C37  Fragment "@": as in a document (C22). "@`a`", "@1", "@ 1", "@", "@-1",
+      "@[1]", "@(1,2)", "@{a:=1;}" and "@709.7154" are 4019 at 1:2 ("[@1]"
+      1:3, "{a:=@1;}" 1:6); corpus coverage/errors/frag_at_digit_bare.frag
+      ("@2") is 4019. "@true" is 5005 at 1:6, "@a" 5005 at 1:3,
+      "@include[1]" 5005 at 1:9, "a@b" 4021 at 1:2. "@t`a`" is a tagged blob.
+ C38  Fragment keyword words: as in a document (C20). include, import or vars
+      as a value is 4018 at the byte after the word, whatever follows:
+      "include[1]", "include [1]" and "include" at 1:8, "vars(1,2)" 1:5,
+      "import{a:=1;}" 1:7, "{a:=include[1];}" 1:12. true, false and null are
+      whole words first: "true[1]" is 3100 at 1:5.
+ C39  Fragment, the rest. Empty or blank input: 2003 at EOF ("" 1:1, "  "
+      1:3). After the value: skip, an optional ";", skip; then, in this order
+      (parser.c:525-570): an error recorded earlier is reported (C30); input
+      left over is 3100 at that byte ("1;;" 1:3, "1 2" 1:3, "$a 2" 1:4); a
+      varref at any depth is 2010 ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT
+      at the end of input ("$a" 1:3, "[$a]" 1:5, "{a:=$b;}" 1:9). A value
+      that does not parse reports its own code first ("[1,$a" is 3007 at
+      1:6). Nesting depth is counted from the fragment (C17). The number,
+      string, bare and collection rules are those of a document (C16,
+      C18-C23), and so are the object body rules (C11, C14, C15).
 *)

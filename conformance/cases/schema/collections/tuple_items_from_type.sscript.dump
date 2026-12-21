@@ -1,0 +1,10 @@
+anvil-schema-run 1
+schema line=11 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=1
+  field name="ids" kind=ANVIL_TYPE_TUPLE type="Tuple" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_STRING type="types.Id" required=0 nullable=0 integer=0 size=3 min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=12 schema=s doc=ok opts=default result=pass count=0
+validate_value line=13 schema=s doc=ok opts=default result=fail count=2
+  violation index=0 code=3 name=ANVIL_SCHEMA_ERR_VALIDATION_SIZE field="ids[1]" message="field value exceeds the declared size"
+  violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="ids[2]" message="field value does not match the declared type"
+steps 5
+status ok

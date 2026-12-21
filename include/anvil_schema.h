@@ -77,7 +77,7 @@ typedef enum {
    ANVIL_SCHEMA_ERR_VALIDATION_RANGE,         // a numeric field's value is outside its declared min/max
    ANVIL_SCHEMA_ERR_VALIDATION_VALUES,        // a field's value isn't one of its declared values
    ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD, // a data field isn't declared in the schema
-   ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,    // an array has fewer than min_items / more than max_items
+   ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,    // an array or tuple has fewer than min_items / more than max_items
    ANVIL_SCHEMA_ERR_VALIDATION_TAG,           // a blob's @tag isn't the one the rule requires
    ANVIL_SCHEMA_ERR_VALIDATION_FORMAT,        // a string doesn't match the rule's `format`
    ANVIL_SCHEMA_ERR_VALIDATION_UNRESOLVED_TYPE, // a value is present for a rule whose `type` didn't resolve (fails closed)
@@ -97,7 +97,7 @@ typedef enum {
  * `pooled` field) is still registered, just with no type to check against;
  * its `required :=` (if any) is still enforced. A rule is an ordinary nested object, so shape nests the same way:
  * `type := Object` may carry `fields := { name := { <rule> }; ... }` (recursively, unknown-field
- * checking included), and `type := Array` may carry `items := { <rule> }` for every element plus
+ * checking included), and `type := Array` or `type := Tuple` may carry `items := { <rule> }` for every element plus
  * `min_items` / `max_items`. A `@[types]` Object type may carry `fields` too, reusable by any field
  * that references it (an inline `fields` replaces the type's, never merges). Violations name the
  * full path, e.g. `links[2].target`; a top-level field reads exactly as its bare name. A malformed schema is still
@@ -230,10 +230,23 @@ size_t anvil_schema_violation_get_message(anvil_schema_violation v, char *buf, s
 typedef struct anvil_schema_diagnostic_t *anvil_schema_diagnostic;
 
 /**
- * @brief Stable diagnostic categories - this API's own set, appended-only. A schema with
- * diagnostics still loads and still validates (the weakened rule simply checks less); the
- * caller decides whether any diagnostic is fatal. Unknown rule keys (a consumer's own
- * extensions, e.g. FlyWire's `pooled`) are deliberately NOT diagnostics.
+ * @brief Stable diagnostic categories - this API's own set, appended-only. Two channels share
+ * these codes:
+ *   - Diagnostics (anvil_schema_get_diagnostic): a problem that makes a constraint not enforced.
+ *     A schema with diagnostics still loads and still validates (the weakened rule simply checks
+ *     less); the caller decides whether any diagnostic is fatal. A schema with
+ *     anvil_schema_get_diagnostic_count() == 0 had no declared constraint weakened or dropped by
+ *     a malformed value. It does not mean every key was understood: unknown keys are warnings.
+ *   - Warnings (anvil_schema_get_warning): something a strict user may want to see, which leaves
+ *     the schema enforced exactly as written. Today that is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a
+ *     rule key the schema does not consume (a typo, an unsupported `pattern`/`default`/`anyOf`, or a
+ *     consumer's own extension such as FlyWire's `pooled`). The key stays readable as an extra. The
+ *     same code also reports a key a @[types] definition in the schema's includes does not
+ *     consume (`required`, `pattern`, `default`, a typo): the field is the type's name, and the
+ *     key is not kept. Those come from the type registry's own warnings
+ *     (anvil_type_registry_get_warning), used or not by a field. A
+ *     consumer that annotates rules on purpose just ignores warnings; a CI gate that wants
+ *     strictness checks both counts.
  */
 typedef enum {
    ANVIL_SCHEMA_DIAG_NONE = 0,
@@ -249,6 +262,9 @@ typedef enum {
    ANVIL_SCHEMA_DIAG_TYPE_REGISTRY,           // passed through from the type registry the schema
                                               // built from its includes; see
                                               // anvil_schema_diagnostic_get_type_category
+   ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,        // WARNING only (never a diagnostic): a rule key the
+                                              // schema doesn't consume (kept as an extra), or a key
+                                              // a type definition doesn't consume (not kept)
 } anvil_schema_diag_code;
 
 /**
@@ -264,6 +280,22 @@ size_t anvil_schema_get_diagnostic_count(anvil_schema schema);
  * @return The handle, or NULL if schema is NULL or index is out of bounds.
  */
 anvil_schema_diagnostic anvil_schema_get_diagnostic(anvil_schema schema, size_t index);
+
+/**
+ * @brief How many warnings loading this schema produced, in the order found. A warning is not
+ * a diagnostic: it never changes how the schema is enforced, so a schema with
+ * anvil_schema_get_diagnostic_count() == 0 is fine whatever this returns. Today the only warning
+ * is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY. A strict gate checks both counts.
+ * @param schema The schema to read. NULL returns 0.
+ */
+size_t anvil_schema_get_warning_count(anvil_schema schema);
+
+/**
+ * @brief One warning by index, as the same handle type a diagnostic is, so the
+ * anvil_schema_diagnostic_get_* accessors read it. Valid until the schema is disposed.
+ * @return The handle, or NULL if schema is NULL or index is out of bounds.
+ */
+anvil_schema_diagnostic anvil_schema_get_warning(anvil_schema schema, size_t index);
 
 /**
  * @brief The diagnostic's category. NULL returns ANVIL_SCHEMA_DIAG_NONE.
@@ -380,7 +412,8 @@ anvil_schema_field anvil_schema_field_get_items(anvil_schema_field field);
 /**
  * @brief Extension keys: every rule key the schema did not itself consume (a consumer's own
  * annotations such as FlyWire's `pooled` and `mask`), in declaration order. They are never
- * diagnostics - the schema reads what it knows and passes the rest on.
+ * diagnostics - the schema reads what it knows and passes the rest on - but each extra produces
+ * one ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY warning (anvil_schema_get_warning).
  */
 size_t anvil_schema_field_get_extra_count(anvil_schema_field field);
 

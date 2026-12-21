@@ -671,6 +671,8 @@ static const char *type_diag_name(anvil_type_diag_code c) {
    case ANVIL_TYPE_DIAG_UNKNOWN_BASE_TYPE: return "ANVIL_TYPE_DIAG_UNKNOWN_BASE_TYPE";
    case ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT: return "ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT";
    case ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES: return "ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES";
+   case ANVIL_TYPE_DIAG_UNKNOWN_KEY: return "ANVIL_TYPE_DIAG_UNKNOWN_KEY";
+   case ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS: return "ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS";
    }
    return "ANVIL_TYPE_DIAG_UNNAMED";
 }
@@ -685,6 +687,7 @@ static const char *schema_diag_name(anvil_schema_diag_code c) {
    case ANVIL_SCHEMA_DIAG_SELF_REFERENCE: return "ANVIL_SCHEMA_DIAG_SELF_REFERENCE";
    case ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS: return "ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS";
    case ANVIL_SCHEMA_DIAG_TYPE_REGISTRY: return "ANVIL_SCHEMA_DIAG_TYPE_REGISTRY";
+   case ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: return "ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY";
    }
    return "ANVIL_SCHEMA_DIAG_UNNAMED";
 }
@@ -953,9 +956,14 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
          anvil_dispose(doc);
          values[st->slot[0]] = reg;
          size_t nd = anvil_type_registry_get_diagnostic_count(reg);
+         size_t nw = anvil_type_registry_get_warning_count(reg);
          printf("registry line=%zu name=%s how=%s", st->line, a[0].bytes, a[1].bytes);
          put_q("file", a[2].bytes, a[2].len);
-         printf(" doc=%s result=%s diagnostics=%zu\n", state, reg ? "ok" : "null", nd);
+         printf(" doc=%s result=%s diagnostics=%zu", state, reg ? "ok" : "null", nd);
+         if (nw > 0) {
+            printf(" warnings=%zu", nw); // printed only when there are warnings: a run without any is unchanged
+         }
+         putchar('\n');
          if (!reg && !includes) {
             printf("  load_error code=%d name=%s", (int)load_err, anvil_type_err_code_name(load_err));
             const char *lm = anvil_type_err_code_message(load_err);
@@ -973,6 +981,21 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
             put_q("source", s, len);
             free(s);
             s = td_message(diag, &len);
+            put_q("message", s, len);
+            free(s);
+            putchar('\n');
+         }
+         for (size_t w = 0; w < nw; w++) {
+            anvil_type_diagnostic warn = anvil_type_registry_get_warning(reg, w);
+            anvil_type_diag_code code = anvil_type_diagnostic_get_category(warn);
+            printf("  warn index=%zu code=%d name=%s", w, (int)code, type_diag_name(code));
+            char *s = td_name(warn, &len);
+            put_q("type", s, len);
+            free(s);
+            s = td_source(warn, &len);
+            put_q("source", s, len);
+            free(s);
+            s = td_message(warn, &len);
             put_q("message", s, len);
             free(s);
             putchar('\n');
@@ -1000,10 +1023,15 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
          anvil_dispose(doc);
          values[st->slot[0]] = schema;
          size_t nd = anvil_schema_get_diagnostic_count(schema);
+         size_t nw = anvil_schema_get_warning_count(schema);
          size_t nf = anvil_schema_get_field_count(schema);
          printf("schema line=%zu name=%s", st->line, a[0].bytes);
          put_q("file", a[2].bytes, a[2].len);
-         printf(" doc=%s result=%s diagnostics=%zu fields=%zu\n", state, schema ? "ok" : "null", nd, nf);
+         printf(" doc=%s result=%s diagnostics=%zu", state, schema ? "ok" : "null", nd);
+         if (nw > 0) {
+            printf(" warnings=%zu", nw); // printed only when there are warnings: a run without any is unchanged
+         }
+         printf(" fields=%zu\n", nf);
          if (!schema) {
             printf("  load_error code=%d name=%s", (int)load_err, anvil_schema_err_code_name(load_err));
             const char *lm = anvil_schema_err_code_message(load_err);
@@ -1020,6 +1048,18 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
             put_q("field", s, len);
             free(s);
             s = sd_message(diag, &len);
+            put_q("message", s, len);
+            free(s);
+            putchar('\n');
+         }
+         for (size_t w = 0; w < nw; w++) {
+            anvil_schema_diagnostic warn = anvil_schema_get_warning(schema, w);
+            anvil_schema_diag_code code = anvil_schema_diagnostic_get_category(warn);
+            printf("  warn index=%zu code=%d name=%s", w, (int)code, schema_diag_name(code));
+            char *s = sd_field(warn, &len);
+            put_q("field", s, len);
+            free(s);
+            s = sd_message(warn, &len);
             put_q("message", s, len);
             free(s);
             putchar('\n');

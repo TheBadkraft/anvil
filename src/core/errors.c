@@ -45,7 +45,7 @@ static const char *error_messages[] = {
    [ANVL_ERR_PARSER_EXPECTED_ASSIGN] = "Expected ':=' after identifier",
    [ANVL_ERR_PARSER_EXPECTED_VALUE] = "Expected content",
    [ANVL_ERR_PARSER_MULTIPLE_SHEBANG] = "Multiple shebangs not allowed",
-   [ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS] = "Shebang must be first non-whitespace line",
+   [ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS] = "Shebang must come first; put comments after it",
    [ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE] =
       "Attribute values must be scalars (bare or quoted), not an array, tuple, object or blob",
    [ANVL_ERR_PARSER_INVALID_IDENTIFIER] = "Invalid identifier format",

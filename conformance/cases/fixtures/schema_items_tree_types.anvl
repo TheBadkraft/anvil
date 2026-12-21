@@ -1,0 +1,4 @@
+#!aml
+@[types]
+
+Tree := { type := Array; items := { type := types.Tree; }; };

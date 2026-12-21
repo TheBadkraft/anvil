@@ -91,8 +91,8 @@ Every type definition's `type :=` field names one of seven native primitives, or
 | `Blob` | A backtick blob only; may require a tag with `tag := png;` |
 | `Bool` | A boolean value |
 | `Object` | A nested object shape |
-| `Tuple` | A fixed tuple shape |
-| `Array` | A variable-length array |
+| `Tuple` | A tuple; it may bound its length with `min_items` / `max_items` and type every element with `items`, as for `Array` (no per-position types), in a schema rule or in the type definition (see "Array and Tuple types") |
+| `Array` | A variable-length array; the same three keys apply, in a rule or in the type definition |
 | `enum` | An engine-understood enumeration — see below |
 
 **Blob.** A blob is structurally a string with a tag, so both readings are supported. `String`
@@ -185,6 +185,30 @@ its own `fields`, they replace the type's; the two are never merged. A type whos
 to itself (directly or through another type) is reported by the schema as a `SELF_REFERENCE`
 diagnostic and is not expanded. Violations name the full path, e.g. `links[2].target`.
 
+## Array and Tuple types
+
+An `Array` or `Tuple` type may declare `items := { <rule> }`, `min_items` and `max_items`, so a shape is
+written once and reused:
+
+```anvl
+@[types]
+
+Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };
+Ids   := { type := Array; items := { type := String; size := 3; }; max_items := 2; };
+```
+
+A schema field `pos := { type := types.Vec3d; };` is a numeric triple: `(1, 2)` is an `ITEM_COUNT` violation
+and `(1, "x", 3)` is a `TYPE_MISMATCH` at `pos[1]`. A field inherits the type's kind **and** its constraints, now
+including `items`, `min_items` and `max_items`: whatever the field leaves unset comes from the type, and the field's
+own declaration wins, key by key (`min_items` and `max_items` are inherited independently; a field's own `items`
+replaces the type's and is never merged with it). The type's `items` rule is an ordinary rule: it may reference
+other types (`items := { type := types.Vec3d; }`) and expands the same way. A type whose `items` refer back to the
+type itself (directly or through another type) is a `SELF_REFERENCE` diagnostic on the schema and is not
+expanded. `min_items` and `max_items` must be non-negative integers and `items` must be an object, or the
+registry reports `MALFORMED_CONSTRAINT` and treats the key as not declared; `min_items` greater than `max_items`
+is `CONFLICTING_CONSTRAINTS` ("no value can satisfy it"). `required` is not a type constraint: it belongs on the
+field rule (see "Warnings").
+
 ## Formats
 
 A `String` can be required to be a well-known lexical format with `format := <name>`. The set is
@@ -249,7 +273,8 @@ element rule).
 
 Rule keys the schema doesn't consume (a consumer's own annotations, such as FlyWire's `pooled` and
 `mask`) are exposed as **extras**: `get_extra_count`, `get_extra_name` and `get_extra_value`, in
-declaration order, on any rule at any depth. They are never diagnostics. Each value is a copy
+declaration order, on any rule at any depth. They are never diagnostics, but each extra produces one
+`UNKNOWN_RULE_KEY` warning (`anvil_schema_get_warning`). Each value is a copy
 owned by the schema, readable with the ordinary `anvil_value` accessors, and stays valid after the
 source document is disposed (until the schema is disposed). A value containing a `$variable`
 reference can't be copied and reads as NULL.
@@ -301,16 +326,26 @@ so they stay readable after the source documents are disposed.
 |---|---|---|
 | `ANVIL_TYPE_DIAG_NAME_COLLISION` | a name was defined more than once; the message names both documents | the later definition wins |
 | `ANVIL_TYPE_DIAG_UNKNOWN_BASE_TYPE` | `type :=` is missing or names no recognized kind | not registered |
-| `ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT` | `size`/`min`/`max` isn't a valid number (`size` must be a non-negative integer), or a Numeric type's `values` has a member that is not a number | that constraint is treated as not declared, never as `0` |
+| `ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT` | `size`/`min`/`max` isn't a valid number (`size` must be a non-negative integer), `min_items`/`max_items` isn't a non-negative integer, `items` isn't an object, or a Numeric type's `values` has a member that is not a number | that constraint is treated as not declared, never as `0` |
 | `ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES` | `values` is not an array | no labels are declared |
+| `ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS` (6) | `min_items` is greater than `max_items`: no value can satisfy it | the type stays registered; a field that uses it gets the schema's own `CONFLICTING_CONSTRAINTS` too |
+
+**Warnings.** A key a type definition does not consume (`pattern`, `default`, `description`, a typo) is not a
+diagnostic: it is a warning, `ANVIL_TYPE_DIAG_UNKNOWN_KEY` (5), listed by `anvil_type_registry_get_warning_count` /
+`anvil_type_registry_get_warning` (the same handle type as a diagnostic, read with `anvil_type_diagnostic_get_*`).
+`required` is one of them, with its own message: it is a field-level property, so put it on the field rule; in a
+type it is never enforced. A warning changes nothing the type enforces, so a gate on
+`anvil_type_registry_get_diagnostic_count` being 0 still holds; a strict gate checks both counts. A schema repeats the
+registry's warnings in its own list as `UNKNOWN_RULE_KEY` (code 8), named by the type, whether or not a field uses it.
 
 A schema that includes types files reports these too: `anvil_schema_load` copies the registry's
 diagnostics into the schema's own list (`anvil_schema_get_diagnostic`, category
 `ANVIL_SCHEMA_DIAG_TYPE_REGISTRY`, with the registry's category under
 `anvil_schema_diagnostic_get_type_category`), followed by the schema's own: `UNKNOWN_TYPE` (a typo
 such as `types.Prority`), `MALFORMED_CONSTRAINT`, `RULE_NOT_OBJECT`, and `CONFLICTING_CONSTRAINTS`
-(`min` greater than `max`). Unknown rule keys such as FlyWire's `pooled` or `mask` are never
-diagnostics. A schema with diagnostics still loads and validates, but a field whose `type` is an
+(`min` greater than `max`). An unknown rule key (a typo, `pattern`, or FlyWire's `pooled` or `mask`) is
+not a diagnostic: it is a warning, `UNKNOWN_RULE_KEY` (code 8), listed by `anvil_schema_get_warning_count` /
+`anvil_schema_get_warning`; the key stays readable as an extra and validation does not change. A schema with diagnostics still loads and validates, but a field whose `type` is an
 `UNKNOWN_TYPE` fails closed: every present value of it (an explicit `null` too, even with
 `nullable`) is an `ANVIL_SCHEMA_ERR_VALIDATION_UNRESOLVED_TYPE` violation, and an absent field is
 judged only by `required`. A CI gate is simply "`anvil_schema_get_diagnostic_count` is 0".

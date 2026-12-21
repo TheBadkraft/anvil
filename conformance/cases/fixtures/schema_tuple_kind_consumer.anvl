@@ -1,0 +1,5 @@
+#!aml
+include "schema_tuple_kind_types.anvl";
+@[schema]
+
+inh := { type := types.T; items := { type := Numeric; }; min_items := 2; max_items := 2; };

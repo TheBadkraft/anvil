@@ -83,7 +83,7 @@ included document does not change it):
    tree never carries it).
 
 So a dump can say `status error` with `dialect AML` (the usual syntax error), with `dialect AMP`, with `dialect
-ASL` (native built without AnvilScript refuses `#!asl` with `error code=2012`, and the line still says `ASL`), or
+ASL` (native built without AnvilScript refuses `#!asl`, and a file with the `.asl` extension and no shebang, with `error code=2012` at the start of the file, and the line still says `ASL`; an included `.asl` file is refused too, as an include error with that code), or
 with `dialect ERROR`. A port must print the dialect of the shebang or the extension even when the parse fails
 later. Cases: `coverage/errors/shebang_*`.
 
@@ -994,10 +994,16 @@ text** (a type name, a format, a tag) is a quoted string, or `none` when its len
 **`registry`**
 
 ```
-registry line=L name=R how=load|includes file="F" doc=D result=ok|null diagnostics=N
+registry line=L name=R how=load|includes file="F" doc=D result=ok|null diagnostics=N [warnings=W]
   load_error code=C name=ANVIL_TYPE_ERR_X message="M"                            (only when result=null and how=load)
   diag index=I code=C name=ANVIL_TYPE_DIAG_X type="T" source="S" message="M"     (N lines, in the registry's order)
+  warn index=I code=C name=ANVIL_TYPE_DIAG_X type="T" source="S" message="M"     (W lines, only when W > 0)
 ```
+
+The `warnings=W` attribute and the `warn` lines appear only when the registry has at least one warning (a run without any is
+unchanged). The `warn` lines are `anvil_type_registry_get_warning(R, I)` in order, printed after the `diag` lines, read with the
+same `anvil_type_diagnostic_get_*` accessors; `code` is `ANVIL_TYPE_DIAG_UNKNOWN_KEY` (5). A warning is not a diagnostic:
+`diagnostics=N` never counts it.
 
 `result=null` when the call returned `NULL` (then `diagnostics=0`). For `how=load` the `load_error` line follows, from
 `anvil_type_registry_load_ex` (`anvil_type_err_code`: 1 `ANVIL_TYPE_ERR_ATTRIBUTE_MISSING`, the document has no
@@ -1021,11 +1027,17 @@ length, NUL bytes included). `kind` is `ANVIL_TYPE_UNKNOWN`, `_NUMERIC`, `_STRIN
 **`schema`**
 
 ```
-schema line=L name=S file="F" doc=D result=ok|null diagnostics=N fields=M
+schema line=L name=S file="F" doc=D result=ok|null diagnostics=N [warnings=W] fields=M
   load_error code=C name=ANVIL_SCHEMA_ERR_X message="M"                                        (only when result=null)
   diag index=I code=C name=ANVIL_SCHEMA_DIAG_X type_code=C2 type_name=ANVIL_TYPE_DIAG_Y field="F" message="M"      (N lines)
+  warn index=I code=C name=ANVIL_SCHEMA_DIAG_X field="F" message="M"                           (W lines, only when W > 0)
   <rule>                                                                                       (M top-level rules)
 ```
+
+The `warnings=W` attribute and the `warn` lines appear only when the schema has at least one warning (a run without any is
+unchanged). The `warn` lines are `anvil_schema_get_warning(S, I)` in order, printed after the `diag` lines; `code` is
+`anvil_schema_diagnostic_get_category` (today only `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY`, 8), `field` and `message` are
+`anvil_schema_diagnostic_get_field` and `_get_message`. A warning is not a diagnostic: `diagnostics=N` never counts it.
 
 `result=null` when `anvil_schema_load` returned `NULL` (a document without `@[schema]`, or no document); then
 `diagnostics=0 fields=0`, and a `load_error` line follows, from `anvil_schema_load_ex` (`anvil_schema_err_code` 11

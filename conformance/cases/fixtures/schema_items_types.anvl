@@ -1,0 +1,6 @@
+#!aml
+@[types]
+
+Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };
+Ids := { type := Array; items := { type := String; size := 3; }; max_items := 2; };
+Mat2 := { type := Tuple; items := { type := types.Vec3d; }; min_items := 2; max_items := 2; };

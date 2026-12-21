@@ -53,6 +53,13 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      (`make test_<suite> val`). Then, from the repo root: `make check-exports check-tsan
      check-version check-reader-only check-test-release-fresh`.
    - **Bindings:** that binding's full test command.
+   `make test_<suite> val` exits with valgrind's own status (`--error-exitcode=42`; since
+   BR-2612-anvl-tooling-006): a nonzero exit means a memory error or a definite, indirect or
+   possible leak, and the details are in `bin/valgrind_test.log`. Before that fix the exit was
+   always 0, so an older "valgrind rc=0" proves nothing. `make check-valgrind-gate` proves the gate
+   itself (a clean binary passes, a leaking and an erroring one fail); run it when you touch
+   `test/infra/valgrind-gate/run_test_bin.mk`, which `test/unit/Makefile` and `test/sigma/Makefile`
+   share.
 6. In `test/unit/`, a suite is the target and the action is a second goal: `make test_header`
    (build and run), `make test_header build`, `make test_header val`. A bare `make test` does
    nothing.
@@ -61,7 +68,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
    - Before you report a branch, run the checker over its whole range, in the foreground under the
      cap: `systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 --
      taskset -c <your cores> python3 scripts/tdd/check-tdd.py <worktree> <base>..HEAD`
-     (it picks the adapter, native, python, node, pypackage or gradle, from the repo). Report its verdict line.
+     (it picks the adapter, native, python, node, pypackage, gradle or dotnet, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
      it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
      commits touch no tests (an untagged commit that touches tests FAILs, and so does a REFACTOR).
@@ -121,6 +128,32 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. A killed gradle or a
      network failure is not cached as a verdict; only a compile failure is. `GRADLE_OPTS` defaults to `-Xmx1g`; `JAVA_HOME`,
      `GRADLE_OPTS` and `GRADLE_USER_HOME` are part of the cache key.
+   - `dotnet` (a .NET solution repo with a `*.sln` or `*.slnx` at its root and a test project under `test/`, as anvil.net): product is `src/`, `harness/` and the
+     `vendor/anvil` pin; tests are `test/` only. It runs `dotnet test --logger trx` on every project under `test/` in the checker's scratch clone and reads the
+     TRX. Restore is offline: the restore source is an empty directory, so only the NuGet global packages folder can satisfy it, and a package that
+     folder lacks is a setup error (exit 2), never a verdict. The TRX has no field for the exception type, so the message decides: xunit and NUnit write
+     `Type : message` for an exception and leave the type out of their own assertion exceptions, MSTest names it after `threw exception:`. A failure is an
+     assertion (a valid RED) only when no type is named (an elided assertion exception; a failure with no message at all is one too, since every other
+     exception is written `Type : message`) or the named type is exactly `Xunit.Sdk.*Exception` (directly in `Xunit.Sdk`),
+     `NUnit.Framework.AssertionException` or MSTest's `AssertFailedException`, and only for an outcome `Failed`: a `Timeout`, `Aborted`, `Error`,
+     `Disconnected` or unknown outcome is an error whatever its message. xunit elides the type of every `Xunit.Sdk` exception whoever throws it, so a
+     product stub that throws `XunitException`, `TrueException`, a class derived from them or one declared in `Xunit.Sdk` looks like an assertion; the stack
+     decides: the type counts only when the first stack frame that has a file path (xunit trims its own frames; the paths come from the PDB of a Debug build) is
+     under the checkout and not under `src/`, `harness/` or `vendor/anvil`. With no frame that has a path (a Release build, an empty stack) or a path outside
+     the checkout nothing says where it was thrown, and the failure is an error (fail safe). An xunit cleanup failure (`[Test Class|Collection|Assembly
+     Cleanup Failure (X)]: Type : message`, a fixture's `Dispose` threw) is an error. Any other type (a custom exception, `ArgumentOutOfRangeException` or
+     `NotImplementedException` from a stub) and an infrastructure failure xunit reports without a type (a test timeout, a fixture that threw, constructor
+     parameters with no fixture) is an error, and so is a build failure (a `<build:project>` entry, the sources do not compile) and any outcome the parser does not know: a .NET RED compiles, with stubs instead of missing symbols. An assertion whose own message starts `Name : ` reads as the type `Name` and is an
+     error: strict. A `NotExecuted` or `Inconclusive` test is reported (`data.skipped`, a note) and never counts as a pass; in every adapter a test that
+     passed at the parent and is skipped after a GREEN, PERF or REFACTOR is a regression. A GREEN changes no test file at all. `[tests: ...]` names a test as
+     `Class.Method`, `Class::Method`, the bare method, or the simple or full class name; a theory's rows (named `Class.Method(a: 1, b: 2)`) and a `DisplayName`
+     test are named by any of those, or by their display name (the `Class.Method` forms are for the dotnet adapter's ids only). A killed `dotnet`, a crashed test host and a network failure are not cached as a verdict. The SDK
+     version (`dotnet --version`, run in the repo), the `dotnet` binary, `--dotnet-arg` and every `DOTNET_*` and `NUGET_*` variable are part of the cache key.
+     A repo with no `vendor/anvil` (the pure anvil.net port) skips the pin build; a solution of many assemblies (`src/<Assembly>/`, `test/<Assembly>.Tests/`) runs every test project, and a failure of a test id is never hidden by a pass of the same id in another project. xunit v2 is exercised by the fixtures; xunit v3 is read through the same VSTest TRX (its assertion texts carry no type either), but no v3 package is in the offline cache, so a real v3 run is unverified (and v3 on Microsoft.Testing.Platform, which `--logger` does not drive, is not supported).
+     The pin, when there is one, is built first, as its harness documents (`make so-release anvil-dump` in `vendor/anvil`; a pin whose `so-release` fails is a setup error, a pin
+     with no `anvil-dump` target still runs). Options `--dotnet BIN` (or `CHECK_TDD_DOTNET`) and `--dotnet-arg` (e.g. `--dotnet-arg=-c --dotnet-arg=Release`). The fixture tests in
+     `scripts/tdd/test_check_tdd.py` generate a tiny xunit project per case and need the .NET SDK and xunit 2.9.2, Microsoft.NET.Test.Sdk 17.12.0,
+     xunit.runner.visualstudio 2.8.2 and coverlet.collector 6.0.2 in `~/.nuget/packages` (offline).
    - A branch that touches `scripts/tdd/` runs the checker's own tooling suite, whose `pypackage` fixture tests need that
      python: run the checker on it with `CHECK_TDD_PYTHON` set (e.g. anvl-py-binding's `.venv/bin/python`). Without it those
      tests fail, naming the variable.
@@ -232,8 +265,15 @@ deliberate marketing. `docs/` and `notes/` are internal and may name anything.
 - **The cap is enforced, not just asked for (2026-10-31).** A project hook, `.claude/hooks/require-memcap.py`, refuses
   any Bash command that starts `node`, `python3`, `npm`, `npx`, `make`, `dotnet` or `gradle` (`./gradlew`) on a script or
   target (a bare `make` counts: it builds the default target) without `systemd-run … -p MemoryMax=<limit>` on the same
-  command line (`MemoryMax=0` and `infinity` are not limits). `node -e`, `python3 -c`, `python3 -` heredocs and `--version`
-  are allowed. VS Code's scope also runs with `OOMPolicy=continue`, so a runaway kills only itself. Don't work around
+  command line (`MemoryMax=0` and `infinity` are not limits). `node -e`, `python3 -c`, `python3 -` (script on stdin from a pipe or herestring) and `--version`
+  are allowed.
+- **No heredocs (owner 2026-12-21).** The same hook refuses any Bash command that contains a heredoc: `<<EOF`, `<<-EOF`,
+  `<<'EOF'`, `<< EOF`, a delimiter that is not a word (`<<!`, `<<~`), in a pipeline, after `&&`, `;` or `||`, in `$( )`,
+  backticks or a subshell, and in the string of `bash -c`, `sh -c`, `eval` or `ssh`. Write the content to a file with the
+  Write tool and use the file (`git commit -F FILE`; a script file run under the cap). Herestrings (`<<<`), `<<` in
+  quotes or a `#` comment, `$(( ))`, `(( ))` and `[[ ]]` are not heredocs. Known gaps (a guardrail, not a boundary): a
+  shell string built at run time (`eval "$x"`, an alias) and a `$( )` in double quotes after a comment's apostrophe.
+- VS Code's scope also runs with `OOMPolicy=continue`, so a runaway kills only itself. Don't work around
   either guard. On 2026-10-30 an uncapped `node` profiling script grew to 26 GB and took VS Code and every agent down.
 - **The owner's home directory is not scratch space.** Put temporary state in your session scratchpad or under
   `/tmp`, clean it up on exit, and leave no processes running. Before reporting, `ls -A ~` must be unchanged and

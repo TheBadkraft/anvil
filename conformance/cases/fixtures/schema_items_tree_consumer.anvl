@@ -1,0 +1,5 @@
+#!aml
+include "schema_items_tree_types.anvl";
+@[schema]
+
+tree := { type := types.Tree; };

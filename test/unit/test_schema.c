@@ -802,7 +802,7 @@ static void test_sch28_conflicting_constraints(void) {
    }
 }
 
-static void test_sch29_extension_keys_are_not_diagnostics(void) {
+static void test_sch29_unknown_rule_keys_are_warnings(void) {
    anvil_document doc = NULL;
    anvil_schema schema = diag_schema(
       "#!aml\n@[schema]\nname := { type := String; pooled := true; mask := \"***\"; };\n"
@@ -810,7 +810,9 @@ static void test_sch29_extension_keys_are_not_diagnostics(void) {
    TestBit.is_not_null(schema, "SCH29: schema loaded");
    if (schema) {
       TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
-                           "SCH29: unknown rule keys and an untyped rule produce no diagnostics");
+                           "SCH29: unknown rule keys are not diagnostics");
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_warning_count(schema),
+                           "SCH29: each unknown rule key is one warning; an untyped rule is not");
       anvil_schema_dispose(schema);
    }
    if (doc) {
@@ -1191,6 +1193,14 @@ static void violation_at(anvil_schema schema, size_t index, char *path, size_t c
    if (v) {
       anvil_schema_violation_get_field(v, path, cap);
       *category = (int)anvil_schema_violation_get_category(v);
+   }
+}
+
+static void violation_msg_at(anvil_schema schema, size_t index, char *msg, size_t cap) {
+   anvil_schema_violation v = anvil_schema_get_violation(schema, index);
+   msg[0] = '\0';
+   if (v) {
+      anvil_schema_violation_get_message(v, msg, cap);
    }
 }
 
@@ -2254,6 +2264,8 @@ static void test_sch77_extension_keys(void) {
    if (schema) {
       TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
                            "SCH77: extension keys are not diagnostics");
+      TestBit.is_equal_int(4, (long long)anvil_schema_get_warning_count(schema),
+                           "SCH77: each extension key is an UNKNOWN_RULE_KEY warning, and stays an extra");
       anvil_schema_field id = anvil_schema_find_field(schema, "id");
       TestBit.is_equal_int(2, (long long)anvil_schema_field_get_extra_count(id),
                            "SCH77: pooled and mask are the extras (type/required are not)");
@@ -2471,6 +2483,8 @@ static void test_sch82_schema_vtable_matches_flat_and_is_complete(void) {
       VT_MEMBER(anvil_schema_diagnostic_get_type_category, Schema.diagnostic_get_type_category),
       VT_MEMBER(anvil_schema_diagnostic_get_field, Schema.diagnostic_get_field),
       VT_MEMBER(anvil_schema_diagnostic_get_message, Schema.diagnostic_get_message),
+      VT_MEMBER(anvil_schema_get_warning_count, Schema.get_warning_count),
+      VT_MEMBER(anvil_schema_get_warning, Schema.get_warning),
       VT_MEMBER(anvil_schema_get_field_count, Schema.get_field_count),
       VT_MEMBER(anvil_schema_get_field, Schema.get_field),
       VT_MEMBER(anvil_schema_find_field, Schema.find_field),
@@ -3067,6 +3081,595 @@ static void test_sch101_numeric_values_from_type(void) {
    }
 }
 
+// BR-2612-anvl-schema-002: a Tuple rule's items, min_items and max_items are enforced.
+static void test_sch102_tuple_item_mismatch_at_index(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; items := { type := Numeric; }; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, \"x\", 3, true);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH102: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH102: non-numeric elements are rejected");
+      TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH102: two violations");
+      NESTED_PATH_IS(0, "u[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH102: u[1]");
+      NESTED_PATH_IS(1, "u[3]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH102: u[3]");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nu := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_true(ok, "SCH102: an all-numeric tuple passes");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch103_tuple_below_min_items(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; min_items := 3; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, 2);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH103: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH103: 2 elements are below min_items := 3");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH103: one violation");
+      NESTED_PATH_IS(0, "u", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH103: ITEM_COUNT at u");
+      char msg[128];
+      violation_msg_at(schema, 0, msg, sizeof msg);
+      TestBit.is_true(strcmp(msg, "tuple has fewer items than min_items") == 0, "SCH103: tuple message");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch104_tuple_above_max_items(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; max_items := 2; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH104: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH104: 3 elements exceed max_items := 2");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH104: one violation");
+      NESTED_PATH_IS(0, "u", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH104: ITEM_COUNT at u");
+      char msg[128];
+      violation_msg_at(schema, 0, msg, sizeof msg);
+      TestBit.is_true(strcmp(msg, "tuple has more items than max_items") == 0, "SCH104: tuple message");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch105_tuple_exact_arity(void) {
+   const char *schema_src =
+      "#!aml\n@[schema]\nv := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nv := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH105: schema loaded");
+   if (schema) {
+      TestBit.is_true(ok, "SCH105: exactly 3 numbers pass");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nv := (1, 2);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH105: 2 elements fail");
+      NESTED_PATH_IS(0, "v", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH105: too few");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nv := (\"a\", \"b\", \"c\", \"d\");\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH105: 4 strings fail");
+      TestBit.is_equal_int(5, (long long)anvil_schema_get_violation_count(schema),
+                           "SCH105: one count violation and four element mismatches");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch106_tuple_of_tuples(void) {
+   const char *schema_src =
+      "#!aml\n@[schema]\n"
+      "m := { type := Tuple; items := { type := Tuple; items := { type := Numeric; }; min_items := 2; max_items := 2; }; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nm := ((1, 2), (3, \"x\"), (4, 5, 6), 7);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH106: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH106: nested violations are found");
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_violation_count(schema), "SCH106: three violations");
+      NESTED_PATH_IS(0, "m[1][1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH106: m[1][1]");
+      NESTED_PATH_IS(1, "m[2]", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH106: m[2] count");
+      NESTED_PATH_IS(2, "m[3]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH106: m[3] is not a tuple");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch107_tuple_items_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_tuple_items_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH107: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH107: no diagnostics");
+      const char *src = "#!aml\nids := (abc, abcd, 7);\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH107: element 1 is too long, 2 is not text");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH107: two violations");
+         NESTED_PATH_IS(0, "ids[1]", ANVIL_SCHEMA_ERR_VALIDATION_SIZE, "SCH107: ids[1] SIZE");
+         NESTED_PATH_IS(1, "ids[2]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH107: ids[2]");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+// A Tuple kind inherited from a types.T is still a Tuple rule: items and counts apply (mutation M7).
+static void test_sch108_tuple_kind_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_tuple_kind_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH108: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH108: no diagnostics");
+      const char *src = "#!aml\ninh := (1, \"x\", 3);\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH108: an inherited Tuple kind is enforced");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH108: two violations");
+         NESTED_PATH_IS(0, "inh", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH108: inh count");
+         NESTED_PATH_IS(1, "inh[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH108: inh[1]");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+// The conflicting-counts diagnostic is neutral: a Tuple rule is not an array.
+static void test_sch109_conflicting_counts_wording(void) {
+   const char *src = "#!aml\n@[schema]\nt := { type := Tuple; min_items := 3; max_items := 2; };\n";
+   anvil_document sdoc = anvil_load_buffer(src, strlen(src));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH109: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH109: one diagnostic");
+      char msg[256] = "";
+      anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, 0);
+      if (d) {
+         anvil_schema_diagnostic_get_message(d, msg, sizeof msg);
+      }
+      TestBit.is_true(strstr(msg, "no value can satisfy it") != NULL, "SCH109: neutral wording");
+      TestBit.is_true(strstr(msg, "no array") == NULL, "SCH109: does not say array");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+
+// FR-2612-anvl-schema-001: an unknown rule key is a load diagnostic, never an error.
+static void unk_expect(anvil_schema schema, size_t index, const char *field, const char *key, const char *label) {
+   TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), label);
+   anvil_schema_diagnostic d = anvil_schema_get_warning(schema, index);
+   TestBit.is_not_null(d, label);
+   if (!d) {
+      return;
+   }
+   TestBit.is_equal_int(ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, anvil_schema_diagnostic_get_category(d), label);
+   char out[512] = {0};
+   anvil_schema_diagnostic_get_field(d, out, sizeof(out));
+   TestBit.is_true(strcmp(out, field) == 0, label);
+   anvil_schema_diagnostic_get_message(d, out, sizeof(out));
+   char want_field[128], want_key[128];
+   snprintf(want_field, sizeof want_field, "field '%s'", field);
+   snprintf(want_key, sizeof want_key, "'%s'", key);
+   TestBit.is_true(strstr(out, want_field) != NULL && strstr(out, "unknown rule key") != NULL &&
+                      strstr(out, want_key) != NULL, label);
+}
+
+static void test_sch110_unknown_code_is_appended(void) {
+   TestBit.is_equal_int(8, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, "SCH110: the new code is 8, after TYPE_REGISTRY");
+   TestBit.is_equal_int(7, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, "SCH110: existing codes keep their numbers");
+}
+
+static void test_sch111_top_level_unknown_key(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema("#!aml\n@[schema]\nf := { type := String; pattern := \"^a\"; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH111: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_warning_count(schema), "SCH111: one warning");
+      unk_expect(schema, 0, "f", "pattern", "SCH111: UNKNOWN_RULE_KEY names the field and key");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch112_typo_next_to_real_key(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; requried := true; size := 3; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH112: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_warning_count(schema),
+                           "SCH112: only the typo is diagnosed, not 'type' or 'size'");
+      unk_expect(schema, 0, "f", "requried", "SCH112: the typo is named");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch113_pattern_default_anyof_in_order(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\na := { type := String; pattern := \"^a\"; default := \"x\"; };\n"
+      "b := { anyOf := [ String, Numeric ]; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH113: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_warning_count(schema), "SCH113: three warnings");
+      unk_expect(schema, 0, "a", "pattern", "SCH113: pattern, first");
+      unk_expect(schema, 1, "a", "default", "SCH113: default, second");
+      unk_expect(schema, 2, "b", "anyOf", "SCH113: anyOf, third, after the rule above");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch114_unknown_key_in_nested_and_items(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\n"
+      "o := { type := Object; fields := { a := { type := String; note := \"n\"; }; }; };\n"
+      "l := { type := Array; items := { type := String; cap := 3; }; };\n"
+      "m := { type := Array; items := { type := Object; fields := { z := { type := Numeric; cap := 1; }; }; }; };\n",
+      &doc);
+   TestBit.is_not_null(schema, "SCH114: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_warning_count(schema), "SCH114: three warnings");
+      unk_expect(schema, 0, "o.a", "note", "SCH114: a nested fields rule is named by its path");
+      unk_expect(schema, 1, "l[]", "cap", "SCH114: an items rule is named a[]");
+      unk_expect(schema, 2, "m[].z", "cap", "SCH114: fields inside items");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch115_extras_stay_readable_and_validation_is_unchanged(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; pattern := \"^a\"; };\ng := { anyOf := [ String ]; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH115: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(2, (long long)anvil_schema_get_warning_count(schema), "SCH115: both warned");
+      anvil_schema_field f = anvil_schema_find_field(schema, "f");
+      TestBit.is_equal_int(1, (long long)anvil_schema_field_get_extra_count(f), "SCH115: pattern is still an extra");
+      char name[32] = {0};
+      anvil_schema_field_get_extra_name(f, 0, name, sizeof name);
+      TestBit.is_true(strcmp(name, "pattern") == 0, "SCH115: and readable by name");
+      TestBit.is_not_null(anvil_schema_field_get_extra_value(f, 0), "SCH115: and by value");
+      const char *data = "#!aml\nf := \"NOT-A-PATTERN\";\ng := true;\n";
+      anvil_document d = anvil_load_buffer(data, strlen(data));
+      TestBit.is_true(d && anvil_schema_validate(schema, d), "SCH115: validation is unchanged, nothing is enforced");
+      if (d) {
+         anvil_dispose(d);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch116_known_keys_and_clean_schemas_have_no_unknown_key_diagnostic(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; required := true; nullable := true; integer := false; size := 1; "
+      "min := 1; max := 2; min_items := 1; max_items := 2; values := [a]; format := uuid; tag := t; "
+      "items := { type := String; }; fields := { a := { type := String; }; }; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH116: the schema loads");
+   if (schema) {
+      size_t n = anvil_schema_get_diagnostic_count(schema);
+      for (size_t i = 0; i < n; i++) {
+         TestBit.is_true(anvil_schema_diagnostic_get_category(anvil_schema_get_diagnostic(schema, i)) !=
+                            ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,
+                         "SCH116: no known key is reported as unknown");
+      }
+      TestBit.is_equal_int(0, (long long)anvil_schema_field_get_extra_count(anvil_schema_find_field(schema, "f")),
+                           "SCH116: and none is an extra");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch117_warnings_through_the_vtable_and_accessors(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema("#!aml\n@[schema]\nf := { type := String; pattern := \"^a\"; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH117: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)Schema.get_warning_count(schema), "SCH117: one warning through the vtable");
+      anvil_schema_diagnostic w = Schema.get_warning(schema, 0);
+      TestBit.is_not_null(w, "SCH117: the warning handle");
+      TestBit.is_equal_int(ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, Schema.diagnostic_get_category(w),
+                           "SCH117: the diagnostic accessors read a warning");
+      TestBit.is_equal_int(ANVIL_TYPE_DIAG_NONE, Schema.diagnostic_get_type_category(w), "SCH117: no type category");
+      char field[16] = {0};
+      TestBit.is_equal_int(1, (long long)Schema.diagnostic_get_field(w, field, sizeof field), "SCH117: field length");
+      TestBit.is_true(strcmp(field, "f") == 0, "SCH117: field name");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch118_warning_null_safety_and_bounds(void) {
+   TestBit.is_equal_int(0, (long long)anvil_schema_get_warning_count(NULL), "SCH118: count(NULL)");
+   TestBit.is_true(anvil_schema_get_warning(NULL, 0) == NULL, "SCH118: get(NULL)");
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema("#!aml\n@[schema]\nf := { type := String; };\n", &doc);
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_warning_count(schema), "SCH118: a clean schema has no warnings");
+      TestBit.is_true(anvil_schema_get_warning(schema, 0) == NULL, "SCH118: out of bounds");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch119_warnings_outlive_the_document_and_count_registry_diags_separately(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\na := { type := Nope; extra := 1; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH119: the schema loads");
+   if (schema) {
+      anvil_dispose(doc);
+      doc = NULL;
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH119: UNKNOWN_TYPE stays a diagnostic");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_warning_count(schema), "SCH119: the unknown key is a warning");
+      char msg[256] = {0};
+      anvil_schema_diagnostic_get_message(anvil_schema_get_warning(schema, 0), msg, sizeof msg);
+      TestBit.is_true(strstr(msg, "'extra'") != NULL, "SCH119: the warning is readable after the document is disposed");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+/* ---------------------------------------------------------------------- *
+ * BR-2612-anvl-schema-003 - a type definition's items, min_items and max_items
+ * are inherited by a field that references it; the field's own declaration wins
+ * ---------------------------------------------------------------------- */
+// Loads a fixture schema and validates `data` against it; the caller disposes through nested_free.
+static bool fixture_validate(const char *fixture, const char *data, anvil_schema *out_schema,
+                             anvil_document *out_sdoc, anvil_document *out_ddoc) {
+   *out_sdoc = anvil_load(fixture_path(fixture));
+   *out_schema = *out_sdoc ? anvil_schema_load(*out_sdoc) : NULL;
+   *out_ddoc = anvil_load_buffer(data, strlen(data));
+   if (!*out_schema || !*out_ddoc) {
+      return true;
+   }
+   return anvil_schema_validate(*out_schema, *out_ddoc);
+}
+
+static void test_sch120_tuple_type_enforces_arity_and_elements(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_consumer.anvl", "#!aml\npos := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH120: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH120: no diagnostics");
+      TestBit.is_true(ok, "SCH120: three numbers pass");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\npos := (1, 2);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH120: two elements fail the type's arity");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH120: one violation");
+      NESTED_PATH_IS(0, "pos", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH120: ITEM_COUNT at pos");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\npos := (1, \"x\", 3);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH120: a non-numeric element fails the type's items rule");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH120: one violation");
+      NESTED_PATH_IS(0, "pos[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH120: pos[1]");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch121_array_type_max_items_and_items(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_consumer.anvl", "#!aml\ntags := [abc, def, ghi];\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH121: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH121: three tags exceed the type's max_items");
+      NESTED_PATH_IS(0, "tags", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH121: ITEM_COUNT at tags");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\ntags := [abcdef, b];\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH121: an over-long element fails the type's items rule");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH121: one violation");
+      NESTED_PATH_IS(0, "tags[0]", ANVIL_SCHEMA_ERR_VALIDATION_SIZE, "SCH121: tags[0] SIZE");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\ntags := [abc, def];\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_true(ok, "SCH121: two short tags pass");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch122_field_overrides_the_type(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nwide := [abc, def, ghi, jkl];\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH122: schema loaded");
+   if (schema) {
+      TestBit.is_true(ok, "SCH122: four short elements pass the field's own max_items of 4, not the type's 2");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nwide := [abcd, e];\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH122: the field still inherits the type's items rule");
+      NESTED_PATH_IS(0, "wide[0]", ANVIL_SCHEMA_ERR_VALIDATION_SIZE, "SCH122: wide[0] SIZE");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nloose := (a, b, c);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_true(ok, "SCH122: a field's own items rule replaces the type's, the counts stay the type's");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nloose := (a, b);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH122: the type's min_items still applies to loose");
+      NESTED_PATH_IS(0, "loose", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH122: ITEM_COUNT at loose");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch123_items_as_a_nested_type(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nm := ((1, 2, 3), (4, 5, 6));\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH123: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH123: no diagnostics");
+      TestBit.is_true(ok, "SCH123: a pair of Vec3d passes");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = fixture_validate("schema_items_consumer.anvl", "#!aml\nm := ((1, 2, 3), (4, \"x\"));\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH123: the nested type's own arity and element rules apply");
+      TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH123: two violations");
+      NESTED_PATH_IS(0, "m[1]", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH123: m[1] count");
+      NESTED_PATH_IS(1, "m[1][1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH123: m[1][1]");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch124_items_self_reference(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_tree_consumer.anvl", "#!aml\ntree := [[1]];\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH124: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH124: one diagnostic");
+      anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, 0);
+      TestBit.is_equal_int(ANVIL_SCHEMA_DIAG_SELF_REFERENCE, d ? (int)anvil_schema_diagnostic_get_category(d) : -1,
+                           "SCH124: SELF_REFERENCE");
+      (void)ok;
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch125_introspection_of_inherited(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_items_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH125: schema loaded");
+   if (schema) {
+      anvil_schema_field pos = anvil_schema_find_field(schema, "pos");
+      long long n = -1;
+      TestBit.is_true(anvil_schema_field_get_min_items(pos, &n) && n == 3, "SCH125: pos min_items 3 from the type");
+      TestBit.is_true(anvil_schema_field_get_max_items(pos, &n) && n == 3, "SCH125: pos max_items 3 from the type");
+      anvil_schema_field items = anvil_schema_field_get_items(pos);
+      TestBit.is_not_null(items, "SCH125: pos has an items rule from the type");
+      TestBit.is_equal_int(ANVIL_TYPE_NUMERIC, items ? (int)anvil_schema_field_get_kind(items) : -1,
+                           "SCH125: and it is Numeric");
+      anvil_schema_field wide = anvil_schema_find_field(schema, "wide");
+      TestBit.is_true(anvil_schema_field_get_max_items(wide, &n) && n == 4, "SCH125: wide's own max_items wins");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+static void test_sch126_conflicting_counts_in_a_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_items_conflict_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH126: schema loaded");
+   if (schema) {
+      bool seen = false;
+      for (size_t i = 0; i < anvil_schema_get_diagnostic_count(schema); i++) {
+         anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, i);
+         char msg[256] = "";
+         anvil_schema_diagnostic_get_message(d, msg, sizeof msg);
+         if (anvil_schema_diagnostic_get_category(d) == ANVIL_SCHEMA_DIAG_TYPE_REGISTRY &&
+             anvil_schema_diagnostic_get_type_category(d) == ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS &&
+             strstr(msg, "no value can satisfy it") != NULL) {
+            seen = true;
+         }
+      }
+      TestBit.is_true(seen, "SCH126: the type's CONFLICTING_CONSTRAINTS passes through, with neutral wording");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+static void test_sch127_required_in_a_type(void) {
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = fixture_validate("schema_items_warn_consumer.anvl", "#!aml\nother := 1;\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH127: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH127: required in a type is not a diagnostic");
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_warning_count(schema),
+                           "SCH127: required, pattern and default of the included types warn");
+      bool required_warned = false;
+      for (size_t i = 0; i < anvil_schema_get_warning_count(schema); i++) {
+         anvil_schema_diagnostic w = anvil_schema_get_warning(schema, i);
+         char msg[256] = "";
+         anvil_schema_diagnostic_get_message(w, msg, sizeof msg);
+         if (strstr(msg, "'required'") != NULL && strstr(msg, "field rule") != NULL) {
+            required_warned = anvil_schema_diagnostic_get_category(w) == ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY;
+         }
+      }
+      TestBit.is_true(required_warned, "SCH127: the required warning is UNKNOWN_RULE_KEY and says it belongs on the field rule");
+      TestBit.is_false(ok, "SCH127: the unknown data field 'other' is still the only violation");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH127: required was not enforced");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch128_unknown_type_keys_warn(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_items_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH128: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_warning_count(schema),
+                           "SCH128: a clean types file adds no schema warnings");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+   sdoc = anvil_load(fixture_path("schema_items_warn_consumer.anvl"));
+   schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   if (schema) {
+      size_t keys = 0;
+      for (size_t i = 0; i < anvil_schema_get_warning_count(schema); i++) {
+         anvil_schema_diagnostic w = anvil_schema_get_warning(schema, i);
+         char msg[256] = "", field[16] = "";
+         anvil_schema_diagnostic_get_message(w, msg, sizeof msg);
+         anvil_schema_diagnostic_get_field(w, field, sizeof field);
+         if ((strstr(msg, "unknown rule key 'pattern'") || strstr(msg, "unknown rule key 'default'")) &&
+             strcmp(field, "Pat") == 0 && anvil_schema_diagnostic_get_category(w) == ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY) {
+            keys++;
+         }
+      }
+      TestBit.is_equal_int(2, (long long)keys, "SCH128: pattern and default of the (unused) type Pat each warn, named by type");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("SCH01_valid_document", NULL, test_sch01_valid_document, th);
    TestBit.run_ex("SCH02_reject_non_schema_document", NULL,
@@ -3116,8 +3719,8 @@ int main(void) {
                   test_sch27_rule_not_object, th);
    TestBit.run_ex("SCH28_CONFLICTING_CONSTRAINTS", NULL,
                   test_sch28_conflicting_constraints, th);
-   TestBit.run_ex("SCH29_EXTENSION_KEYS_ARE_NOT_DIAGNOSTICS", NULL,
-                  test_sch29_extension_keys_are_not_diagnostics, th);
+   TestBit.run_ex("SCH29_UNKNOWN_RULE_KEYS_ARE_WARNINGS", NULL,
+                  test_sch29_unknown_rule_keys_are_warnings, th);
    TestBit.run_ex("SCH30_WELL_FORMED_FIXTURES_HAVE_NO_DIAGNOSTICS", NULL,
                   test_sch30_well_formed_fixtures_have_no_diagnostics, th);
    TestBit.run_ex("SCH31_REGISTRY_DIAGNOSTICS_PASS_THROUGH", NULL,
@@ -3274,6 +3877,38 @@ int main(void) {
                   test_sch100_numeric_values_non_numeric_member, th);
    TestBit.run_ex("SCH101_NUMERIC_VALUES_FROM_TYPE", NULL,
                   test_sch101_numeric_values_from_type, th);
+   TestBit.run_ex("SCH102_TUPLE_ITEM_MISMATCH_AT_INDEX", NULL, test_sch102_tuple_item_mismatch_at_index, th);
+   TestBit.run_ex("SCH103_TUPLE_BELOW_MIN_ITEMS", NULL, test_sch103_tuple_below_min_items, th);
+   TestBit.run_ex("SCH104_TUPLE_ABOVE_MAX_ITEMS", NULL, test_sch104_tuple_above_max_items, th);
+   TestBit.run_ex("SCH105_TUPLE_EXACT_ARITY", NULL, test_sch105_tuple_exact_arity, th);
+   TestBit.run_ex("SCH106_TUPLE_OF_TUPLES", NULL, test_sch106_tuple_of_tuples, th);
+   TestBit.run_ex("SCH107_TUPLE_ITEMS_FROM_TYPE", NULL, test_sch107_tuple_items_from_type, th);
+   TestBit.run_ex("SCH108_TUPLE_KIND_FROM_TYPE", NULL, test_sch108_tuple_kind_from_type, th);
+   TestBit.run_ex("SCH109_CONFLICTING_COUNTS_WORDING", NULL, test_sch109_conflicting_counts_wording, th);
+   TestBit.run_ex("SCH110_UNKNOWN_RULE_KEY_CODE_IS_APPENDED", NULL, test_sch110_unknown_code_is_appended, th);
+   TestBit.run_ex("SCH111_TOP_LEVEL_UNKNOWN_KEY", NULL, test_sch111_top_level_unknown_key, th);
+   TestBit.run_ex("SCH112_TYPO_NEXT_TO_REAL_KEY", NULL, test_sch112_typo_next_to_real_key, th);
+   TestBit.run_ex("SCH113_PATTERN_DEFAULT_ANYOF_IN_ORDER", NULL, test_sch113_pattern_default_anyof_in_order, th);
+   TestBit.run_ex("SCH114_UNKNOWN_KEY_IN_NESTED_AND_ITEMS", NULL, test_sch114_unknown_key_in_nested_and_items, th);
+   TestBit.run_ex("SCH115_EXTRAS_STAY_READABLE_VALIDATION_UNCHANGED", NULL,
+                  test_sch115_extras_stay_readable_and_validation_is_unchanged, th);
+   TestBit.run_ex("SCH116_KNOWN_KEYS_ARE_NOT_UNKNOWN", NULL,
+                  test_sch116_known_keys_and_clean_schemas_have_no_unknown_key_diagnostic, th);
+   TestBit.run_ex("SCH117_WARNINGS_THROUGH_THE_VTABLE_AND_ACCESSORS", NULL,
+                  test_sch117_warnings_through_the_vtable_and_accessors, th);
+   TestBit.run_ex("SCH118_WARNING_NULL_SAFETY_AND_BOUNDS", NULL, test_sch118_warning_null_safety_and_bounds, th);
+   TestBit.run_ex("SCH119_WARNINGS_OUTLIVE_THE_DOCUMENT", NULL,
+                  test_sch119_warnings_outlive_the_document_and_count_registry_diags_separately, th);
+
+   TestBit.run_ex("SCH120_TUPLE_TYPE_ENFORCES_ARITY_AND_ELEMENTS", NULL, test_sch120_tuple_type_enforces_arity_and_elements, th);
+   TestBit.run_ex("SCH121_ARRAY_TYPE_MAX_ITEMS_AND_ITEMS", NULL, test_sch121_array_type_max_items_and_items, th);
+   TestBit.run_ex("SCH122_FIELD_COUNTS_AND_ITEMS_OVERRIDE_THE_TYPE", NULL, test_sch122_field_overrides_the_type, th);
+   TestBit.run_ex("SCH123_ITEMS_AS_A_NESTED_TYPE", NULL, test_sch123_items_as_a_nested_type, th);
+   TestBit.run_ex("SCH124_ITEMS_SELF_REFERENCE_IS_A_DIAGNOSTIC", NULL, test_sch124_items_self_reference, th);
+   TestBit.run_ex("SCH125_INTROSPECTION_SHOWS_INHERITED_COUNTS_AND_ITEMS", NULL, test_sch125_introspection_of_inherited, th);
+   TestBit.run_ex("SCH126_CONFLICTING_COUNTS_IN_A_TYPE_REACH_THE_SCHEMA", NULL, test_sch126_conflicting_counts_in_a_type, th);
+   TestBit.run_ex("SCH127_REQUIRED_IN_A_TYPE_IS_A_WARNING_NOT_ENFORCED", NULL, test_sch127_required_in_a_type, th);
+   TestBit.run_ex("SCH128_UNKNOWN_TYPE_KEYS_ARE_SCHEMA_WARNINGS", NULL, test_sch128_unknown_type_keys_warn, th);
 
    return TestBit.report();
 }

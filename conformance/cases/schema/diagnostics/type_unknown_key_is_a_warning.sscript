@@ -1,0 +1,16 @@
+anvil-schema-script 1
+# pattern, default and a typo in a type each warn, in the registry and through the schema; nothing is enforced
+file "t.anvl"
+|#!aml
+|@[types]
+|P := { type := String; pattern := "^a"; default := a; sise := 3; };
+|Q := { type := Numeric; min := 0; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|p := { type := types.P; };
+|q := { type := types.Q; };
+registry r includes "s.anvl"
+schema s load "s.anvl"
+validate_value s "{ p := \"zzz\"; q := 1; }"
