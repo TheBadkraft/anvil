@@ -202,10 +202,15 @@ deliberate marketing. `docs/` and `notes/` are internal and may name anything.
 - **The cap is enforced, not just asked for (2026-10-31).** A project hook, `.claude/hooks/require-memcap.py`, refuses
   any Bash command that starts `node`, `python3`, `npm`, `npx`, `make`, `dotnet` or `gradle` (`./gradlew`) on a script or
   target (a bare `make` counts: it builds the default target) without `systemd-run … -p MemoryMax=<limit>` on the same
-  command line (`MemoryMax=0` and `infinity` are not limits). `node -e`, `python3 -c` and `--version`
-  are allowed. **No heredocs (owner 2026-12-21):** the same hook now refuses any Bash command that contains a heredoc
-  (`<<EOF`, `<<-EOF`, `<<'EOF'`, `<< EOF`, anywhere: a pipeline, `$( )`, after `&&`). Write the content to a file with the
-  Write tool and use the file (`git commit -F FILE`; a script file run under the cap). Herestrings (`<<<`) stay allowed. VS Code's scope also runs with `OOMPolicy=continue`, so a runaway kills only itself. Don't work around
+  command line (`MemoryMax=0` and `infinity` are not limits). `node -e`, `python3 -c`, `python3 -` (script on stdin from a pipe or herestring) and `--version`
+  are allowed.
+- **No heredocs (owner 2026-12-21).** The same hook refuses any Bash command that contains a heredoc: `<<EOF`, `<<-EOF`,
+  `<<'EOF'`, `<< EOF`, a delimiter that is not a word (`<<!`, `<<~`), in a pipeline, after `&&`, `;` or `||`, in `$( )`,
+  backticks or a subshell, and in the string of `bash -c`, `sh -c`, `eval` or `ssh`. Write the content to a file with the
+  Write tool and use the file (`git commit -F FILE`; a script file run under the cap). Herestrings (`<<<`), `<<` in
+  quotes or a `#` comment, `$(( ))`, `(( ))` and `[[ ]]` are not heredocs. Known gaps (a guardrail, not a boundary): a
+  shell string built at run time (`eval "$x"`, an alias) and a `$( )` in double quotes after a comment's apostrophe.
+- VS Code's scope also runs with `OOMPolicy=continue`, so a runaway kills only itself. Don't work around
   either guard. On 2026-10-30 an uncapped `node` profiling script grew to 26 GB and took VS Code and every agent down.
 - **The owner's home directory is not scratch space.** Put temporary state in your session scratchpad or under
   `/tmp`, clean it up on exit, and leave no processes running. Before reporting, `ls -A ~` must be unchanged and
