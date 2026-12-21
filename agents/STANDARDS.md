@@ -105,6 +105,29 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
 
      Reason: the repo owner ruled on 2026-12-20 that a negative inflate value is valid.
      ```
+   - **An enabling GREEN (since 2026-12-21, FR-2612-anvl-tooling-004; owner-approved).** Switching a real component on behind a
+     seam can flip dozens of pending tests at once, because every test document holds every value kind; keeping to 10 per GREEN would
+     need throwaway gating scaffolding. A GREEN may declare `[enabling]` and a `Reason: <why>` line in the body (same
+     reading rule as `[corrects: ...]`: the subject line and the trailer paragraphs only, never earlier prose). Rules:
+     - Only a GREEN may be enabling. `[enabling]` on a RED, REFACTOR or PERF is a FAIL, and so is a missing `Reason:`.
+     - The product diff is at most 30 lines (`--max-enabling-lines`, default 30). The ordinary 150-line limit does not apply to it.
+       The merge guard refuses a pass record made with a larger value, as it does for `batch_limit` and `max_green_lines`.
+     - Every flipped test was pending (failing) in an open RED. A test that failed at the parent but is in no open RED, or
+       that was added by the GREEN, is a FAIL. No test that passed at the parent may fail, be skipped or disappear.
+     - The GREEN changes no test file, on every adapter (not only gradle and dotnet).
+     - `[tests: ...]` must still cover every flipped test, and every named test must flip. Under `[enabling]` only, a test file or
+       class name may cover more than 10 tests: node `test/x.test.js`, python `scripts/x/test_y.py`, gradle/JUnit `RowsTest` or
+       `com.acme.RowsTest`, dotnet `RowsTests` or `Fx.RowsTests`. A `file > name`, `file::name` or dotnet `Class.Method` still names
+       one test. Ordinary GREENs keep the 10-test batch limit, the 150-line limit and their names unchanged.
+     - The notes and the pass record (`enabling`: commit, flip count, product lines, reason; and `options.max_enabling_lines`) list
+       every enabling GREEN, so the reviewer reads each reason. Treat it as a ruling to check: the reason must say why the flips
+       cannot be split, never "the batch is big".
+     Example:
+     ```
+     BWS-31: GREEN. switch the real inflate component on [enabling] [tests: test/inflate.test.js]
+
+     Reason: every test document holds every value kind, so all 39 pending tests pass only once the component is on.
+     ```
    - A PASS writes `<git-common-dir>/check-tdd/pass/<head>.json`. `.claude/hooks/require-tdd-pass.py`
      refuses `git merge` / `git pull` of a branch whose tip has no such record. Never write a record or
      an override by hand: an override (`check-tdd/override/<sha>`) is written only by the Principal

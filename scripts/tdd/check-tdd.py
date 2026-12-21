@@ -21,6 +21,15 @@ each commit and at its parent, classifies each commit by its subject tag and che
                        still pass, and only the test files that contain the corrected tests change (new files may be added).
                        The tag and the Reason line are read only from the subject and the trailer paragraphs, never from earlier prose.
                        The notes and the pass record (`corrections`) list each corrected test and the reason.
+                       A GREEN may be ENABLING: it declares `[enabling]` and carries a `Reason: ...` line (both read only from the subject
+                       and the trailer paragraphs, as `[corrects: ...]` is). It may then flip more than --batch-limit tests, provided its
+                       product diff is at most --max-enabling-lines (default 30; the 150-line limit does not apply to it), every flipped
+                       test was pending (failing) in an open RED, no test that passed at the parent changes outcome, and it changes no
+                       test file (any adapter). `[tests: ...]` must still cover every flipped test; under [enabling] only, one name may
+                       cover several tests (node `file`, python `file`, gradle/JUnit `Class`, dotnet `Class`; a `Class.Method`, `file > name`
+                       or `file::name` still names one test). Only a GREEN may be enabling; a stray [enabling] or no reason is a FAIL.
+                       The notes and the pass record (`enabling`: commit, flip count, product lines, reason) list each enabling GREEN.
+                       An ordinary GREEN keeps the --batch-limit (10) and --max-green-lines (150) limits unchanged.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
