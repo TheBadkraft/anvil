@@ -257,6 +257,15 @@ static void add_extra(struct anvil_schema_field_t *field, const char *name, anvi
    List.append(field->extras, e);
 }
 
+// An unknown key (one the loader doesn't consume) is kept for the consumer and reported once, by
+// the code of the construct it sits in. Shared by every place that reads keys: rules today, type
+// definitions next. `what` is "field" or "type"; `owner` is the rule's path or the type's name.
+static void note_unknown_key(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                             const char *what, const char *owner, const char *key) {
+   add_diag(schema, code, ANVIL_TYPE_DIAG_NONE, owner,
+            "%s '%s': unknown rule key '%s'; kept as an extra, not enforced", what, owner, key);
+}
+
 static struct anvil_schema_field_t *new_field(char *name) {
    struct anvil_schema_field_t *f = Allocator.alloc(sizeof(struct anvil_schema_field_t));
    if (!f) {
@@ -550,7 +559,9 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
                      "field '%s': 'items' must be a field rule object", path);
          }
       } else {
-         add_extra(field, fname, fval); // not ours: passed on to the consumer, never diagnosed
+         // not ours: passed on to the consumer as an extra, and reported
+         note_unknown_key(schema, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, "field", path, fname);
+         add_extra(field, fname, fval);
       }
       Allocator.dispose(fname);
    }

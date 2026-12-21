@@ -232,8 +232,10 @@ typedef struct anvil_schema_diagnostic_t *anvil_schema_diagnostic;
 /**
  * @brief Stable diagnostic categories - this API's own set, appended-only. A schema with
  * diagnostics still loads and still validates (the weakened rule simply checks less); the
- * caller decides whether any diagnostic is fatal. Unknown rule keys (a consumer's own
- * extensions, e.g. FlyWire's `pooled`) are deliberately NOT diagnostics.
+ * caller decides whether any diagnostic is fatal. An unknown rule key (a typo, an unsupported
+ * `pattern`/`default`/`anyOf`, or a consumer's own extension such as FlyWire's `pooled`) is
+ * ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a warning, since the key stays readable as an extra and
+ * validation is unchanged. A consumer that uses extras on purpose filters that code.
  */
 typedef enum {
    ANVIL_SCHEMA_DIAG_NONE = 0,
