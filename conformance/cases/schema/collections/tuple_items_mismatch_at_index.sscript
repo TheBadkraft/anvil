@@ -1,0 +1,10 @@
+anvil-schema-script 1
+file "s.anvl"
+|#!aml
+|@[schema]
+|u := { type := Tuple; items := { type := Numeric; max := 5; }; };
+schema s load "s.anvl"
+validate_value s "{ u := (1, 2, 3); }"
+validate_value s "{ u := (1, \"x\", 3, true); }"
+validate_value s "{ u := (9, 2, null); }"
+validate_value s "{ u := (\"a\", \"b\"); }"
