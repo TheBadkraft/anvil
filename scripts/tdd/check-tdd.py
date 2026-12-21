@@ -699,12 +699,31 @@ def judge(kind, parent, cur, facts, state, opts):
         reasons.append("the suite did not run at this commit (%s)" % cur.get("note", ""))
         return reasons, notes, data
 
+    corr = facts.get("correction") or {"names": [], "reason": ""}
+    if corr["names"] and kind != "RED":
+        reasons.append("[corrects: ...] is only for a RED commit (a %s may not correct a pending test)" % kind)
+
     if kind == "RED":
+        # A declared correction (`[corrects: a, b]` and a `Reason:` line): the named pending tests of open REDs may pass, change,
+        # be renamed or be removed. Every name must match a pending test; any other pending test still may not weaken.
+        corrected = set()
+        if corr["names"]:
+            pend = {t for r in state["open_reds"] for t in r["pending"]}
+            names = join_names(corr["names"], pend)
+            stray = [n for n in names if not any(name_matches(n, t) for t in pend)]
+            if stray:
+                reasons.append("[corrects: ...] names a test that is not a pending test of an open RED: %s" % ", ".join(stray))
+            if not corr["reason"]:
+                reasons.append("[corrects: ...] needs a Reason: line in the commit body")
+            corrected = {t for t in pend if any(name_matches(n, t) for n in names)}
+            if corrected:
+                data.update(corrected=sorted(corrected), correction_reason=corr["reason"])
+                notes.append("RED corrects %d pending test(s) of an open RED: %s; reason: %s" % (len(corrected), summarize(corrected, 20), corr["reason"] or "(none)"))
         if not facts["test_files"] and not facts["input_files"]:
             reasons.append("RED changes no test file")
         elif not facts["test_files"]:
             notes.append("RED moves a vendored test input (%s), no test file" % ", ".join(facts["input_files"]))
-        if not newfail:
+        if not newfail and not corrected:
             reasons.append("no test newly fails (all tests that passed or were new still pass)")
         bad = {t for t in newfail if ct[t].get("k") != "assertion"}
         if bad:
@@ -719,7 +738,7 @@ def judge(kind, parent, cur, facts, state, opts):
         # emptied, `assertTrue(True)`) is as good as deleted. A pending test that still fails with a different expectation
         # is allowed on purpose: the checker sees outcomes, not intent, and a RED may correct a wrong expectation; the test
         # diff is what the reviewer reads. A RED that weakens a test that already passes is out of scope (it is no open RED's).
-        weakened = {t for r in state["open_reds"] for t in r["pending"] if t not in ct or ct[t]["s"] != "fail"}
+        weakened = {t for r in state["open_reds"] for t in r["pending"] if t not in ct or ct[t]["s"] != "fail"} - corrected
         if weakened:
             reasons.append("RED weakens an open RED: %d of its still failing test(s) are gone, renamed or now pass: %s" % (len(weakened), summarize(weakened)))
         if newfail and not bad:
@@ -1068,6 +1087,7 @@ def main(argv=None):
             kind = m.group("kind") if m else None
             parent = parents[0] if parents else None
             facts = commit_facts(repo, adapter, sha, parent)
+            facts["correction"] = parse_correction(msg)
             if len(parents) > 1:
                 rec.update(status="PASS", kind="MERGE", reasons=[], notes=["merge commit, not classified"])
                 records.append(rec)
