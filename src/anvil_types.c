@@ -46,6 +46,7 @@ struct anvil_type_def_t {
    bool has_max;
    anvil_numeric_t max;
    list values; // list of individually-allocated char* labels; NULL if `values` wasn't declared
+   void *values_block;  // the one allocation holding every label of `values`
    anvil_numeric_t *values_numeric; // a Numeric type's members as exact numbers, one per label
                                     // (BR-2612-anvl-schema-004); NULL for every other kind
    char *source; // path of the document that defined it (for collision reports); NULL for natives
@@ -176,33 +177,104 @@ int anvil_numeric_compare(anvil_value data, anvil_numeric_t bound) {
 // notes/native-schema.md's enum design — into a list of individually-allocated label copies.
 // Returns NULL if val isn't an ARRAY (also correct for a non-enum type, which has no `values`
 // field to reach this at all).
-static list read_values_list(anvil_value val, anvil_numeric_t **numbers, bool *all_numeric) {
-   *numbers = NULL;
-   *all_numeric = true;
+// Labels of one `values` array share ONE allocation (*block), each slot 8-byte aligned, and
+// the list holds pointers into it. A load builds one block per list instead of one allocation per
+// member; the owner disposes the list and the block, never a label (BR-2612-anvl-schema-004).
+static inline size_t label_slot(size_t len) {
+   return (sizeof(anvil_label) + len + 1 + 7) & ~(size_t)7;
+}
+
+list anvil_values_read(anvil_value val, void **block) {
+   *block = NULL;
    if (!val || anvil_value_get_type(val) != ANVIL_VALUE_ARRAY) {
       return NULL;
    }
    size_t count = anvil_value_get_count(val);
    list values = List.new(count > 0 ? count : 1, sizeof(anvil_label *));
-   // Each member is also read as a number, so a Numeric type can compare by value. A member that
-   // is not a number marks the whole list; the caller decides by kind whether that matters.
-   anvil_numeric_t *nums = Allocator.alloc((count > 0 ? count : 1) * sizeof(anvil_numeric_t));
-   size_t kept = 0;
-   for (size_t i = 0; i < count; i++) {
-      anvil_value element = anvil_value_get_element(val, i);
-      anvil_label *label = anvil_label_from_value(element);
-      if (!label) {
-         continue;
-      }
-      if (!anvil_numeric_read_bound(element, &nums[kept])) {
-         *all_numeric = false;
-         nums[kept] = (anvil_numeric_t){0};
-      }
-      kept++;
-      List.append(values, label); // length-carried: a label may contain NUL bytes
+   if (count == 0) {
+      return values;
    }
-   *numbers = nums;
+   size_t total = 0;
+   for (size_t i = 0; i < count; i++) {
+      total += label_slot(anvil_value_get_text(anvil_value_get_element(val, i), NULL, 0));
+   }
+   char *mem = Allocator.alloc(total);
+   if (!mem) {
+      List.dispose(values);
+      return NULL;
+   }
+   for (size_t i = 0; i < count; i++) {
+      anvil_value el = anvil_value_get_element(val, i);
+      anvil_label *l = (anvil_label *)mem;
+      size_t len = anvil_value_get_text(el, NULL, 0);
+      l->len = len;
+      anvil_value_get_text(el, l->text, len + 1);
+      l->text[len] = '\0'; // length-carried: a label may contain NUL bytes
+      mem += label_slot(len);
+      List.append(values, l);
+   }
+   *block = mem - total;
    return values;
+}
+
+// A copy of `count` labels read through `get` (one allocation, as anvil_values_read).
+list anvil_values_copy(anvil_type_def def, size_t count, void **block) {
+   *block = NULL;
+   if (count == 0) {
+      return NULL;
+   }
+   size_t total = 0;
+   for (size_t i = 0; i < count; i++) {
+      const anvil_label *src = anvil_type_def_value_label(def, i);
+      total += label_slot(src ? src->len : 0);
+   }
+   char *mem = Allocator.alloc(total);
+   list values = List.new(count, sizeof(anvil_label *));
+   if (!mem) {
+      List.dispose(values);
+      return NULL;
+   }
+   for (size_t i = 0; i < count; i++) {
+      const anvil_label *src = anvil_type_def_value_label(def, i);
+      size_t len = src ? src->len : 0;
+      anvil_label *l = (anvil_label *)mem;
+      l->len = len;
+      if (len) {
+         memcpy(l->text, src->text, len);
+      }
+      l->text[len] = '\0';
+      mem += label_slot(len);
+      List.append(values, l);
+   }
+   *block = mem - total;
+   return values;
+}
+
+// A Numeric rule's or type's `values` array as exact numbers, one per element, in one allocation
+// (BR-2612-anvl-schema-004). Called only once the kind is known to be Numeric, so enum and String
+// lists pay nothing. False, with *out NULL, when `expected` is not the array's element count (an
+// element lost to an allocation failure: the caller keeps the text comparison) or a member is not
+// a number.
+bool anvil_numeric_read_list(anvil_value val, size_t expected, anvil_numeric_t **out, bool *not_numeric) {
+   *out = NULL;
+   *not_numeric = false;
+   size_t count = val ? anvil_value_get_count(val) : 0;
+   if (count == 0 || count != expected) {
+      return false;
+   }
+   anvil_numeric_t *nums = Allocator.alloc(count * sizeof(anvil_numeric_t));
+   if (!nums) {
+      return false;
+   }
+   for (size_t i = 0; i < count; i++) {
+      if (!anvil_numeric_read_bound(anvil_value_get_element(val, i), &nums[i])) {
+         *not_numeric = true;
+         Allocator.dispose(nums);
+         return false;
+      }
+   }
+   *out = nums;
+   return true;
 }
 
 // Reads one type-definition statement's own OBJECT value in a single pass — its `type :=` kind
@@ -214,10 +286,11 @@ static list read_values_list(anvil_value val, anvil_numeric_t **numbers, bool *a
 struct type_issues {
    bool type_declared; // a `type :=` field was present
    char *type_text;    // its text (allocated), for the report; NULL if absent
-   bool bad_size, bad_min, bad_max, bad_values, values_all_numeric, bad_fields, bad_nullable, bad_integer, bad_tag;
+   bool bad_size, bad_min, bad_max, bad_values, bad_fields, bad_nullable, bad_integer, bad_tag;
    // Which identifier-like values (a name or a true/false flag) contained a NUL byte: reported as
    // malformed, never truncated into a match.
    bool nul_type, nul_format, nul_tag, nul_nullable, nul_integer;
+   anvil_value values_val; // the `values` array, valid while the document is
    char *bad_format_name; // an unknown `format := name`, for the report (allocated)
 };
 
@@ -237,6 +310,7 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
    def->min = def->max = (anvil_numeric_t){0};
    def->values = NULL;
    def->values_numeric = NULL;
+   def->values_block = NULL;
    def->name = NULL;
 
    size_t count = anvil_value_get_count(obj_val);
@@ -268,9 +342,8 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
          def->has_max = anvil_numeric_read_bound(fval, &def->max);
          issues->bad_max = !def->has_max;
       } else if (strcmp(fname, "values") == 0) {
-         Allocator.dispose(def->values_numeric); // a repeated key is a syntax error; stay leak-free
-         def->values_numeric = NULL;
-         def->values = read_values_list(fval, &def->values_numeric, &issues->values_all_numeric);
+         issues->values_val = fval;
+         def->values = anvil_values_read(fval, &def->values_block);
          issues->bad_values = (def->values == NULL);
       } else if (strcmp(fname, "format") == 0) {
          anvil_value_type ft = fval ? anvil_value_get_type(fval) : ANVIL_VALUE_NULL;
@@ -335,12 +408,8 @@ static void dispose_def_values(struct anvil_type_def_t *def) {
    if (!def->values) {
       return;
    }
-   usize value_count = List.size(def->values);
-   for (usize j = 0; j < value_count; j++) {
-      char *label = NULL;
-      List.get(def->values, j, (object *)&label);
-      Allocator.dispose(label);
-   }
+   Allocator.dispose(def->values_block);
+   def->values_block = NULL;
    List.dispose(def->values);
    def->values = NULL;
 }
@@ -426,12 +495,14 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
       // `values` on a Numeric type is a list of numbers, compared by value. One member that is not
       // a number (a bare word, a quoted number) voids the list, as a bad min or max voids the bound.
       bool bad_numeric_values = false;
-      if (def->values && def->kind == ANVIL_TYPE_NUMERIC && !issues.values_all_numeric) {
-         bad_numeric_values = true;
-         dispose_def_values(def);
-      } else if (def->kind != ANVIL_TYPE_NUMERIC) {
-         Allocator.dispose(def->values_numeric);
-         def->values_numeric = NULL;
+      if (def->values && def->kind == ANVIL_TYPE_NUMERIC) {
+         anvil_numeric_t *nums = NULL;
+         anvil_numeric_read_list(issues.values_val, (size_t)List.size(def->values), &nums,
+                                 &bad_numeric_values);
+         def->values_numeric = nums;
+         if (bad_numeric_values) {
+            dispose_def_values(def);
+         }
       }
       if (bad_numeric_values) {
          add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
@@ -759,13 +830,9 @@ size_t anvil_type_def_get_value(anvil_type_def def, size_t index, char *buf, siz
    return anvil_label_copy_out(label, buf, buflen); // exact length: a label may contain NULs
 }
 
-bool anvil_type_def_value_numeric(anvil_type_def def, size_t index, anvil_numeric_t *out) {
+const anvil_numeric_t *anvil_type_def_values_numeric(anvil_type_def def) {
    struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
-   if (!d || !d->values || !d->values_numeric || !out || index >= List.size(d->values)) {
-      return false;
-   }
-   *out = d->values_numeric[index];
-   return true;
+   return d && d->values ? d->values_numeric : NULL;
 }
 
 const struct anvil_label *anvil_type_def_value_label(anvil_type_def def, size_t index) {

@@ -240,7 +240,8 @@ typedef enum {
    ANVIL_SCHEMA_DIAG_UNKNOWN_TYPE,            // a `type :=` names nothing the registry or the
                                               // native set knows; the field is left unchecked
    ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT,    // size/min/max isn't a valid number, `values` isn't
-                                              // an array, or `required` isn't true/false
+                                              // an array (or has a non-numeric member on a Numeric
+                                              // rule), or `required` isn't true/false
    ANVIL_SCHEMA_DIAG_RULE_NOT_OBJECT,         // a top-level statement isn't a `{ ... }` rule
    ANVIL_SCHEMA_DIAG_UNKNOWN_FORMAT,          // reserved: FR-2610-anvl-types-004
    ANVIL_SCHEMA_DIAG_SELF_REFERENCE,          // reserved: FR-2610-anvl-schema-001

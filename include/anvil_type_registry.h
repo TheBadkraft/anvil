@@ -246,8 +246,9 @@ typedef enum {
    ANVIL_TYPE_DIAG_NAME_COLLISION,        // a name was defined more than once; the later one wins
    ANVIL_TYPE_DIAG_UNKNOWN_BASE_TYPE,     // `type :=` is missing or names no recognized kind;
                                           // the definition is not registered
-   ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT,  // a size/min/max isn't a valid number; that constraint
-                                          // is treated as not declared
+   ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT,  // a size/min/max isn't a valid number, or a Numeric type's
+                                          // `values` has a non-numeric member; that constraint is
+                                          // treated as not declared
    ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES, // `values` is not an array; no labels are declared
 } anvil_type_diag_code;
 
