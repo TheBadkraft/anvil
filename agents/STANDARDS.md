@@ -53,6 +53,13 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      (`make test_<suite> val`). Then, from the repo root: `make check-exports check-tsan
      check-version check-reader-only check-test-release-fresh`.
    - **Bindings:** that binding's full test command.
+   `make test_<suite> val` exits with valgrind's own status (`--error-exitcode=42`; since
+   BR-2612-anvl-tooling-006): a nonzero exit means a memory error or a definite, indirect or
+   possible leak, and the details are in `bin/valgrind_test.log`. Before that fix the exit was
+   always 0, so an older "valgrind rc=0" proves nothing. `make check-valgrind-gate` proves the gate
+   itself (a clean binary passes, a leaking and an erroring one fail); run it when you touch
+   `test/infra/valgrind-gate/run_test_bin.mk`, which `test/unit/Makefile` and `test/sigma/Makefile`
+   share.
 6. In `test/unit/`, a suite is the target and the action is a second goal: `make test_header`
    (build and run), `make test_header build`, `make test_header val`. A bare `make test` does
    nothing.
