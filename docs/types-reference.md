@@ -120,7 +120,7 @@ VIN := {
 ```
 
 `min` and `max` may be fractional or in exponent form (`min := 0.25;`, `max := 1e+3;`), and
-comparisons are exact (an integer near 2^63 does not round). `size` counts **bytes** of the value's
+comparisons are exact (an integer near 2^63 does not round). On a Numeric type, `values` is a list of numbers compared by value, so `values := [0, 90];` accepts `90.0`, `9e1` and `-0`; a member that is not a number is a `MALFORMED_CONSTRAINT` diagnostic and the list is treated as not declared (for any other kind, `values` stays a list of text labels). `size` counts **bytes** of the value's
 text, not characters, and must be a non-negative integer: `"héllo"` is 5 characters but 6 bytes
 (`é` is two in UTF-8), so it exceeds `size := 5`. (For a blob, `size` counts the payload bytes.) A constraint that is not a valid number is reported as a
 `MALFORMED_CONSTRAINT` diagnostic and treated as not declared, never as `0`.
@@ -301,7 +301,7 @@ so they stay readable after the source documents are disposed.
 |---|---|---|
 | `ANVIL_TYPE_DIAG_NAME_COLLISION` | a name was defined more than once; the message names both documents | the later definition wins |
 | `ANVIL_TYPE_DIAG_UNKNOWN_BASE_TYPE` | `type :=` is missing or names no recognized kind | not registered |
-| `ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT` | `size`/`min`/`max` isn't a valid number (`size` must be a non-negative integer) | that constraint is treated as not declared, never as `0` |
+| `ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT` | `size`/`min`/`max` isn't a valid number (`size` must be a non-negative integer), or a Numeric type's `values` has a member that is not a number | that constraint is treated as not declared, never as `0` |
 | `ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES` | `values` is not an array | no labels are declared |
 
 A schema that includes types files reports these too: `anvil_schema_load` copies the registry's

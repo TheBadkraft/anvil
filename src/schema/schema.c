@@ -53,6 +53,8 @@ struct anvil_schema_field_t {
    bool has_max;
    anvil_numeric_t max;
    list values; // list of individually-allocated char* labels; NULL if no values constraint
+   void *values_block; // the one allocation holding every label of `values`
+   anvil_numeric_t *values_numeric; // a Numeric rule's members as exact numbers, one per label
                 // (own inline declaration or inherited from a resolved custom type)
 
    // Nested shape: a rule is an ordinary object, so it nests the same way a document does.
@@ -82,37 +84,18 @@ static const char *strip_types_prefix(const char *text) {
 
 // Mirrors anvil_types.c's own values-array reader — bare identifiers or quoted strings both
 // read the same way through anvil_value_get_text regardless of which spelling was used.
-static list read_values_list(anvil_value val) {
-   if (!val || anvil_value_get_type(val) != ANVIL_VALUE_ARRAY) {
-      return NULL;
-   }
-   size_t count = anvil_value_get_count(val);
-   list values = List.new(count > 0 ? count : 1, sizeof(anvil_label *));
-   for (size_t i = 0; i < count; i++) {
-      anvil_label *label = anvil_label_from_value(anvil_value_get_element(val, i));
-      if (!label) {
-         continue;
-      }
-      List.append(values, label); // length-carried: a label may contain NUL bytes
-   }
-   return values;
-}
-
 // Copies one type_def's own value labels into a fresh list, for inheriting an enum type's
 // values onto a field that didn't declare its own inline values.
-static list copy_values_from_type(anvil_type_def def) {
+static list copy_values_from_type(anvil_type_def def, void **block, anvil_numeric_t **numbers) {
+   *numbers = NULL;
    size_t count = anvil_type_def_get_value_count(def);
-   if (count == 0) {
-      return NULL;
-   }
-   list values = List.new(count, sizeof(anvil_label *));
-   for (size_t i = 0; i < count; i++) {
-      const anvil_label *src = anvil_type_def_value_label(def, i);
-      anvil_label *label = src ? anvil_label_new(src->text, src->len) : NULL;
-      if (!label) {
-         continue;
+   list values = anvil_values_copy(def, count, block);
+   const anvil_numeric_t *src_nums = anvil_type_def_values_numeric(def);
+   if (values && src_nums) {
+      *numbers = Allocator.alloc(count * sizeof(anvil_numeric_t));
+      if (*numbers) {
+         memcpy(*numbers, src_nums, count * sizeof(anvil_numeric_t));
       }
-      List.append(values, label);
    }
    return values;
 }
@@ -286,13 +269,14 @@ static struct anvil_schema_field_t *new_field(char *name) {
    return f;
 }
 
-static void dispose_field_values(list values);
+static void dispose_field_values(list values, void *block);
 
 static void field_dispose(struct anvil_schema_field_t *f) {
    if (!f) {
       return;
    }
-   dispose_field_values(f->values);
+   dispose_field_values(f->values, f->values_block);
+   Allocator.dispose(f->values_numeric);
    Allocator.dispose(f->tag);
    Allocator.dispose(f->format);
    Allocator.dispose(f->type_name);
@@ -407,6 +391,7 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
                        struct anvil_schema_field_t *field, struct anvil_schema_t *schema,
                        const char *path, const struct expand_frame *stack) {
    anvil_type_def resolved = NULL;
+   anvil_value inline_values_val = NULL; // the rule's own `values` array, read once the kind is known
 
    // First pass: read exactly what the field itself declares, inline — never consulting the
    // resolved type yet. Constraint inheritance (below) only fills in what this pass left unset.
@@ -518,7 +503,8 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
                      "field '%s': 'max' is not a valid number; treated as not declared", path);
          }
       } else if (strcmp(fname, "values") == 0) {
-         field->values = read_values_list(fval);
+         inline_values_val = fval;
+         field->values = anvil_values_read(fval, &field->values_block);
          if (!field->values) {
             add_diag(schema, ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT, ANVIL_TYPE_DIAG_NONE, path,
                      "field '%s': 'values' must be an array of labels", path);
@@ -584,7 +570,7 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
          field->has_max = anvil_type_def_get_max_numeric(resolved, &field->max);
       }
       if (!field->values) {
-         field->values = copy_values_from_type(resolved);
+         field->values = copy_values_from_type(resolved, &field->values_block, &field->values_numeric);
       }
       if (!field->format) {
          const char *type_format = anvil_type_def_format(resolved);
@@ -610,6 +596,25 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
       }
       if (!field->has_fields) {
          expand_type_fields(resolved, types, field, schema, path, stack);
+      }
+   }
+
+   // `values` on a Numeric rule is a list of numbers, compared by value. A member that is not a
+   // number voids the list (an inherited list was already checked when the type loaded). Any
+   // other kind keeps the labels as text and has no use for the numbers.
+   if (field->values && field->has_kind && field->kind == ANVIL_TYPE_NUMERIC) {
+      if (inline_values_val && !field->values_numeric) {
+         bool not_numeric = false;
+         anvil_numeric_read_list(inline_values_val, (size_t)List.size(field->values),
+                                 &field->values_numeric, &not_numeric);
+         if (not_numeric) {
+            add_diag(schema, ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT, ANVIL_TYPE_DIAG_NONE, path,
+                     "field '%s': 'values' of a Numeric rule must all be numbers; treated as not "
+                     "declared", path);
+            dispose_field_values(field->values, field->values_block);
+            field->values = NULL;
+            field->values_block = NULL;
+         }
       }
    }
 
@@ -763,17 +768,11 @@ static void dispose_violations(list violations) {
    List.dispose(violations);
 }
 
-static void dispose_field_values(list values) {
-   if (!values) {
-      return;
+static void dispose_field_values(list values, void *block) {
+   Allocator.dispose(block); // every label lives in it
+   if (values) {
+      List.dispose(values);
    }
-   usize n = List.size(values);
-   for (usize i = 0; i < n; i++) {
-      anvil_label *label = NULL;
-      List.get(values, i, (object *)&label);
-      Allocator.dispose(label);
-   }
-   List.dispose(values);
 }
 
 void anvil_schema_dispose(anvil_schema schema) {
@@ -1058,7 +1057,18 @@ static void check_value(struct anvil_schema_t *s, const struct anvil_schema_fiel
                        "field value is outside the declared min/max range");
       }
    }
-   if (rule->values && data_val) {
+   if (rule->values && rule->values_numeric && data_val && actual == ANVIL_VALUE_NUMERIC) {
+      // A Numeric rule compares by value: 90.0 is 90, -0 is 0, 1e2 is 100 (BR-2612-anvl-schema-004).
+      bool member = false;
+      usize value_count = List.size(rule->values);
+      for (usize vi = 0; vi < value_count && !member; vi++) {
+         member = anvil_numeric_compare(data_val, rule->values_numeric[vi]) == 0;
+      }
+      if (!member) {
+         add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_VALUES,
+                       "field value is not one of the declared values");
+      }
+   } else if (rule->values && data_val) {
       // By length, then bytes: a label or a value may contain NUL bytes, and "a" is not "a\0b".
       size_t text_len = 0;
       char *text = anvil_text_alloc_n(data_val, &text_len);

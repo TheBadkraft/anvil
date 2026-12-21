@@ -1,0 +1,11 @@
+anvil-schema-run 1
+schema line=8 name=s file="s.anvl" doc=ok result=ok diagnostics=2 fields=2
+  diag index=0 code=2 name=ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="angle" message="field 'angle': 'values' of a Numeric rule must all be numbers; treated as not declared"
+  diag index=1 code=2 name=ANVIL_SCHEMA_DIAG_MALFORMED_CONSTRAINT type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="quoted" message="field 'quoted': 'values' of a Numeric rule must all be numbers; treated as not declared"
+  field name="angle" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+  field name="quoted" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=9 schema=s doc=ok opts=default result=pass count=0
+validate_value line=10 schema=s doc=ok opts=default result=pass count=0
+validate_value line=11 schema=s doc=ok opts=default result=pass count=0
+steps 5
+status ok

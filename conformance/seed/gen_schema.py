@@ -429,6 +429,27 @@ case(N, "numbers_as_other_kinds", [("s.anvl", SCHEMA + "s := { type := String; }
      ['schema s load "s.anvl"'] + [vv("s", "{ %s := %s; }" % (f, v)) for f in "sbe" for v in ["1", "2.0", "1e1", "007", "2", "10", "true"]])
 case(N, "enum_numeric_membership", [("s.anvl", SCHEMA + "e := { type := enum; values := [1, 2.5, \"3\", 1e2]; };\n")], ['schema s load "s.anvl"'] + [vv("s", "{ e := %s; }" % v) for v in ["1", "1.0", "2.5", "2.50", "3", '"3"', "1e2", "100", '"1e2"', "01"]])
 
+# BR-2612-anvl-schema-004: `values` on a Numeric rule or type compares by numeric value
+ANGLE = lambda v: vv("s", "{ angle := %s; }" % v)
+case(N, "values_by_numeric_value", [("s.anvl", SCHEMA + "angle := { type := Numeric; values := [0, 90, 180, 270]; };\n")],
+     ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["90", "90.0", "270.0", "9e1", "0", "-0", "0.0", "-0.0", "91", "90.5", "-90", "1e999", '"90"', '"90.0"']],
+     desc="values := [0, 90, 180, 270] on a Numeric rule: members compare by numeric value, so 90.0, -0, 0.0 and 9e1 are members and 91, 90.5, -90 are not")
+case(N, "values_member_spellings", [("s.anvl", SCHEMA + "angle := { type := Numeric; values := [1e2, 0.10, -0]; };\nbig := { type := Numeric; values := [9007199254740992]; };\n")],
+     ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["100", "100.0", "1e2", "0.1", "0", "0.2", "101"]] + [vv("s", "{ big := %s; }" % v) for v in ["9007199254740992", "9007199254740992.0", "9007199254740993", "9007199254740993.0"]],
+     desc="the members may be written any way: [1e2, 0.10, -0] accepts 100, 100.0, 0.1 and 0 and rejects 0.2; 2^53+1 is not 2^53 (exact, never rounded)")
+case(N, "values_non_numeric_member", [("s.anvl", SCHEMA + 'angle := { type := Numeric; values := [1, two, 3]; };\nquoted := { type := Numeric; values := [1, "2"]; };\n')],
+     ['schema s load "s.anvl"', ANGLE("7"), ANGLE("1"), vv("s", "{ quoted := 2; }")],
+     desc="a non-numeric member of a Numeric rule's values is a MALFORMED_CONSTRAINT diagnostic and the list is treated as not declared (7 passes); a quoted number is text, not a number")
+case(N, "values_inherited_from_type", [("t.anvl", TYPES + "Rotation := { type := Numeric; values := [0, 90, 180, 270]; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nangle := { type := types.Rotation; };\nown := { type := types.Rotation; values := [1, 2]; };\n')],
+     ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["90", "90.0", "-0", "91"]] + [vv("s", "{ own := 2.0; }"), vv("s", "{ own := 90.0; }")],
+     desc="a Numeric type's values are inherited by value: angle takes [0, 90, 180, 270] from types.Rotation, own overrides it with [1, 2]")
+case(N, "values_non_numeric_member_in_type", [("t.anvl", TYPES + "Bad := { type := Numeric; values := [1, two]; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nangle := { type := types.Bad; };\n')],
+     ['schema s load "s.anvl"', ANGLE("7"), ANGLE("1")],
+     desc="a Numeric type with a non-numeric member is a type diagnostic (MALFORMED_CONSTRAINT) and its values are treated as not declared: any number passes")
+case(N, "values_text_kinds_unchanged", [("s.anvl", SCHEMA + 'angle := { type := String; values := [abc, "90"]; };\nlevel := { type := enum; values := [one, 2]; };\n')],
+     ['schema s load "s.anvl"', vv("s", '{ angle := "90"; }'), vv("s", '{ angle := "90.0"; }'), vv("s", "{ angle := abc; }"), vv("s", "{ level := 2; }"), vv("s", "{ level := 2.0; }"), vv("s", '{ level := "2"; }')],
+     desc='every other kind keeps the text comparison: a String member "90" is the text 90, not the number; an enum label 2 is text')
+
 # strings
 S = "strings"
 STRS = [("empty", '""'), ("a", '"a"'), ("abc", '"abc"'), ("abcd", '"abcd"'), ("abcde", '"abcde"'), ("accent", '"héllo"'), ("cjk", '"日本語"'), ("astral", '"\U0001f600"'), ("newline", '"a\\nb"'),

@@ -1306,6 +1306,39 @@ static void test_typ42_type_error_codes_have_names_and_messages(void) {
                    "TYP42: and the placeholder message");
 }
 
+/* BR-2612-anvl-schema-004 - a Numeric type's `values` members must be numbers */
+static void test_typ43_numeric_values_non_numeric_member(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry(
+      "#!aml\n@[types]\nFoo := { type := Numeric; values := [1, two, 3]; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP43: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(1, (long long)anvil_type_registry_get_diagnostic_count(reg),
+                           "TYP43: one diagnostic");
+      anvil_type_diagnostic d = anvil_type_registry_get_diagnostic(reg, 0);
+      TestBit.is_equal_int(ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT,
+                           d ? (int)anvil_type_diagnostic_get_category(d) : -1,
+                           "TYP43: category is MALFORMED_CONSTRAINT");
+      anvil_type_def foo = anvil_type_resolve(reg, "Foo");
+      TestBit.is_not_null(foo, "TYP43: the type is still registered");
+      TestBit.is_equal_int(0, foo ? (long long)anvil_type_def_get_value_count(foo) : -1,
+                           "TYP43: the bad list is treated as not declared");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+   reg = diag_registry("#!aml\n@[types]\nFoo := { type := Numeric; values := [1, 2.0, 1e2, -0]; };\n", &doc);
+   if (reg) {
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_diagnostic_count(reg),
+                           "TYP43: numeric members in any spelling are fine");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("TYP01_load_and_find", NULL, test_typ01_load_and_find, th);
    TestBit.run_ex("TYP02_reject_non_types_document", NULL,
@@ -1372,6 +1405,8 @@ int main(void) {
                   test_typ41_load_without_types_attribute_has_a_code, th);
    TestBit.run_ex("TYP42_type_error_codes_have_names_and_messages", NULL,
                   test_typ42_type_error_codes_have_names_and_messages, th);
+   TestBit.run_ex("TYP43_numeric_values_non_numeric_member", NULL,
+                  test_typ43_numeric_values_non_numeric_member, th);
 
    return TestBit.report();
 }

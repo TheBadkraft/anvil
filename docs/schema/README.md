@@ -148,6 +148,14 @@ data document yourself and check `anvil_has_errors` before validating it.
   truncated or rounded, so `min := 0.5` means 0.5 (it once behaved as 0), and an integer near 2^63
   does not round. A bound that is not a valid number is a `MALFORMED_CONSTRAINT` diagnostic and is
   treated as not declared, never as 0.
+- **`values` on a Numeric rule compares by number.** The members of `values` are numbers, read exactly
+  like `min` and `max`, and a data number is a member when it equals one by value, however either is
+  written: with `values := [0, 90, 180, 270];`, `90`, `90.0`, `9e1` pass and `-0` and `0.0` match `0`;
+  `91` and `90.5` fail with `VALUES`. Integer spellings are exact (2^53 + 1 is not 2^53); a float spelling beyond 2^53 rounds on read like `min` and `max`, so `9007199254740993.0` is 2^53. A member that is not a number
+  (`values := [1, two]`, or a quoted `"2"`) is a `MALFORMED_CONSTRAINT` diagnostic and the whole list is
+  treated as not declared. The same holds for a Numeric type's `values`, which a rule inherits. Every
+  other kind keeps comparing the text of its `values`, and `enum` labels stay text. The labels read back
+  through `anvil_schema_field_get_value` stay the source text of each member.
 - **Strings and blobs.** `type := String` accepts a quoted string, a bare word or a backtick blob.
   `type := Blob` accepts only a blob, and may declare `tag := png;`, in which case the data blob's
   `@tag` must match exactly (`ANVIL_SCHEMA_ERR_VALIDATION_TAG` otherwise). `size` counts bytes,

@@ -20,6 +20,7 @@
 #include "anvil_flat.h"
 #include "anvil_type_registry.h"
 #include "anvil_types.h"
+#include <sigma/list.h>
 #include <stdbool.h>
 
 /// Reads a constraint declaration (`min`/`max`) exactly. False when val isn't a NUMERIC or
@@ -45,6 +46,21 @@ int anvil_numeric_compare_bounds(anvil_numeric_t a, anvil_numeric_t b);
 const char *anvil_type_def_fields_text(anvil_type_def def);
 /// Its exact byte length: the text may contain NUL bytes (a string inside a nested rule can).
 size_t anvil_type_def_fields_length(anvil_type_def def);
+
+/// The labels of a `values` array in one allocation (*block): NULL if val is not an array.
+/// Dispose the list and the block; never a label. Labels are length-carried and may hold NULs.
+list anvil_values_read(anvil_value val, void **block);
+/// A copy of a type's first `count` value labels, one allocation as above (NULL for none).
+list anvil_values_copy(anvil_type_def def, size_t count, void **block);
+
+/// A Numeric type's `values` as exact numbers, one per label, or NULL (any other kind, or no
+/// values). BR-2612-anvl-schema-004: members are compared by value, not by text.
+const anvil_numeric_t *anvil_type_def_values_numeric(anvil_type_def def);
+
+/// Reads the `values` array `val` as `expected` exact numbers in one allocation (*out; the caller
+/// disposes it). False with *out NULL when the count differs or a member is not a number, which
+/// sets *not_numeric. Only for a Numeric rule or type: other kinds never call it.
+bool anvil_numeric_read_list(anvil_value val, size_t expected, anvil_numeric_t **out, bool *not_numeric);
 
 /// An enum label, length-carried (it may contain NUL bytes), or NULL. See internal/text_alloc.h.
 const struct anvil_label *anvil_type_def_value_label(anvil_type_def def, size_t index);

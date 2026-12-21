@@ -1,0 +1,7 @@
+#!aml
+@[types]
+
+Rotation := {
+   type := Numeric;
+   values := [0, 90, 180, 270];
+};

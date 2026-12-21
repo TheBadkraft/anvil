@@ -1,0 +1,19 @@
+anvil-schema-script 1
+# a Numeric type's values are inherited by value: angle takes [0, 90, 180, 270] from types.Rotation, own overrides it with [1, 2]
+file "t.anvl"
+|#!aml
+|@[types]
+|Rotation := { type := Numeric; values := [0, 90, 180, 270]; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|angle := { type := types.Rotation; };
+|own := { type := types.Rotation; values := [1, 2]; };
+schema s load "s.anvl"
+validate_value s "{ angle := 90; }"
+validate_value s "{ angle := 90.0; }"
+validate_value s "{ angle := -0; }"
+validate_value s "{ angle := 91; }"
+validate_value s "{ own := 2.0; }"
+validate_value s "{ own := 90.0; }"
