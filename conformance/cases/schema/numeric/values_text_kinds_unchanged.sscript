@@ -1,5 +1,5 @@
 anvil-schema-script 1
-# Every other kind keeps the text comparison: a String member "90" is the text 90, not the number; an enum label 2 is text.
+# every other kind keeps the text comparison: a String member "90" is the text 90, not the number; an enum label 2 is text
 file "s.anvl"
 |#!aml
 |@[schema]

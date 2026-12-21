@@ -1,5 +1,5 @@
 anvil-schema-script 1
-# A Numeric type's values are inherited by value: angle takes [0, 90, 180, 270] from types.Rotation, own overrides it with [1, 2].
+# a Numeric type's values are inherited by value: angle takes [0, 90, 180, 270] from types.Rotation, own overrides it with [1, 2]
 file "t.anvl"
 |#!aml
 |@[types]

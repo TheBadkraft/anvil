@@ -1,5 +1,5 @@
 anvil-schema-script 1
-# values := [0, 90, 180, 270] on a Numeric rule: members compare by numeric value, so 90.0, -0, 0.0 and 9e1 are members and 91, 90.5, -90 are not.
+# values := [0, 90, 180, 270] on a Numeric rule: members compare by numeric value, so 90.0, -0, 0.0 and 9e1 are members and 91, 90.5, -90 are not
 file "s.anvl"
 |#!aml
 |@[schema]
