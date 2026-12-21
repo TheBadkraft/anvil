@@ -1080,3 +1080,38 @@ const char *anvil_type_def_format(anvil_type_def def) {
    struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
    return d ? d->format : NULL;
 }
+
+// BR-2612-anvl-schema-003 stubs: a type definition does not carry items or counts yet, and a
+// registry has no warnings yet.
+const char *anvil_type_def_items_text(anvil_type_def def) {
+   (void)def;
+   return NULL;
+}
+
+size_t anvil_type_def_items_length(anvil_type_def def) {
+   (void)def;
+   return 0;
+}
+
+bool anvil_type_def_get_min_items(anvil_type_def def, long long *out) {
+   (void)def;
+   (void)out;
+   return false;
+}
+
+bool anvil_type_def_get_max_items(anvil_type_def def, long long *out) {
+   (void)def;
+   (void)out;
+   return false;
+}
+
+size_t anvil_type_registry_get_warning_count(anvil_type_registry reg) {
+   (void)reg;
+   return 0;
+}
+
+anvil_type_diagnostic anvil_type_registry_get_warning(anvil_type_registry reg, size_t index) {
+   (void)reg;
+   (void)index;
+   return NULL;
+}

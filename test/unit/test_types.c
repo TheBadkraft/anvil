@@ -1089,6 +1089,8 @@ static void test_typ34_type_registry_vtable_matches_flat_and_is_complete(void) {
       VT_MEMBER(anvil_type_registry_load_ex, TypeRegistry.load_ex),
       VT_MEMBER(anvil_type_err_code_name, TypeRegistry.err_code_name),
       VT_MEMBER(anvil_type_err_code_message, TypeRegistry.err_code_message),
+      VT_MEMBER(anvil_type_registry_get_warning_count, TypeRegistry.get_warning_count),
+      VT_MEMBER(anvil_type_registry_get_warning, TypeRegistry.get_warning),
    };
    check_vtable_complete("../../include/anvil_type_registry.h", table,
                          sizeof(table) / sizeof(table[0]), "TYP34");
@@ -1339,6 +1341,199 @@ static void test_typ43_numeric_values_non_numeric_member(void) {
    }
 }
 
+/* ---------------------------------------------------------------------- *
+ * BR-2612-anvl-schema-003 - a type definition carries items, min_items and
+ * max_items, and a registry warns about keys a type does not consume
+ * ---------------------------------------------------------------------- */
+static void test_typ44_items_and_counts_are_read(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry(
+      "#!aml\n@[types]\n"
+      "Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };\n"
+      "Ids := { type := Array; items := { type := String; size := 3; }; max_items := 1; };\n"
+      "Plain := { type := String; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP44: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_diagnostic_count(reg), "TYP44: no diagnostics");
+      anvil_type_def vec = anvil_type_registry_find(reg, "Vec3d");
+      long long n = -1;
+      TestBit.is_true(anvil_type_def_get_min_items(vec, &n) && n == 3, "TYP44: Vec3d min_items is 3");
+      TestBit.is_true(anvil_type_def_get_max_items(vec, &n) && n == 3, "TYP44: Vec3d max_items is 3");
+      const char *text = anvil_type_def_items_text(vec);
+      TestBit.is_true(text != NULL && strstr(text, "Numeric") != NULL, "TYP44: Vec3d keeps its items rule text");
+      TestBit.is_true(text != NULL && anvil_type_def_items_length(vec) == strlen(text), "TYP44: and its length");
+      anvil_type_def ids = anvil_type_registry_find(reg, "Ids");
+      TestBit.is_false(anvil_type_def_get_min_items(ids, &n), "TYP44: Ids declares no min_items");
+      TestBit.is_true(anvil_type_def_get_max_items(ids, &n) && n == 1, "TYP44: Ids max_items is 1");
+      anvil_type_def plain = anvil_type_registry_find(reg, "Plain");
+      TestBit.is_true(anvil_type_def_items_text(plain) == NULL && anvil_type_def_items_length(plain) == 0 &&
+                         !anvil_type_def_get_max_items(plain, &n), "TYP44: a type that declares none has none");
+      TestBit.is_true(anvil_type_def_items_text(NULL) == NULL && !anvil_type_def_get_min_items(NULL, &n) &&
+                         !anvil_type_def_get_max_items(vec, NULL), "TYP44: NULL-safe");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ45_malformed_items_and_counts_are_diagnosed(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry(
+      "#!aml\n@[types]\n"
+      "A := { type := Array; min_items := -1; };\n"
+      "B := { type := Array; max_items := 1.5; };\n"
+      "C := { type := Array; items := 5; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP45: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(3, (long long)anvil_type_registry_get_diagnostic_count(reg), "TYP45: one diagnostic each");
+      for (size_t i = 0; i < anvil_type_registry_get_diagnostic_count(reg); i++) {
+         TestBit.is_equal_int(ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT,
+                              anvil_type_diagnostic_get_category(anvil_type_registry_get_diagnostic(reg, i)),
+                              "TYP45: MALFORMED_CONSTRAINT");
+      }
+      long long n = 0;
+      TestBit.is_false(anvil_type_def_get_min_items(anvil_type_registry_find(reg, "A"), &n),
+                       "TYP45: a bad min_items is treated as not declared");
+      TestBit.is_false(anvil_type_def_get_max_items(anvil_type_registry_find(reg, "B"), &n),
+                       "TYP45: a bad max_items is treated as not declared");
+      TestBit.is_true(anvil_type_def_items_text(anvil_type_registry_find(reg, "C")) == NULL,
+                      "TYP45: a non-object items is treated as not declared");
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_warning_count(reg),
+                           "TYP45: items, min_items and max_items are not unknown keys");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ46_conflicting_counts_in_a_type(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry(
+      "#!aml\n@[types]\n"
+      "Bad := { type := Tuple; min_items := 3; max_items := 2; };\n"
+      "Same := { type := Tuple; min_items := 2; max_items := 2; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP46: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(1, (long long)anvil_type_registry_get_diagnostic_count(reg), "TYP46: one diagnostic");
+      anvil_type_diagnostic d = anvil_type_registry_get_diagnostic(reg, 0);
+      TestBit.is_equal_int(ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS, anvil_type_diagnostic_get_category(d),
+                           "TYP46: category is CONFLICTING_CONSTRAINTS");
+      char name[16] = "", msg[256] = "";
+      anvil_type_diagnostic_get_name(d, name, sizeof name);
+      anvil_type_diagnostic_get_message(d, msg, sizeof msg);
+      TestBit.is_true(strcmp(name, "Bad") == 0, "TYP46: it names Bad");
+      TestBit.is_true(strstr(msg, "'min_items' is greater than 'max_items'") != NULL &&
+                         strstr(msg, "no value can satisfy it") != NULL, "TYP46: neutral wording");
+      TestBit.is_not_null(anvil_type_registry_find(reg, "Bad"), "TYP46: the type is still registered");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ47_unknown_key_is_a_registry_warning(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry(
+      "#!aml\n@[types]\n"
+      "P := { type := String; pattern := \"^a\"; size := 3; };\n"
+      "D := { type := Numeric; default := 5; descripton := \"typo\"; };\n"
+      "Clean := { type := Numeric; min := 0; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP47: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_diagnostic_count(reg),
+                           "TYP47: an unknown key is not a diagnostic");
+      TestBit.is_equal_int(3, (long long)anvil_type_registry_get_warning_count(reg), "TYP47: three warnings");
+      const char *keys[3] = {"pattern", "default", "descripton"};
+      const char *owner[3] = {"P", "D", "D"};
+      for (size_t i = 0; i < 3; i++) {
+         anvil_type_diagnostic w = anvil_type_registry_get_warning(reg, i);
+         TestBit.is_equal_int(ANVIL_TYPE_DIAG_UNKNOWN_KEY, anvil_type_diagnostic_get_category(w),
+                              "TYP47: category is UNKNOWN_KEY");
+         char name[16] = "", msg[256] = "", want[64];
+         anvil_type_diagnostic_get_name(w, name, sizeof name);
+         anvil_type_diagnostic_get_message(w, msg, sizeof msg);
+         snprintf(want, sizeof want, "unknown rule key '%s'", keys[i]);
+         TestBit.is_true(strcmp(name, owner[i]) == 0 && strstr(msg, want) != NULL, "TYP47: names the type and the key");
+      }
+      TestBit.is_not_null(anvil_type_registry_find(reg, "P"), "TYP47: the type is still registered");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ48_required_in_a_type_says_it_belongs_on_the_field(void) {
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry("#!aml\n@[types]\nR := { type := String; required := true; };\n", &doc);
+   TestBit.is_not_null(reg, "TYP48: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_diagnostic_count(reg), "TYP48: not a diagnostic");
+      TestBit.is_equal_int(1, (long long)anvil_type_registry_get_warning_count(reg), "TYP48: one warning");
+      anvil_type_diagnostic w = anvil_type_registry_get_warning(reg, 0);
+      char msg[256] = "";
+      anvil_type_diagnostic_get_message(w, msg, sizeof msg);
+      TestBit.is_equal_int(ANVIL_TYPE_DIAG_UNKNOWN_KEY, anvil_type_diagnostic_get_category(w), "TYP48: UNKNOWN_KEY");
+      TestBit.is_true(strstr(msg, "'required'") != NULL && strstr(msg, "field rule") != NULL &&
+                         strstr(msg, "not enforced") != NULL, "TYP48: says required belongs on the field rule");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ49_warning_accessors_codes_and_bounds(void) {
+   TestBit.is_equal_int(5, ANVIL_TYPE_DIAG_UNKNOWN_KEY, "TYP49: UNKNOWN_KEY is appended as 5");
+   TestBit.is_equal_int(6, ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS, "TYP49: CONFLICTING_CONSTRAINTS is appended as 6");
+   TestBit.is_equal_int(4, ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES, "TYP49: existing codes keep their numbers");
+   TestBit.is_equal_int(0, (long long)anvil_type_registry_get_warning_count(NULL), "TYP49: count(NULL)");
+   TestBit.is_null(anvil_type_registry_get_warning(NULL, 0), "TYP49: get(NULL)");
+   anvil_document doc = NULL;
+   anvil_type_registry reg = diag_registry("#!aml\n@[types]\nA := { type := String; note := 1; };\nB := { type := Bool; };\n", &doc);
+   if (reg) {
+      TestBit.is_equal_int(1, (long long)anvil_type_registry_get_warning_count(reg), "TYP49: one warning");
+      TestBit.is_null(anvil_type_registry_get_warning(reg, 1), "TYP49: out of bounds is NULL");
+      TestBit.is_not_null(anvil_type_registry_get_warning(reg, 0), "TYP49: in bounds is not");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+   reg = diag_registry("#!aml\n@[types]\nA := { type := Object; fields := { a := { type := String; }; }; };\n"
+                       "B := { type := enum; values := [x]; nullable := true; };\n", &doc);
+   if (reg) {
+      TestBit.is_equal_int(0, (long long)anvil_type_registry_get_warning_count(reg),
+                           "TYP49: every consumed key is silent: no warnings");
+      anvil_type_registry_dispose(reg);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_typ50_warnings_through_the_vtable(void) {
+   if (!TypeRegistry.get_warning_count || !TypeRegistry.get_warning) {
+      TestBit.is_true(false, "TYP50: the TypeRegistry vtable carries the warning accessors");
+      return;
+   }
+   const char *src = "#!aml\n@[types]\nA := { type := String; note := 1; };\n";
+   anvil_document doc = Anvil.load_buffer(src, strlen(src));
+   anvil_type_registry reg = TypeRegistry.load(doc);
+   TestBit.is_not_null(reg, "TYP50: registry loaded");
+   if (reg) {
+      TestBit.is_equal_int(1, (long long)TypeRegistry.get_warning_count(reg), "TYP50: one warning through the vtable");
+      anvil_type_diagnostic w = TypeRegistry.get_warning(reg, 0);
+      TestBit.is_true(w != NULL && TypeRegistry.diagnostic_get_category(w) == ANVIL_TYPE_DIAG_UNKNOWN_KEY,
+                      "TYP50: the diagnostic accessors read a warning");
+      TypeRegistry.dispose(reg);
+   }
+   Anvil.dispose(doc);
+}
+
 int main(void) {
    TestBit.run_ex("TYP01_load_and_find", NULL, test_typ01_load_and_find, th);
    TestBit.run_ex("TYP02_reject_non_types_document", NULL,
@@ -1407,6 +1602,15 @@ int main(void) {
                   test_typ42_type_error_codes_have_names_and_messages, th);
    TestBit.run_ex("TYP43_numeric_values_non_numeric_member", NULL,
                   test_typ43_numeric_values_non_numeric_member, th);
+   TestBit.run_ex("TYP44_ITEMS_AND_COUNTS_ARE_READ", NULL, test_typ44_items_and_counts_are_read, th);
+   TestBit.run_ex("TYP45_MALFORMED_ITEMS_AND_COUNTS_ARE_DIAGNOSED", NULL,
+                  test_typ45_malformed_items_and_counts_are_diagnosed, th);
+   TestBit.run_ex("TYP46_CONFLICTING_COUNTS_IN_A_TYPE", NULL, test_typ46_conflicting_counts_in_a_type, th);
+   TestBit.run_ex("TYP47_UNKNOWN_KEY_IS_A_REGISTRY_WARNING", NULL, test_typ47_unknown_key_is_a_registry_warning, th);
+   TestBit.run_ex("TYP48_REQUIRED_IN_A_TYPE_BELONGS_ON_THE_FIELD", NULL,
+                  test_typ48_required_in_a_type_says_it_belongs_on_the_field, th);
+   TestBit.run_ex("TYP49_WARNING_ACCESSORS_CODES_AND_BOUNDS", NULL, test_typ49_warning_accessors_codes_and_bounds, th);
+   TestBit.run_ex("TYP50_WARNINGS_THROUGH_THE_VTABLE", NULL, test_typ50_warnings_through_the_vtable, th);
 
    return TestBit.report();
 }

@@ -1,0 +1,9 @@
+#!aml
+include "schema_items_types.anvl";
+@[schema]
+
+pos := { type := types.Vec3d; };
+tags := { type := types.Ids; };
+wide := { type := types.Ids; max_items := 4; };
+loose := { type := types.Vec3d; items := { type := String; }; };
+m := { type := types.Mat2; };

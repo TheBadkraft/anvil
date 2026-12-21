@@ -250,6 +250,11 @@ typedef enum {
                                           // `values` has a non-numeric member; that constraint is
                                           // treated as not declared
    ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES, // `values` is not an array; no labels are declared
+   ANVIL_TYPE_DIAG_UNKNOWN_KEY,           // WARNING only (anvil_type_registry_get_warning): a key
+                                          // the type definition does not consume (a typo, `pattern`,
+                                          // `default`, or `required`, which belongs on the field rule)
+   ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS, // `min_items` is greater than `max_items`: no value can
+                                          // satisfy the type
 } anvil_type_diag_code;
 
 /**
@@ -295,6 +300,24 @@ size_t anvil_type_registry_get_diagnostic_count(anvil_type_registry reg);
  * @return The handle, or NULL if reg is NULL or index is out of bounds.
  */
 anvil_type_diagnostic anvil_type_registry_get_diagnostic(anvil_type_registry reg, size_t index);
+
+/**
+ * @brief How many warnings loading this registry produced, in the order found. A warning is not
+ * a diagnostic: it never changes what a type enforces, so a registry with
+ * anvil_type_registry_get_diagnostic_count() == 0 is sound whatever this returns. Today a warning
+ * is ANVIL_TYPE_DIAG_UNKNOWN_KEY: a key a type definition does not consume. `required` is one of
+ * them: it belongs on the field rule and is never enforced from a type. A strict gate checks both
+ * counts. A schema loaded over these types repeats them in its own warnings.
+ * @param reg The registry to read. NULL returns 0.
+ */
+size_t anvil_type_registry_get_warning_count(anvil_type_registry reg);
+
+/**
+ * @brief One warning by index, as the same handle type a diagnostic is, so the
+ * anvil_type_diagnostic_get_* accessors read it. Valid until the registry is disposed.
+ * @return The handle, or NULL if reg is NULL or index is out of bounds.
+ */
+anvil_type_diagnostic anvil_type_registry_get_warning(anvil_type_registry reg, size_t index);
 
 /**
  * @brief The diagnostic's category. NULL returns ANVIL_TYPE_DIAG_NONE.

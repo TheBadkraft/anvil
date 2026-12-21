@@ -47,6 +47,15 @@ const char *anvil_type_def_fields_text(anvil_type_def def);
 /// Its exact byte length: the text may contain NUL bytes (a string inside a nested rule can).
 size_t anvil_type_def_fields_length(anvil_type_def def);
 
+/// An Array or Tuple type's `items := { ... }` rule, as source text (copied at load, like `fields`),
+/// or NULL if the type declares none. schema.c re-parses it for a field that inherits it
+/// (BR-2612-anvl-schema-003). Its exact byte length is anvil_type_def_items_length.
+const char *anvil_type_def_items_text(anvil_type_def def);
+size_t anvil_type_def_items_length(anvil_type_def def);
+/// The type's well-formed `min_items` / `max_items`; false when it declares none (or NULL).
+bool anvil_type_def_get_min_items(anvil_type_def def, long long *out);
+bool anvil_type_def_get_max_items(anvil_type_def def, long long *out);
+
 /// The labels of a `values` array in one allocation (*block): NULL if val is not an array.
 /// Dispose the list and the block; never a label. Labels are length-carried and may hold NULs.
 list anvil_values_read(anvil_value val, void **block);
