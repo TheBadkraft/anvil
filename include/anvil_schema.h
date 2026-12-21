@@ -235,7 +235,8 @@ typedef struct anvil_schema_diagnostic_t *anvil_schema_diagnostic;
  *   - Diagnostics (anvil_schema_get_diagnostic): a problem that makes a constraint not enforced.
  *     A schema with diagnostics still loads and still validates (the weakened rule simply checks
  *     less); the caller decides whether any diagnostic is fatal. A schema with
- *     anvil_schema_get_diagnostic_count() == 0 is fine.
+ *     anvil_schema_get_diagnostic_count() == 0 had no declared constraint weakened or dropped by
+ *     a malformed value. It does not mean every key was understood: unknown keys are warnings.
  *   - Warnings (anvil_schema_get_warning): something a strict user may want to see, which leaves
  *     the schema enforced exactly as written. Today that is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a
  *     rule key the schema does not consume (a typo, an unsupported `pattern`/`default`/`anyOf`, or a
@@ -406,7 +407,8 @@ anvil_schema_field anvil_schema_field_get_items(anvil_schema_field field);
 /**
  * @brief Extension keys: every rule key the schema did not itself consume (a consumer's own
  * annotations such as FlyWire's `pooled` and `mask`), in declaration order. They are never
- * diagnostics - the schema reads what it knows and passes the rest on.
+ * diagnostics - the schema reads what it knows and passes the rest on - but each extra produces
+ * one ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY warning (anvil_schema_get_warning).
  */
 size_t anvil_schema_field_get_extra_count(anvil_schema_field field);
 

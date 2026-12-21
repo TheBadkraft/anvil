@@ -232,8 +232,10 @@ Nested rules are reached through `get_nested` / `find_nested` (an Object's `fiel
 
 **Extension keys.** A rule key the schema does not consume is kept as an extra and reported once as a
 *warning*, `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY` (code 8), naming the field and the key. A warning is not a diagnostic:
-`anvil_schema_get_diagnostic_count` does not count it, so a gate on `diagnostic_count == 0` still means "every constraint
-is enforced as written". Warnings are listed separately by `anvil_schema_get_warning_count` / `anvil_schema_get_warning`
+`anvil_schema_get_diagnostic_count` does not count it, so a gate on `diagnostic_count == 0` still means "no declared
+constraint was weakened or dropped by a malformed value". It does not mean every key was understood: keys the schema
+does not know (`pattern`, `default`, a typo) are reported as warnings and are never enforced, so a strict gate checks
+both counts. Warnings are listed separately by `anvil_schema_get_warning_count` / `anvil_schema_get_warning`
 (the same handle type as a diagnostic, so `anvil_schema_diagnostic_get_category`, `_get_field` and `_get_message` read
 them). The schema still loads and validation does not change. The warning catches a typo (`requried`) and a feature
 the schema does not have (`pattern`, `default` and `anyOf` are not enforced; a rule with only `anyOf` is untyped and

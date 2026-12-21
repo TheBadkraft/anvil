@@ -249,7 +249,8 @@ element rule).
 
 Rule keys the schema doesn't consume (a consumer's own annotations, such as FlyWire's `pooled` and
 `mask`) are exposed as **extras**: `get_extra_count`, `get_extra_name` and `get_extra_value`, in
-declaration order, on any rule at any depth. They are never diagnostics. Each value is a copy
+declaration order, on any rule at any depth. They are never diagnostics, but each extra produces one
+`UNKNOWN_RULE_KEY` warning (`anvil_schema_get_warning`). Each value is a copy
 owned by the schema, readable with the ordinary `anvil_value` accessors, and stays valid after the
 source document is disposed (until the schema is disposed). A value containing a `$variable`
 reference can't be copied and reads as NULL.
