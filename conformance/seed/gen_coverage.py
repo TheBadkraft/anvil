@@ -373,6 +373,15 @@ put(R + "block_comment_nested_unterminated.anvl", "/* a /* b */ x := 1;\n")
 put(R + "keyword_as_name.anvl", "true := 1;\n")
 put(R + "keyword_as_value_name.anvl", "x := true_;\ny := nul;\nz := null;\n")
 put(R + "asl_dialect_without_asl.anvl", "#!asl\nx := 1;\n")
+# BR-2612-anvl-parser-002: the .asl extension alone selects ASL, which a build without AnvilScript refuses (2012)
+put(R + "asl_ext_no_shebang.asl", "x := 1;\n")
+put(R + "asl_ext_reported.asl", "y:=1;x:y:={a:=1;};z@[k]:=$y;")
+put(R + "asl_ext_empty.asl", "")
+put(R + "asl_ext_shebang_aml.asl", "#!aml\nx := 1;\n")      # a shebang beats the extension
+put(R + "asl_ext_upper.ASL", "x := 1;\n")                    # the extension is case-sensitive
+put(R + "asl_ext_dir.asl/x.anvl", "x := 1;\n")               # only the file's own extension counts
+put(R + "asl_ext_include.anvl", 'include "asl_ext_inc.asl";\nr := 1;\n')
+put(R + "asl_ext_inc.asl", "i := 1;\n")
 put(R + "amp_object_not_allowed.amp", "#!amp\nx := { a := 1; };\n")
 put(R + "amp_array_of_array.amp", "#!amp\nx := [[1]];\n")
 put(R + "amp_tuple_not_allowed.amp", "#!amp\nx := (1, 2);\n")

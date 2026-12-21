@@ -3106,6 +3106,126 @@ static void test_anv103_identical_files_declaring_a_name_collide_like_any_two_fi
    cleanup(dir, names, dsubs);
 }
 
+/* ---------------------------------------------------------------------- *
+ * ANV104-109 (BR-2612-anvl-parser-002) - in a build without AnvilScript (WITH_ASL=0) a file
+ * with the .asl extension and no shebang is refused with 2012 like '#!asl'. Only the file's
+ * own extension counts, and a shebang takes precedence over it. In a WITH_ASL build nothing
+ * is refused.
+ * ---------------------------------------------------------------------- */
+static const char *const no_subs[] = {NULL};
+// Loads dir/name; returns the first error's code (ANVL_ERR_NONE when the load is clean).
+static anvl_err_code asl_ext_load(const char *dir, const char *name, size_t *line, size_t *col) {
+   char path[900];
+   snprintf(path, sizeof path, "%s/%s", dir, name);
+   anvl_err_code code = ANVL_ERR_NONE;
+   anvil_document d = anvil_load(path);
+   if (!d) {
+      return ANVL_ERR_INVALID_ARGUMENT;
+   }
+   if (anvil_has_errors(d)) {
+      anvil_error e = anvil_document_get_error(d);
+      code = e ? anvil_error_get_code(e) : ANVL_ERR_INVALID_ARGUMENT;
+      if (e && line) {
+         *line = anvil_error_get_line(e);
+      }
+      if (e && col) {
+         *col = anvil_error_get_column(e);
+      }
+   }
+   anvil_dispose(d);
+   return code;
+}
+
+#if WITH_ASL
+#define ASL_EXT_WANT ANVL_ERR_NONE
+#else
+#define ASL_EXT_WANT ANVL_ERR_HEADER_ASL_NOT_SUPPORTED
+#endif
+
+static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV104: dir");
+   put_at(dir, "a.asl", "x := 1;\n");
+   size_t line = 0, col = 0;
+   TestBit.is_equal_int(ASL_EXT_WANT, asl_ext_load(dir, "a.asl", &line, &col),
+                        "ANV104: a.asl without a shebang is 2012 without AnvilScript, clean with it");
+#if !WITH_ASL
+   TestBit.is_equal_int(1, (long long)line, "ANV104: reported at line 1");
+   TestBit.is_equal_int(1, (long long)col, "ANV104: reported at column 1");
+#endif
+   const char *names[] = {"a.asl", NULL};
+   cleanup(dir, names, no_subs);
+}
+
+static void test_anv105_the_reported_case_is_2012_not_4020(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV105: dir");
+   put_at(dir, "b.asl", "y:=1;x:y:={a:=1;};z@[k]:=$y;");
+   anvl_err_code code = asl_ext_load(dir, "b.asl", NULL, NULL);
+#if !WITH_ASL
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code,
+                        "ANV105: refused with 2012 before the resolver speaks");
+#else
+   TestBit.is_true(code != ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, "ANV105: never 2012 with AnvilScript");
+#endif
+   const char *names[] = {"b.asl", NULL};
+   cleanup(dir, names, no_subs);
+}
+
+static void test_anv106_a_directory_named_asl_does_not_count(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV106: dir");
+   const char *subs[] = {"dir.asl", NULL};
+   make_dirs(dir, subs);
+   put_at(dir, "dir.asl/x.anvl", "x := 1;\n");
+   put_at(dir, "dir.asl/y", "y := 1;\n");
+   TestBit.is_equal_int(ANVL_ERR_NONE, asl_ext_load(dir, "dir.asl/x.anvl", NULL, NULL),
+                        "ANV106: dir.asl/x.anvl loads");
+   TestBit.is_equal_int(ANVL_ERR_NONE, asl_ext_load(dir, "dir.asl/y", NULL, NULL),
+                        "ANV106: dir.asl/y (no extension) loads");
+   const char *names[] = {"dir.asl/x.anvl", "dir.asl/y", NULL};
+   cleanup(dir, names, subs);
+}
+
+static void test_anv107_the_extension_is_case_sensitive(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV107: dir");
+   put_at(dir, "c.ASL", "x := 1;\n");
+   TestBit.is_equal_int(ANVL_ERR_NONE, asl_ext_load(dir, "c.ASL", NULL, NULL),
+                        "ANV107: .ASL is not .asl (as .AMP is not .amp): plain AML, loads");
+   const char *names[] = {"c.ASL", NULL};
+   cleanup(dir, names, no_subs);
+}
+
+static void test_anv108_a_shebang_beats_the_asl_extension(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV108: dir");
+   put_at(dir, "d.asl", "#!aml\nx := 1;\n");
+   TestBit.is_equal_int(ANVL_ERR_NONE, asl_ext_load(dir, "d.asl", NULL, NULL),
+                        "ANV108: d.asl with #!aml is AML and loads");
+   put_at(dir, "e.asl", "#!asl\nx := 1;\n");
+   TestBit.is_equal_int(ASL_EXT_WANT, asl_ext_load(dir, "e.asl", NULL, NULL),
+                        "ANV108: e.asl with #!asl is refused without AnvilScript");
+   const char *names[] = {"d.asl", "e.asl", NULL};
+   cleanup(dir, names, no_subs);
+}
+
+static void test_anv109_an_included_asl_file_is_refused_too(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV109: dir");
+   put_at(dir, "root.anvl", "include \"inc.asl\";\nr := 1;\n");
+   put_at(dir, "inc.asl", "i := 1;\n");
+   anvl_err_code code = asl_ext_load(dir, "root.anvl", NULL, NULL);
+#if !WITH_ASL
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code,
+                        "ANV109: the included shebang-less .asl is 2012");
+#else
+   TestBit.is_equal_int(ANVL_ERR_NONE, (long long)code, "ANV109: loads with AnvilScript");
+#endif
+   const char *names[] = {"root.anvl", "inc.asl", NULL};
+   cleanup(dir, names, no_subs);
+}
+
 int main(void) {
    TestBit.run_ex("ANV01_load_clean_document", NULL, test_anv01_load_clean_document, th);
    TestBit.run_ex("ANV02_body_syntax_error", NULL, test_anv02_body_syntax_error, th);
@@ -3272,5 +3392,17 @@ int main(void) {
                   test_anv102_identical_siblings_share_what_is_one_file_only, th);
    TestBit.run_ex("ANV103_identical_files_declaring_a_name_collide_like_any_two_files", NULL,
                   test_anv103_identical_files_declaring_a_name_collide_like_any_two_files, th);
+   TestBit.run_ex("ANV104_shebangless_asl_file_is_refused_without_asl", NULL,
+                  test_anv104_shebangless_asl_file_is_refused_without_asl, th);
+   TestBit.run_ex("ANV105_the_reported_case_is_2012_not_4020", NULL,
+                  test_anv105_the_reported_case_is_2012_not_4020, th);
+   TestBit.run_ex("ANV106_a_directory_named_asl_does_not_count", NULL,
+                  test_anv106_a_directory_named_asl_does_not_count, th);
+   TestBit.run_ex("ANV107_the_extension_is_case_sensitive", NULL,
+                  test_anv107_the_extension_is_case_sensitive, th);
+   TestBit.run_ex("ANV108_a_shebang_beats_the_asl_extension", NULL,
+                  test_anv108_a_shebang_beats_the_asl_extension, th);
+   TestBit.run_ex("ANV109_an_included_asl_file_is_refused_too", NULL,
+                  test_anv109_an_included_asl_file_is_refused_too, th);
    return TestBit.report();
 }
