@@ -2153,13 +2153,21 @@ class CorrectionParse(unittest.TestCase):
         c = ct.parse_correction("T-1: RED. x [tests: a]\n\nReason: nothing\n")
         self.assertEqual(c["names"], [])
 
+    def test_a_tag_in_earlier_prose_is_not_read(self):
+        c = ct.parse_correction("T-1: RED. x\n\nprose [corrects: a] more\n\nReason: r\n")
+        self.assertEqual(c["names"], [])
+
+    def test_the_subject_and_the_trailer_paragraphs_are_read(self):
+        c = ct.parse_correction("T-1: RED. x [corrects: a]\n\nprose\n\nReason: r\n\nCo-Authored-By: A <a@b.c>\n")
+        self.assertEqual((c["names"], c["reason"]), (["a"], "r"))
+
     def test_tag_without_reason(self):
         c = ct.parse_correction("T-1: RED. x [corrects: a]\n\nsome words, no label\n")
         self.assertEqual((c["names"], c["reason"]), (["a"], ""))
 
 
 class CorrectingRed(Base):
-    def correct(self, rows=(ROW_A_RIGHT, ROW_B_RIGHT), tag="[corrects: row_a, row_b]", body=CORRECT_BODY, kind="RED", extra=None):
+    def correct(self, rows=(ROW_A_RIGHT, ROW_B_RIGHT, ROW_C), tag="[corrects: row_a, row_b]", body=CORRECT_BODY, kind="RED", extra=None):
         files = {ROWS: TESTJS + "".join(rows)}
         files.update(extra or {})
         return self.fx.commit("T-1: %s. fix the rows %s" % (kind, tag), files, body)
@@ -2205,19 +2213,19 @@ class CorrectingRed(Base):
 
     def test_a_named_test_may_be_removed(self):
         b = rows_then(self.fx)
-        self.correct(rows=(ROW_B_RIGHT,), tag="[corrects: row_a, row_b]")
+        self.correct(rows=(ROW_B_RIGHT, ROW_C), tag="[corrects: row_a, row_b]")
         self.assertPasses(b)
 
     def test_a_named_test_may_be_renamed(self):
         b = rows_then(self.fx)
         renamed = case("row_a_negative", "assert.strictEqual(lib.inflate(-1), -2);")
-        self.correct(rows=(renamed, ROW_B_RIGHT))
+        self.correct(rows=(renamed, ROW_B_RIGHT, ROW_C))
         self.assertPasses(b)
 
     def test_a_named_test_that_still_fails_stays_pending(self):
         b = rows_then(self.fx)
         still_wrong = case("row_a", "assert.strictEqual(lib.inflate(-1), 99);")
-        self.correct(rows=(still_wrong, ROW_B_RIGHT))
+        self.correct(rows=(still_wrong, ROW_B_RIGHT, ROW_C))
         self.fx.commit("T-1: RED. weaken row_a", {ROWS: TESTJS + ROW_A_RIGHT + ROW_B_RIGHT + ROW_C + case("new", "assert.strictEqual(lib.inflate(1), 3);")})
         rec = self.assertFails(b, "RED weakens an open RED")
         self.assertIn("row_a", " ".join(rec["reasons"]))
@@ -2248,6 +2256,49 @@ class CorrectingRed(Base):
         b = rows_then(self.fx)
         self.fx.commit("T-1: REFACTOR. x [corrects: row_a]", {"src/lib.js": INFLATE_REAL + "// n\n"}, CORRECT_BODY)
         self.assertFails(b, "[corrects: ...] is only for a RED")
+
+    def test_a_correction_may_not_weaken_a_passing_test_in_another_file(self):
+        b = rows_then(self.fx)
+        self.fx.commit("T-1: RED. fix a [corrects: row_a]", {"test/lib.test.js": TESTJS + case("add", "assert.ok(true);")}, CORRECT_BODY)
+        self.assertFails(b, "may change only the test files of the pending tests it corrects")
+
+    def test_a_correction_may_not_delete_passing_tests(self):
+        b = rows_then(self.fx)
+        self.fx.commit("T-1: RED. drop the rows [corrects: row_a, row_b]", {ROWS: None}, CORRECT_BODY)
+        self.assertFails(b, "may not remove or fail a passing test")
+
+    def test_a_correction_may_not_make_a_passing_test_fail(self):
+        b = rows_then(self.fx)
+        broken = case("row_c", "assert.strictEqual(lib.inflate(2), 5);")
+        self.correct(rows=(ROW_A_RIGHT, ROW_B_RIGHT, broken))
+        self.assertFails(b, "may not remove or fail a passing test")
+
+    def test_a_correction_may_add_a_new_test_file(self):
+        b = rows_then(self.fx)
+        self.correct(extra={"test/new.test.js": TESTJS + case("new", "assert.strictEqual(lib.inflate(1), 3);")})
+        self.assertPasses(b)
+
+    def test_a_file_name_corrects_nothing_when_it_covers_several_tests(self):
+        b = rows_then(self.fx)
+        self.correct(tag="[corrects: test/rows.test.js]")
+        self.assertFails(b, "names 2 pending tests: name each test")
+
+    def test_a_tag_in_earlier_prose_is_not_a_correction(self):
+        b = rows_then(self.fx)
+        body = "We would write [corrects: row_a, row_b] here, but this is prose.\n\n" + CORRECT_BODY
+        self.correct(tag="", body=body)
+        self.assertFails(b, "RED weakens an open RED")
+
+    def test_a_reason_in_earlier_prose_does_not_count(self):
+        b = rows_then(self.fx)
+        body = "Reason: said once, long ago.\n\nMore prose.\n\nOther words.\n\nCo-Authored-By: A <a@example.org>"
+        self.correct(body=body)
+        self.assertFails(b, "needs a Reason:")
+
+    def test_the_trailer_paragraph_before_an_attribution_line_counts(self):
+        b = rows_then(self.fx)
+        self.correct(body="Prose.\n\n" + CORRECT_BODY + "\n\nCo-Authored-By: A <a@example.org>")
+        self.assertPasses(b)
 
     def test_the_pass_record_lists_the_corrections(self):
         b = rows_then(self.fx)
