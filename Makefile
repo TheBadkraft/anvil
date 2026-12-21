@@ -125,7 +125,7 @@ LIB_RELEASE = $(RELEASE_DIR)/libanvil.a
 SO_DEBUG   = $(DEBUG_DIR)/libanvil.so
 SO_RELEASE = $(RELEASE_DIR)/libanvil.so
 
-.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformanceupdate-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-cxx check-32bit check-tsan check-test-release-fresh check-version
+.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-cxx check-32bit check-tsan check-test-release-fresh check-version
 
 all: lib so
 
