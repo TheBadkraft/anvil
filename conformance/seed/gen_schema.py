@@ -533,6 +533,8 @@ case(C, "tuple_exact_arity", [("s.anvl", SCHEMA + "v := { type := Tuple; items :
 case(C, "tuple_of_tuples", [("s.anvl", SCHEMA + "m := { type := Tuple; items := { type := Tuple; items := { type := Numeric; }; min_items := 2; max_items := 2; }; };\n")], ['schema s load "s.anvl"', vv("s", "{ m := ((1, 2), (3, 4)); }"), vv("s", "{ m := ((1, 2), (3, \"x\"), (4, 5, 6), 7, [1, 2]); }")])
 case(C, "tuple_items_from_type", [("t.anvl", TYPES + "Id := { type := String; size := 3; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nids := { type := Tuple; items := { type := types.Id; }; };\n')],
      ['schema s load "s.anvl"', vv("s", "{ ids := (abc, def); }"), vv("s", "{ ids := (abc, abcd, 7); }")])
+case(C, "tuple_kind_from_type", [("t.anvl", TYPES + "T := { type := Tuple; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\ninh := { type := types.T; items := { type := Numeric; }; min_items := 2; max_items := 2; };\n')],
+     ['schema s load "s.anvl"'] + [vv("s", "{ inh := %s; }" % v) for v in ["(1, 2)", "(1, \"x\", 3)", "(\"a\", \"b\")", "(1, 2, 3, 4)", "[1, 2]"]])
 case(C, "object_fields", [("s.anvl", SCHEMA + "o := { type := Object; fields := { a := { type := Numeric; required := true; }; b := { type := String; }; }; };\n")],
      ['schema s load "s.anvl"'] + [vv("s", "{ o := %s; }" % v) for v in ["{ a := 1; }", "{ b := \"x\"; }", "{ a := \"x\"; b := 2; }", "{ a := 1; c := 3; }", "{ a := 1; b := \"x\"; c := 1; d := 2; }", "[1]", "5", "null", "{ a := null; }"]])
 case(C, "object_without_fields_accepts_any", [("s.anvl", SCHEMA + "o := { type := Object; };\n")], ['schema s load "s.anvl"', vv("s", "{ o := { anything := [1, 2]; goes := { deep := 1; }; }; }")])

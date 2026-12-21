@@ -3191,6 +3191,51 @@ static void test_sch107_tuple_items_from_type(void) {
    }
 }
 
+// A Tuple kind inherited from a types.T is still a Tuple rule: items and counts apply (mutation M7).
+static void test_sch108_tuple_kind_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_tuple_kind_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH108: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH108: no diagnostics");
+      const char *src = "#!aml\ninh := (1, \"x\", 3);\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH108: an inherited Tuple kind is enforced");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH108: two violations");
+         NESTED_PATH_IS(0, "inh", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH108: inh count");
+         NESTED_PATH_IS(1, "inh[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH108: inh[1]");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+// The conflicting-counts diagnostic is neutral: a Tuple rule is not an array.
+static void test_sch109_conflicting_counts_wording(void) {
+   const char *src = "#!aml\n@[schema]\nt := { type := Tuple; min_items := 3; max_items := 2; };\n";
+   anvil_document sdoc = anvil_load_buffer(src, strlen(src));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH109: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH109: one diagnostic");
+      char msg[256] = "";
+      anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, 0);
+      if (d) {
+         anvil_schema_diagnostic_get_message(d, msg, sizeof msg);
+      }
+      TestBit.is_true(strstr(msg, "no value can satisfy it") != NULL, "SCH109: neutral wording");
+      TestBit.is_true(strstr(msg, "no array") == NULL, "SCH109: does not say array");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("SCH01_valid_document", NULL, test_sch01_valid_document, th);
    TestBit.run_ex("SCH02_reject_non_schema_document", NULL,
@@ -3404,6 +3449,8 @@ int main(void) {
    TestBit.run_ex("SCH105_TUPLE_EXACT_ARITY", NULL, test_sch105_tuple_exact_arity, th);
    TestBit.run_ex("SCH106_TUPLE_OF_TUPLES", NULL, test_sch106_tuple_of_tuples, th);
    TestBit.run_ex("SCH107_TUPLE_ITEMS_FROM_TYPE", NULL, test_sch107_tuple_items_from_type, th);
+   TestBit.run_ex("SCH108_TUPLE_KIND_FROM_TYPE", NULL, test_sch108_tuple_kind_from_type, th);
+   TestBit.run_ex("SCH109_CONFLICTING_COUNTS_WORDING", NULL, test_sch109_conflicting_counts_wording, th);
 
    return TestBit.report();
 }
