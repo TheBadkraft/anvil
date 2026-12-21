@@ -1328,15 +1328,15 @@ def has_pass(repo, ref):
         return 1
 
 
-def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=()):
+def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=(), enabling=()):
     try:
         commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"
     except OSError:
         commit = "unknown"
     rec = {"head": head_sha, "base": base_sha, "range": opts.range, "adapter": adapter.name, "checker_version": CHECKER_VERSION,
-           "checker_commit": commit, "corrections": list(corrections), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
+           "checker_commit": commit, "corrections": list(corrections), "enabling": list(enabling), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
            "options": {"lenient_tests": bool(opts.lenient_tests), "batch_limit": opts.batch_limit,
-                       "max_green_lines": opts.max_green_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
+                       "max_green_lines": opts.max_green_lines, "max_enabling_lines": opts.max_enabling_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
     d = pass_dir(repo)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, head_sha + ".json.tmp"), "w") as f:
@@ -1348,6 +1348,11 @@ def corrections_of(records):
     """Every declared correction of the run, for the pass record: the commit, the corrected tests and the reason."""
     return [{"sha": r["sha"], "subject": r["subject"], "tests": r["data"]["corrected"], "reason": r["data"].get("correction_reason", "")}
             for r in records if r.get("data", {}).get("corrected")]
+
+
+def enabling_of(records):
+    """Every enabling GREEN of the run, for the pass record: the commit, the number of tests it flipped, its product diff and the reason."""
+    return [dict(sha=r["sha"], subject=r["subject"], **r["data"]["enabling"]) for r in records if r.get("data", {}).get("enabling")]
 
 
 def main(argv=None):
@@ -1494,7 +1499,7 @@ def main(argv=None):
         return 3
     if records:
         write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records),
-                          corrections_of(records))
+                          corrections_of(records), enabling_of(records))
     return 0
 
 
