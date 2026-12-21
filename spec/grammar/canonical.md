@@ -108,16 +108,19 @@ layout. Rules:
    included) is written as is. Tagged blobs are `@tag` + backtick + bytes + backtick; untagged blobs are a bare backtick pair.
    Varrefs are `$name`. (`anvil_writer_bare` writes a bare literal unquoted; the house convention prefers it where the text is a valid
    bare literal, section 5. The writer emits whatever the caller chose.)
-8. Numbers: an integer is written in decimal. A double goes through `wg_format_double` (`src/writer/grammar.c:237`): `%.15g`,
+8. Numbers: an integer is written in decimal. A double goes through `wg_format_double` (`src/writer/grammar.c:257`): `%.15g`,
    then 16, then 17 digits, the first that reads back to the same double. So `0.3` is `0.3`, `0.1+0.2` is
-   `0.30000000000000004`, **an integral double is written as an integer** (`1.0` -> `1`, 1000000.0 -> `1000000`, `-0.0` ->
-   `-0`), and large or small ones use C's exponent form (`1e+15`, `1e-05`, `1e+308`). NaN and the infinities are refused.
-   (Corpus: `conformance/cases/writer/scalars/double_*.wscript.dump`.)
-   **Round-trip caution:** the reader decides a number's kind from its spelling (`is_integral` = no `.` and no exponent,
-   `anvil_types.h`). So a double the writer prints as `1` reads back as an *integer*: `as_int64 = 1`, `as_double = 0`. Writing
-   an integral double and reading it back is therefore an L3 change today. This is reported as a writer issue (the producer
-   conforms to the reader) and is pending a decision. Until it is settled, a hand-written document that needs a double should
-   spell it with a `.` or an exponent (`1.0`, `1e0`).
+   `0.30000000000000004`, and large or small ones use C's exponent form (`1e+15`, `1e-05`, `1e+21`, `1e+308`,
+   `9.223372036854776e+18`). **An integral double keeps `.0`** when the `%g` text has no `.` and no exponent: `1.0`, `10.0`,
+   `100.0`, `1000000.0`, `-1.0`, `-25000000000.0`, `9007199254740992.0`, and `-0.0` with its sign (writer fix W6,
+   BR-2612-anvl-writer-001, merged in 25d3915). NaN and the infinities are refused. (Corpus:
+   `conformance/cases/writer/scalars/double_*.wscript.dump`, `conformance/cases/writer/blockform/value_double.wscript.dump`.)
+   The reader decides a number's kind from its spelling (`is_integral` = no `.` and no exponent, `anvil_types.h`), and every
+   form above has a `.` or an exponent, so **a double written by the writer reads back as a double** (`-0.0`, `100.0`, `1e+21`
+   and `9007199254740994.0` all read as `kind=float` with the same bits). A hand-written document should do the same: spell a
+   double with a `.` or an exponent (`16.0`, not `16`, for a double field).
+   Until BR-2612-anvl-schema-004 lands, a schema `values` list on a Numeric field compares the source text, so `90.0` does not
+   match `90`; don't put a `values` list on a double-typed field until then.
 9. The order of the statements and of the attributes is whatever the caller emitted; the writer sorts nothing.
 
 One representative document in this form (the example was dumped: `status ok`, 9 fields in `server` counting the 2 inherited
