@@ -13,6 +13,9 @@ and `make --version` stay allowed. A `MemoryMax=0`, `infinity`, `max` or empty v
 is not a cap. `env -S "STRING"` and a command named by a `which`/`command -v` substitution are followed.
 An arithmetic expansion `$(( ... ))` runs no command: it is part of its word, not a separator, and its body is not a command
 (a `$( )` or backtick inside it still runs; `$( (cmd) )` and `$((cmd); (cmd2))` are substitutions, not arithmetic).
+Any heredoc (`<<WORD`, `<<-WORD`, quoted or spaced delimiters, anywhere in the command) is refused first, with the
+instruction to write a file with the Write tool (owner 2026-12-21, FR-2612-anvl-tooling-002); a herestring `<<<`, a `<<`
+in quotes, `$(( ))`, `(( ))` and `[[ ]]` are not heredocs.
 There is no allowlist of light scripts: run one under the cap, as the others.
 It is a guardrail against a slip, not a security boundary: aliases, `eval "$x"` and `source`
 are out of scope.
@@ -353,12 +356,110 @@ def heavy_use(command):
     return None
 
 
+# `<<`, an optional `-`, optional blanks, then any character that can start a delimiter word: not whitespace and not one of
+# `<>|&;()` (so `<<!`, `<<.`, `<<~` and a bare `<<-` count). `<<<` (herestring) and `<<=` (shift-assign) are not heredocs.
+HEREDOC = re.compile(r"<<(?![<=])-?[ \t]*[^\s<>|&;()]")
+COMMAND_KEYWORD = re.compile(r"(?:^|[\s;&|(){])(?:then|do|else|elif|if|while|until|time)$")
+SHELL_RUNNERS = re.compile(r"\b(?:sh|bash|zsh|dash|ksh|eval|ssh)\b")
+
+
+def _command_position(text, i):
+    """True when text[i] starts a command word: at the start, after a newline, `;`, `&`, `|`, `(`, `{`, `!`, or a keyword like `then`."""
+    j = i
+    while j > 0 and text[j - 1] in " \t":
+        j -= 1
+    return j == 0 or text[j - 1] in "\n;&|({!" or bool(COMMAND_KEYWORD.search(text[:j]))
+
+
+def _scan_heredoc(text):
+    """True when `text` has an unquoted `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`, `<< WORD` or a non-word delimiter (`<<!`). Quotes,
+    escapes and arithmetic expansions are read as split_segments reads them; a herestring `<<<`, a `#` comment, an arithmetic command
+    `(( ))` and a `[[ ]]` test (only when `[[` is a command word) are not heredocs. A `$( )` or backtick inside double quotes and
+    the string of `bash -c`, `eval` or `ssh` are examined apart (see has_heredoc)."""
+    quote, i = None, 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            i += 1
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;|&("):
+            end = text.find("\n", i)  # a comment: its quotes and `<<` are text
+            if end < 0:
+                return False
+            i = end - 1
+        elif text.startswith("((", i) and (i == 0 or text[i - 1] != "$") and arithmetic_end("$" + text[i:], 0) is not None:
+            i += arithmetic_end("$" + text[i:], 0) - 1  # an arithmetic command `(( x << 1 ))`
+        elif arithmetic_end(text, i) is not None:
+            i = arithmetic_end(text, i)
+        elif text.startswith("[[", i) and _command_position(text, i) and "]]" in text[i:]:
+            i = text.index("]]", i) + 1  # a test expression
+        elif text.startswith("<<<", i):
+            i += 2  # a herestring is one line
+        elif HEREDOC.match(text, i):
+            return True
+        elif text.startswith("<<", i):
+            i += 1  # `<<=` and the like: not a heredoc, and not a start of `<<<` either
+        i += 1
+    if quote:  # unbalanced quotes (an apostrophe in a message): read the text without them, which can only be stricter
+        return bool(re.search(r"(?<!<)" + HEREDOC.pattern, text))
+    return False
+
+
+def shell_strings(command):
+    """The strings that a shell will run, named in the command: the argument of `bash -c` (`sh`, `zsh`, `dash`, `ksh`), the words of
+    `eval`, and every argument of `ssh` (its remote command is the first non-option word after the host: scanning all is stricter)."""
+    if not SHELL_RUNNERS.search(command):
+        return
+    for seg in split_segments(command):
+        words = _words(seg.strip())
+        for k, w in enumerate(words):
+            base = w.rsplit("/", 1)[-1]
+            if base in SHELLS:
+                args = words[k + 1:]
+                for j, a in enumerate(args[:-1]):
+                    if a.startswith("-") and not a.startswith("--") and "c" in a:
+                        yield args[j + 1]
+                        break
+            elif base == "eval":
+                yield " ".join(words[k + 1:])
+            elif base == "ssh":
+                yield from words[k + 1:]
+
+
+def has_heredoc(command, depth=0):
+    """True when the command holds a heredoc: at top level, after a separator, in a subshell, in a `$( )` or backtick (also inside
+    double quotes), or in the string of `bash -c`, `sh -c`, `zsh -c`, `eval` or `ssh` (recursively, 4 levels). Not heredocs: `<<` inside
+    quotes or a `#` comment, `$(( ))`, `(( ))`, `[[ ]]` as a command word, and the herestring `<<<`. Gaps: a `$( )` in a double
+    quote after a comment's apostrophe, and a shell string built by `$x` or `eval "$x"`."""
+    if depth > 4:
+        return False
+    return (_scan_heredoc(command) or any(has_heredoc(body, depth + 1) for body in substitutions(command))
+            or any(has_heredoc(s, depth + 1) for s in shell_strings(command)))
+
+
+HEREDOC_REFUSAL = (
+    "Refused: heredocs are not allowed (owner 2026-12-21). Write the content to a file with the Write tool, then use the "
+    "file (git commit -F FILE; a script file run under the memory cap)."
+)
+
+
 def main():
     try:
         data = json.load(sys.stdin)
     except Exception:
         return 0
     command = (data.get("tool_input") or {}).get("command") or ""
+    if has_heredoc(command):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                 "permissionDecision": "deny",
+                                                 "permissionDecisionReason": HEREDOC_REFUSAL}}))
+        return 0
     tool = heavy_use(command)
     if not tool:
         return 0
