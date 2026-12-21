@@ -555,6 +555,11 @@ def parse_tests_tag(msg):
     return names
 
 
+def parse_correction(msg):
+    """STUB (RED): {"names": [...], "reason": "..."} of a `[corrects: a, b]` declaration."""
+    return {"names": [], "reason": ""}
+
+
 def has_pytest(py):
     try:
         return subprocess.run([py, "-c", "import pytest"], capture_output=True).returncode == 0
