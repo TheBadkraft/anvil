@@ -700,7 +700,9 @@ class DotnetAdapter(Adapter):
                     tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
                     found["<build:%s>" % os.path.basename(project)] = {
                         "s": "fail", "k": "build", "m": "dotnet test exit %d without a failed test (compile error, crash, setup): %s" % (p.returncode, tail)}
-                tests.update(found)
+                for tid, rec in found.items():  # a failure of an id is never hidden by a pass of the same id in another project
+                    if tid not in tests or tests[tid]["s"] != "fail":
+                        tests[tid] = rec
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         return {"ran": bool(tests), "tests": tests, "note": "" if tests else "dotnet test produced no test report"}
@@ -730,7 +732,7 @@ def detect_adapter(repo, changed, head=None):
     else:
         root = os.listdir(repo) if os.path.isdir(repo) else []
         tests = [f for dp, dn, fn in os.walk(os.path.join(repo, "test")) for f in fn]
-    if any(f.endswith(".sln") for f in root) and any(f.endswith(".csproj") for f in tests):
+    if any(f.endswith((".sln", ".slnx")) for f in root) and any(f.endswith(".csproj") for f in tests):
         return "dotnet"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
