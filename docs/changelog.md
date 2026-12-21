@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **AnvilSchema: an unknown rule key is a load diagnostic (FR-2612-anvl-schema-001, owner decision 2026-12-21).**
+  A rule key the schema does not consume (a typo such as `requried`, an unsupported `pattern`, `default` or `anyOf`, or a consumer's own annotation) now produces one `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY` diagnostic, code 8 (appended after `TYPE_REGISTRY`; no code is renumbered). It names the field, by path for nested rules (`o.a`, `l[]`), and the key. It is a warning only: the key stays readable through `anvil_schema_field_get_extra_*`, the schema still loads, and validation is unchanged. No key prefix is exempt, so a consumer that uses extras on purpose filters the code. A schema with no unknown keys is unaffected. Corpus: six `unknown_key_*` cases, and 46 existing schema dumps with extras (FlyWire, `rules/extra_*`, others) now list the diagnostic. Documentation affected: `docs/schema/README.md`, `docs/types-reference.md`.
+
 - **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-001 (specification only).** A value fragment is now the document productions minus varref, plus the document's shebang checks (12 fragment-only productions removed, 73 to 61). C30 and C35-C39 are rewritten, gaps G20 and G22 are closed, and README section 9 records the owner's decisions on O1-O15. Gate: zero disagreements with anvil-dump at d17ec89 over 2,181 corpus files (185 fragments), 721 probes and 87,000 fuzz inputs.
 
 - **`spec/grammar/canonical.md` rule 8 follows writer fix W6 (25d3915, BR-2612-anvl-writer-001; specification only).**

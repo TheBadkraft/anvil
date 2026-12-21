@@ -216,7 +216,8 @@ order found: the type registry's own diagnostics first (name collisions, unknown
 malformed constraints, malformed enum values), then the schema's: `UNKNOWN_TYPE` (a typo such as
 `types.Prority`), `UNKNOWN_FORMAT`, `MALFORMED_CONSTRAINT`, `RULE_NOT_OBJECT`, `SELF_REFERENCE`
 (a type whose `fields` refer back to itself) and `CONFLICTING_CONSTRAINTS` (`min` greater than
-`max`). A well-formed schema has zero diagnostics, which makes a good CI gate. Diagnostics are
+`max`), and `UNKNOWN_RULE_KEY` (a rule key the schema does not consume; see below). A well-formed
+schema has zero diagnostics, which makes a good CI gate. Diagnostics are
 copies, readable until the schema is disposed.
 
 ### Reading a schema back
@@ -230,8 +231,14 @@ declared, not a default, so a rule with no `min` and one whose `min` is 0 are di
 Nested rules are reached through `get_nested` / `find_nested` (an Object's `fields`) and
 `get_items` (an Array's or Tuple's element rule).
 
-**Extension keys.** A rule key the schema does not consume (a consumer's own annotation, such as
-FlyWire's `pooled` or `mask`) is never a diagnostic. It is exposed as an extra
+**Extension keys.** A rule key the schema does not consume is reported once, as an
+`ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY` diagnostic (code 8) that names the field and the key. It is
+a warning: the key is still kept as an extra, the schema still loads, and validation does not change.
+The diagnostic catches a typo (`requried`) and a feature the schema does not have (`pattern`,
+`default` and `anyOf` are not enforced; a rule with only `anyOf` is untyped and accepts any value).
+A nested rule is named by its path: `o.a` for a `fields` member, `l[]` for an array's `items` rule.
+No key prefix is exempt. A consumer that annotates rules on purpose (such as FlyWire's `pooled` or
+`mask`) filters the diagnostic by its code. The key is exposed as an extra
 (`get_extra_count`, `get_extra_name`, `get_extra_value`), in declaration order, on a rule at any
 depth. Each value is a copy owned by the schema, readable with the ordinary `anvil_value`
 accessors and valid until the schema is disposed, so it survives disposing the source document.
