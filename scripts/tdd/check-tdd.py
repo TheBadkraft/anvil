@@ -828,6 +828,11 @@ def parse_correction(msg):
     return {"names": parse_tag(region, "corrects"), "reason": " ".join(REASON_LINE.findall(region))}
 
 
+def parse_enabling(msg):
+    """STUB (RED): a GREEN is never enabling yet."""
+    return {"declared": False, "reason": ""}
+
+
 def trailer_region(msg):
     """The text a correction is read from: the subject line and the final paragraph, plus the paragraph before it when the
     final one is only attribution lines (Co-Authored-By, Signed-off-by). Earlier prose never declares a correction, so an
@@ -1344,6 +1349,7 @@ def main(argv=None):
     ap.add_argument("--lenient-tests", action="store_true", help="a GREEN without [tests: ...] is a note, not a FAIL (for history that predates the syntax)")
     ap.add_argument("--batch-limit", type=int, default=10, help="GREEN with no [tests:] fails when more than this many tests flip")
     ap.add_argument("--max-green-lines", type=int, default=150, help="a GREEN whose product diff is larger than this is a batch")
+    ap.add_argument("--max-enabling-lines", type=int, default=30, help="stub")
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
     ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")

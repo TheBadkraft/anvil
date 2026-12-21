@@ -871,7 +871,7 @@ class PassRecordOptions(Base):
         b, head = self.good_chain()
         self.check(b, "--lenient-tests", "--batch-limit", "30", "--max-green-lines", "400")
         rec = self.record(head)
-        self.assertEqual(rec and rec.get("options"), {"lenient_tests": True, "batch_limit": 30, "max_green_lines": 400, "no_compat": False, "first_parent": False})
+        self.assertEqual(rec and rec.get("options"), {"lenient_tests": True, "batch_limit": 30, "max_green_lines": 400, "max_enabling_lines": 30, "no_compat": False, "first_parent": False})
 
     def test_a_failing_run_removes_the_pass_record_of_that_head(self):
         b = red_then(self.fx)
@@ -2367,6 +2367,193 @@ class CorrectingRed(Base):
         common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
             self.assertEqual(json.load(f).get("corrections"), [])
+
+
+class EnablingParse(unittest.TestCase):
+    def test_the_enabling_tag_and_reason_are_read_from_the_subject_and_the_trailer(self):
+        e = ct.parse_enabling("T-1: GREEN. switch on [enabling] [tests: a]\n\nprose\n\nReason: one real component\n\nCo-Authored-By: A <a@b.c>\n")
+        self.assertEqual((e["declared"], e["reason"]), (True, "one real component"))
+        e = ct.parse_enabling("T-1: GREEN. switch on [tests: a]\n\nprose\n\nReason: r\n[enabling]\n")
+        self.assertEqual((e["declared"], e["reason"]), (True, "r"))
+
+    def test_an_enabling_tag_in_earlier_prose_is_not_read(self):
+        e = ct.parse_enabling("T-1: GREEN. switch on [tests: a]\n\nWe would write [enabling] here, but this is prose.\n\nMore.\n\nReason: r\n")
+        self.assertEqual((e["declared"], e["reason"]), (False, "r"))
+        self.assertEqual(ct.parse_enabling("T-1: GREEN. x [tests: a]\n")["declared"], False)
+
+
+ENABLING_REASON = "BWS switches the real component on behind its seam; every test document holds every value kind."
+
+
+class EnablingOpts:
+    lenient_tests = False
+    batch_limit = 10
+    max_green_lines = 150
+    max_enabling_lines = 30
+
+
+def enabling_ids(adapter, n, status):
+    """n test ids in the shape of one adapter, all of one file or class, each with the given outcome record."""
+    shapes = {"node": "test/rows.test.js > row_%d", "python": "scripts/x/test_rows.py::Rows.test_row_%d",
+              "gradle": "com.acme.RowsTest::row_%d()", "dotnet": "Fx.RowsTests::Row%d"}
+    return {shapes[adapter] % i: dict(status) for i in range(n)}
+
+
+def enabling_judge(kind="GREEN", adapter="node", flips=12, lines=20, declared=True, reason=ENABLING_REASON, named=None,
+                   test_files=(), regress=False, pending_all=True, opts=EnablingOpts):
+    """judge() on synthetic ids: `flips` pending tests of an open RED go fail -> pass, one other test stays green."""
+    failing = {"s": "fail", "k": "assertion"}
+    rows = enabling_ids(adapter, flips, failing)
+    keep = {"other.test > keeps": {"s": "pass"}}
+    parent = {"ran": True, "tests": dict(rows, **keep)}
+    cur = {"ran": True, "tests": dict({t: {"s": "pass"} for t in rows}, **keep)}
+    if regress:
+        cur["tests"]["other.test > keeps"] = {"s": "fail", "k": "assertion"}
+    pending = set(rows) if pending_all else set(sorted(rows)[1:])
+    state = {"open_reds": [{"sha": "a" * 40, "files": {"test/rows.test.js"}, "pending": pending}]}
+    cover = {"node": "test/rows.test.js", "python": "scripts/x/test_rows.py", "gradle": "RowsTest", "dotnet": "RowsTests"}[adapter]
+    facts = {"sha": "b" * 40, "test_files": list(test_files), "input_files": [], "product_files": ["src/lib.js"], "product_lines": lines,
+             "adapter": adapter, "named": [cover] if named is None else named, "added_files": set(), "strict_green": False,
+             "gate": {"path": None, "exists": False, "verdict": None}, "correction": {"names": [], "reason": ""}, "enabling": {"declared": declared, "reason": reason}}
+    return ct.judge(kind, parent, cur, facts, state, opts)
+
+
+class EnablingJudge(unittest.TestCase):
+    def test_an_enabling_green_may_flip_more_than_the_batch_limit(self):
+        reasons, notes, data = enabling_judge()
+        self.assertEqual(reasons, [])
+        self.assertEqual(data["flipped"], 12)
+        self.assertEqual(data.get("enabling"), {"flipped": 12, "product_lines": 20, "reason": ENABLING_REASON})
+        text = " ".join(notes)
+        self.assertIn("enabling", text)
+        self.assertIn("12", text)
+        self.assertIn("BWS switches the real component", text)
+
+    def test_an_ordinary_green_keeps_the_batch_limit_and_the_150_line_limit(self):
+        reasons, _, _ = enabling_judge(declared=False)
+        self.assertIn("batch: 12 tests flipped at once (limit 10)", " ".join(reasons))
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=150)
+        self.assertEqual(reasons, [])
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=151)
+        self.assertIn("product diff of 151 lines (limit 150)", " ".join(reasons))
+
+    def test_enabling_is_only_for_a_green(self):
+        for kind in ("RED", "REFACTOR", "PERF"):
+            reasons, _, _ = enabling_judge(kind=kind)
+            self.assertIn("[enabling] is only for a GREEN commit (a %s may not be enabling)" % kind, " ".join(reasons), kind)
+
+    def test_an_enabling_green_needs_a_reason(self):
+        reasons, _, _ = enabling_judge(reason="")
+        self.assertIn("[enabling] needs a Reason: line in the commit body", " ".join(reasons))
+
+    def test_an_enabling_green_has_its_own_diff_limit(self):
+        reasons, _, _ = enabling_judge(lines=30)
+        self.assertEqual(reasons, [])
+        reasons, _, _ = enabling_judge(lines=31)
+        self.assertIn("enabling: product diff of 31 lines (limit 30) for 12 flipped test(s)", " ".join(reasons))
+        reasons, _, _ = enabling_judge(lines=100)
+        self.assertIn("limit 30", " ".join(reasons))  # the 150 of an ordinary GREEN is not the enabling limit
+        looser = type("O", (EnablingOpts,), {"max_enabling_lines": 50})
+        self.assertEqual(enabling_judge(lines=50, opts=looser)[0], [])
+        self.assertIn("limit 50", " ".join(enabling_judge(lines=51, opts=looser)[0]))
+
+    def test_every_flipped_test_must_have_been_pending_in_an_open_red(self):
+        reasons, _, _ = enabling_judge(pending_all=False)
+        self.assertIn("enabling: 1 flipped test(s) were not pending in an open RED", " ".join(reasons))
+
+    def test_a_test_that_passed_at_the_parent_may_not_fail(self):
+        reasons, _, _ = enabling_judge(regress=True)
+        self.assertIn("1 test(s) that passed at the parent fail", " ".join(reasons))
+
+    def test_an_enabling_green_changes_no_test_file(self):
+        reasons, _, _ = enabling_judge(test_files=["test/new.test.js"])
+        self.assertIn("an enabling GREEN changes no test file: test/new.test.js", " ".join(reasons))
+
+    def test_an_enabling_green_names_a_file_or_a_class_for_every_adapter_form(self):
+        forms = {"node": ["test/rows.test.js"], "python": ["scripts/x/test_rows.py"],
+                 "gradle": ["RowsTest", "com.acme.RowsTest"], "dotnet": ["RowsTests", "Fx.RowsTests"]}
+        for adapter, names in forms.items():
+            for name in names:  # a file or a class name covers all twelve tests
+                reasons, _, data = enabling_judge(adapter=adapter, named=[name])
+                self.assertEqual(reasons, [], (adapter, name))
+                self.assertEqual(data["flipped"], 12)
+        singles = {"node": "test/rows.test.js > row_3", "python": "scripts/x/test_rows.py::Rows.test_row_3",
+                   "gradle": "RowsTest::row_3()", "dotnet": "RowsTests.Row3"}
+        for adapter, name in singles.items():  # the form of one test still names one test
+            reasons, _, _ = enabling_judge(adapter=adapter, named=[name])
+            self.assertIn("batch: 11 test(s) flipped beyond the named", " ".join(reasons), adapter)
+
+    def test_the_named_tests_must_cover_every_flipped_test(self):
+        reasons, _, _ = enabling_judge(named=[])
+        self.assertIn("no [tests: ...] named", " ".join(reasons))
+        reasons, _, _ = enabling_judge(named=["row_1", "row_2"])
+        self.assertIn("batch: 10 test(s) flipped beyond the named", " ".join(reasons))
+        reasons, _, _ = enabling_judge(named=["test/rows.test.js", "row_nothere"])
+        self.assertIn("named test(s) did not flip: row_nothere", " ".join(reasons))
+
+
+ROWS_N = 12
+ROW_ASSERTS = "".join(case("row_%d" % i, "assert.strictEqual(lib.inflate(%d), %d);" % (i, 2 * i)) for i in range(1, ROWS_N + 1))
+ENABLE_BODY = "Reason: " + ENABLING_REASON
+
+
+class EnablingGreen(Base):
+    def rows_red(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": INFLATE_STUB, ROWS: TESTJS + ROW_ASSERTS})
+        return b
+
+    def enable(self, tag="[enabling] [tests: test/rows.test.js]", body=ENABLE_BODY, product=INFLATE_REAL):
+        return self.fx.commit("T-1: GREEN. switch inflate on %s" % tag, {"src/lib.js": product}, body)
+
+    def test_an_enabling_green_flips_twelve_pending_tests_with_a_small_diff(self):
+        b = self.rows_red()
+        self.enable()
+        rec = self.assertPasses(b)
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
+        self.assertEqual(rec["data"].get("enabling", {}).get("flipped"), ROWS_N)
+        notes = " ".join(rec["notes"])
+        self.assertIn("enabling", notes)
+        self.assertIn("every test document holds every value kind", notes)
+
+    def test_without_the_enabling_tag_the_same_green_is_a_batch(self):
+        b = self.rows_red()
+        self.enable(tag="[tests: test/rows.test.js]")
+        self.assertFails(b, "batch: 12 tests flipped at once (limit 10)")
+
+    def test_an_enabling_tag_in_earlier_prose_does_not_declare_it(self):
+        b = self.rows_red()
+        self.enable(tag="[tests: test/rows.test.js]", body="We would write [enabling] here, but this is prose.\n\n" + ENABLE_BODY)
+        self.assertFails(b, "batch: 12 tests flipped at once (limit 10)")
+
+    def test_the_option_sets_the_enabling_line_limit(self):
+        b = self.rows_red()
+        self.enable(product=INFLATE_REAL + "".join("// pad %d\n" % i for i in range(5)))
+        self.assertPasses(b)
+        self.assertFails(b, "enabling: product diff of", "--max-enabling-lines", "4")
+
+    def test_the_pass_record_lists_the_enabling_commits(self):
+        b = self.rows_red()
+        head = self.enable()
+        rc, _, _ = self.check(b)
+        self.assertEqual(rc, 0)
+        common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
+            rec = json.load(f)
+        self.assertEqual(len(rec.get("enabling", [])), 1)
+        e = rec["enabling"][0]
+        self.assertEqual((e["sha"], e["flipped"]), (head[:7], ROWS_N))
+        self.assertIn("every test document holds every value kind", e["reason"])
+        self.assertEqual(rec["options"].get("max_enabling_lines"), 30)
+
+    def test_a_record_without_enabling_commits_has_an_empty_list(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: REFACTOR. add", {"src/lib.js": "const f = (a, b) => a + b;\nexports.add = f;\n"})
+        head = self.fx.run("rev-parse", "HEAD").strip()
+        self.check(b)
+        common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
+            self.assertEqual(json.load(f).get("enabling"), [])
 
 
 # ---------------------------------------------------------------------------------------------

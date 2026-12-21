@@ -379,6 +379,25 @@ class Decision(unittest.TestCase):
         self.record(options=dict(good, batch_limit=5, max_green_lines=100))
         self.assertEqual(self.decide("git merge feat/x")[0], "allow")
 
+    def test_a_record_made_with_a_looser_enabling_line_limit_is_refused(self):
+        good = {"lenient_tests": False, "batch_limit": 10, "max_green_lines": 150, "max_enabling_lines": 30, "no_compat": False, "first_parent": False}
+        for bad in (31, 150, 10 ** 6, "30", None, True):
+            self.record(options=dict(good, max_enabling_lines=bad))
+            v, out, _ = self.decide("git merge feat/x")
+            self.assertEqual(v, "deny", bad)
+            reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+            self.assertIn("options", reason)
+            self.assertIn("max_enabling_lines", reason)
+
+    def test_a_record_with_an_enabling_line_limit_of_30_or_less_is_allowed(self):
+        good = {"lenient_tests": False, "batch_limit": 10, "max_green_lines": 150, "no_compat": False, "first_parent": False}
+        for limit in (30, 20, 0):
+            self.record(options=dict(good, max_enabling_lines=limit))
+            self.assertEqual(self.decide("git merge feat/x")[0], "allow", limit)
+        # a record of an older checker has no such key: that checker had no enabling shape, so none of its commits used one
+        self.record(options=good)
+        self.assertEqual(self.decide("git merge feat/x")[0], "allow")
+
     def test_a_quoted_mention_is_not_a_merge(self):
         for c in ('grep -E "a|git merge feat/x" notes.md', 'echo "git merge feat/x"', "git log feat/x", "ls"):
             self.assertEqual(self.decide(c)[0], "allow", c)
