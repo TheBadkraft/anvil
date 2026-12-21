@@ -3150,6 +3150,31 @@ static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
    TestBit.is_equal_int(ASL_EXT_WANT, asl_ext_load(dir, "a.asl", &line, &col),
                         "ANV104: a.asl without a shebang is 2012 without AnvilScript, clean with it");
 #if !WITH_ASL
+   {
+      char path[900], msg[256] = "";
+      snprintf(path, sizeof path, "%s/a.asl", dir);
+      anvil_document d = anvil_load(path);
+      anvil_error e = d ? anvil_document_get_error(d) : NULL;
+      if (e) {
+         anvil_error_get_message(e, msg, sizeof msg);
+      }
+      TestBit.is_equal_int(0, strcmp("Document is AnvilScript by its '.asl' extension, but this build of Anvil "
+                                     "Native was compiled without AnvilScript support (WITH_ASL=0)", msg),
+                           "ANV104: the message names the extension, not a shebang");
+      anvil_dispose(d);
+      put_at(dir, "s.asl", "#!asl\nx := 1;\n");
+      snprintf(path, sizeof path, "%s/s.asl", dir);
+      d = anvil_load(path);
+      e = d ? anvil_document_get_error(d) : NULL;
+      msg[0] = 0;
+      if (e) {
+         anvil_error_get_message(e, msg, sizeof msg);
+      }
+      TestBit.is_equal_int(0, strcmp(anvl_error_code_message(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED), msg),
+                           "ANV104: the '#!asl' message is unchanged");
+      anvil_dispose(d);
+      unlink(path);
+   }
    TestBit.is_equal_int(1, (long long)line, "ANV104: reported at line 1");
    TestBit.is_equal_int(1, (long long)col, "ANV104: reported at column 1");
 #endif
