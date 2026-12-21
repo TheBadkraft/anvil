@@ -1205,6 +1205,11 @@ size_t anvil_type_def_items_length(anvil_type_def def) {
    return d && d->items_text ? d->items_len : 0;
 }
 
+bool anvil_type_def_has_item_rules(anvil_type_def def) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d && (d->items_text || d->has_min_items || d->has_max_items);
+}
+
 bool anvil_type_def_get_min_items(anvil_type_def def, long long *out) {
    struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
    if (!d || !out || !d->has_min_items) {

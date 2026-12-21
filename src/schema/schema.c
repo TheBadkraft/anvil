@@ -664,14 +664,16 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
             field->nullable = value;
          }
       }
-      if (!field->has_min_items) {
-         field->has_min_items = anvil_type_def_get_min_items(resolved, &field->min_items);
-      }
-      if (!field->has_max_items) {
-         field->has_max_items = anvil_type_def_get_max_items(resolved, &field->max_items);
-      }
-      if (!field->items) {
-         expand_type_items(resolved, types, field, schema, path, stack);
+      if (anvil_type_def_has_item_rules(resolved)) {
+         if (!field->has_min_items) {
+            field->has_min_items = anvil_type_def_get_min_items(resolved, &field->min_items);
+         }
+         if (!field->has_max_items) {
+            field->has_max_items = anvil_type_def_get_max_items(resolved, &field->max_items);
+         }
+         if (!field->items) {
+            expand_type_items(resolved, types, field, schema, path, stack);
+         }
       }
       if (!field->has_fields) {
          expand_type_fields(resolved, types, field, schema, path, stack);

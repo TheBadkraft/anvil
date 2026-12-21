@@ -53,6 +53,9 @@ size_t anvil_type_def_fields_length(anvil_type_def def);
 const char *anvil_type_def_items_text(anvil_type_def def);
 size_t anvil_type_def_items_length(anvil_type_def def);
 /// The type's well-formed `min_items` / `max_items`; false when it declares none (or NULL).
+/// Whether the type declares any of items, min_items or max_items: one cheap test, so a rule of a
+/// native type (which declares none) skips the three lookups.
+bool anvil_type_def_has_item_rules(anvil_type_def def);
 bool anvil_type_def_get_min_items(anvil_type_def def, long long *out);
 bool anvil_type_def_get_max_items(anvil_type_def def, long long *out);
 
