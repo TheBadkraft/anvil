@@ -289,8 +289,16 @@ anvil_document anvil_parse_value_fragment(const char *text, size_t length) {
 
    anvl_value value = NULL;
    if (ANVL_RES_OK != anvl_parse_value_fragment(doc, &value, &err_code)) {
-      handle->error = ANVIL_ERR_SYNTAX;
-      handle->error_detail = make_error_detail(ctx, ANVIL_ERR_SYNTAX, "<fragment>");
+      // The category is per pipeline phase (anvil_types.h). The shebang checks a fragment runs are the
+      // header phase, as in a document (HEADER); these four codes arise nowhere else in a fragment.
+      // Everything else is the body phase (SYNTAX).
+      bool header_phase = err_code == ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT ||
+                          err_code == ANVL_ERR_HEADER_ASL_NOT_SUPPORTED ||
+                          err_code == ANVL_ERR_PARSER_MULTIPLE_SHEBANG ||
+                          err_code == ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS;
+      anvil_err_code category = header_phase ? ANVIL_ERR_HEADER : ANVIL_ERR_SYNTAX;
+      handle->error = category;
+      handle->error_detail = make_error_detail(ctx, category, "<fragment>");
       return handle;
    }
 
