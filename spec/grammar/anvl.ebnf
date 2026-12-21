@@ -428,15 +428,19 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
  C01  A shebang whose three bytes are not aml/amp/asl, or that has fewer than
       five bytes before EOF ("#!", "#!am", "#!AML", "#! aml", "#!xyz"):
         2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1:1, dialect line ERROR.
-      (source.c:455-481; document.c:445-448.) No separator is ever needed
+      (source.c:455-481; document.c:448-451.) No separator is ever needed
       after a valid shebang (source.c:447-458, test_source.c SRC39).
  C02  "#!asl" in a build without AnvilScript (the default, WITH_ASL=0):
-        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED. (document.c:455-461.)
+        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, category HEADER, at the byte
+      after the shebang and its optional LF: "#!asl\nx:=1;" 2:1,
+      "#!aslx:=1;" and "#!asl\r\nx:=1;" 1:6. The same check refuses a
+      shebang-less .asl file (C27). (document.c:453-468.)
  C03  A second "#!" where a statement/header item could start, in a document
       that opened with a shebang: 2004 ANVL_ERR_PARSER_MULTIPLE_SHEBANG.
       A "#!" with no opening shebang (including one after a comment, or
       after the first statement): 2005 ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS.
-      (document.c:490-497; parser.c:609-626.) A "#!" inside an object body is
+      Category HEADER, except a 2005 after the first statement: SYNTAX.
+      (document.c:500-507; parser.c:609-626.) A "#!" inside an object body is
       not a shebang check: it is 4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT.
  C04  Dialect = shebang if present; else the hint from the file path; a
       buffer/stdin is AML. The hint (files.c:110-130 files_get_dialect_hint;
@@ -446,12 +450,14 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       (".AMP", ".txt", no "." at all) -> AML. A "." in a directory name
       counts only when what follows it, to the end of the path, is exactly
       one of those: "dir/a.amp" is AMP, "a.amp/f" is AML (the "extension" is
-      ".amp/f").
+      ".amp/f"), "dir.asl/x.anvl" is AML. A shebang always beats the hint:
+      "#!aml" in a .asl file is AML, "#!amp" in one is AMP. A .asl file
+      with no shebang is ASL, refused in the default build (C27).
 
  --- Header ----------------------------------------------------------------
  C05  An "include" word followed by a non-identifier-part is read as an
       include declaration only in the header. After a module attribute block:
-      4201 ANVL_ERR_INCLUDE_NOT_FIRST at the keyword (document.c:476-481,
+      4201 ANVL_ERR_INCLUDE_NOT_FIRST at the keyword (document.c:493-497,
       step 2 of the order of work). After the first statement, as a statement
       name: 4201 at the keyword (parser.c:1089-1094) in AML/ASL, raised while
       the BODY is parsed (step 4), so a missing include file (4204, step 3)
@@ -702,11 +708,22 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       arrays and tuples of scalars (the same min counts, trailing comma),
       comments, CR/LF, the fragment form. The same lexical rules apply.
  C27  ASL (shebang #!asl, or .asl). In the default build (WITH_ASL=0) the
-      shebang is 2012 (C02); an .asl file WITHOUT a shebang loads with dialect
-      ASL and parses exactly as AML (no core rule is ASL-gated apart from
-      function declarations). In a WITH_ASL=1 build, ONE extra statement form
-      attaches after the optional base/attributes where ":=" or "{" would
-      appear: name [base] [attrs] "(" params ")" "=>" "{" raw-body "}" ";"
+      shebang is 2012 (C02), and so is a .asl file WITHOUT a shebang (C04):
+        2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED at 1:1, category HEADER,
+        message "Document is AnvilScript by its '.asl' extension, but this
+        build of Anvil Native was compiled without AnvilScript support
+        (WITH_ASL=0)", whatever the file holds: empty, blank, a comment, a
+        valid or invalid body. The dump still prints dialect ASL. The check
+        runs after the shebang check (C01) and before every other header
+        check, so a comment-led "/*c*/#!aml" in a .asl file is 2012 at 1:1,
+        not the 2005 it is in an .anvl file. An included .asl file is
+        refused the same way: 2012, category INCLUDE, at 1:1 of the
+        included file (document.c:453-468, 518-524; BR-2612-anvl-parser-002,
+        owner decision O8). The extension test is exact: ".ASL" is AML.
+      In a WITH_ASL=1 build ASL parses as AML (no core rule is ASL-gated)
+      plus ONE extra statement form, a function declaration. It attaches
+      after the optional base/attributes where ":=" or "{" would appear:
+      name [base] [attrs] "(" params ")" "=>" "{" raw-body "}" ";"
       (parser.c:1039-1047, src/core/asl_parser.c:285-345); with a non-ASL
       dialect it is 3100. Without WITH_ASL that "(" is 2002. The body grammar
       and parameter list are out of scope here.
@@ -722,8 +739,12 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       are 3100 at 2:1, "#!amp\n[[1]]" is 4401 at 2:2, "#!amp\n[1,(2,3)]"
       4401 at 2:4, "#!amp\n@[1]" 4019 at 2:2. After the value a "#!" is
       leftover input: "1 #!aml" is 3100 at 1:3. "#" and "#x" start no value:
-      2003 at 1:1. (The error CATEGORY of 2011, 2012, 2004 and 2005 is 4 for
-      a fragment and 2 for a document; codes and positions agree.)
+      2003 at 1:1. Categories agree with a document's too (since
+      BR-2612-anvl-parser-003): 2011, 2012, 2004 and 2005 are HEADER (2),
+      and every other fragment error is SYNTAX (4). A fragment has no
+      statement, so its 2005 is the document's before-any-statement case
+      ("/*c*/#!aml\nx:=1;" HEADER at 1:6); a document's 2005 after a
+      statement is SYNTAX ("x:=1;\n#!aml" at 2:1).
  C36  Fragment comments: as in a document (C09). An unterminated "/*" is
       4016 at the opener wherever it is: "1 /*" 1:3, "1; /*" 1:4, "1 /*;"
       1:3, "{a:=1;} /*" 1:9, "/*" 1:1, "[1 /*" 1:4. Accepted: "/*c*/ 1",
