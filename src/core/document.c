@@ -430,6 +430,7 @@ static bool header_scan_attributes(module_document doc, anvl_err_code *err_code)
  * ----------------------------------------------------------------------- */
 anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
+   const char *asl_ext_message = NULL;
 
    if (out_err_code) {
       *out_err_code = err_code;
@@ -458,6 +459,11 @@ anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
    // hint itself.
    if (!WITH_ASL && Source.dialect(doc->source) == ANVL_DIALECT_ASL) {
       err_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
+      // No shebang: the extension made it ASL, so the stock message ("declares '#!asl'") would be wrong.
+      if (!Source.is_shebang(doc->source)) {
+         asl_ext_message = "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native "
+                           "was compiled without AnvilScript support (WITH_ASL=0)";
+      }
       goto error;
    }
 
@@ -509,7 +515,14 @@ error: {
    }
    if (doc && doc->source && err_code != ANVL_ERR_INVALID_ARGUMENT &&
        err_code != ANVL_ERR_MEMORY_ALLOC_FAILED) {
-      header_scan_set_error(doc, err_code);
+      if (asl_ext_message) {
+         if (doc->context) {
+            anvl_error_set_message(doc->context->errors, err_code, Source.line(doc->source),
+                                   Source.column(doc->source), doc->filepath, asl_ext_message, NULL);
+         }
+      } else {
+         header_scan_set_error(doc, err_code);
+      }
    }
    return ANVL_RES_ERR;
 }
