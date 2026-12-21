@@ -802,15 +802,15 @@ static void test_sch28_conflicting_constraints(void) {
    }
 }
 
-static void test_sch29_extension_keys_are_not_diagnostics(void) {
+static void test_sch29_unknown_rule_keys_are_diagnosed(void) {
    anvil_document doc = NULL;
    anvil_schema schema = diag_schema(
       "#!aml\n@[schema]\nname := { type := String; pooled := true; mask := \"***\"; };\n"
       "bare := { pooled := true; };\n", &doc);
    TestBit.is_not_null(schema, "SCH29: schema loaded");
    if (schema) {
-      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
-                           "SCH29: unknown rule keys and an untyped rule produce no diagnostics");
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH29: each unknown rule key is one diagnostic; an untyped rule is not");
       anvil_schema_dispose(schema);
    }
    if (doc) {
@@ -2260,8 +2260,8 @@ static void test_sch77_extension_keys(void) {
    anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
    TestBit.is_not_null(schema, "SCH77: schema loaded");
    if (schema) {
-      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema),
-                           "SCH77: extension keys are not diagnostics");
+      TestBit.is_equal_int(4, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH77: each extension key is an UNKNOWN_RULE_KEY diagnostic, and stays an extra");
       anvil_schema_field id = anvil_schema_find_field(schema, "id");
       TestBit.is_equal_int(2, (long long)anvil_schema_field_get_extra_count(id),
                            "SCH77: pooled and mask are the extras (type/required are not)");
@@ -3236,6 +3236,149 @@ static void test_sch109_conflicting_counts_wording(void) {
    }
 }
 
+
+// FR-2612-anvl-schema-001: an unknown rule key is a load diagnostic, never an error.
+static void unk_expect(anvil_schema schema, size_t index, const char *field, const char *key, const char *label) {
+   anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, index);
+   TestBit.is_not_null(d, label);
+   if (!d) {
+      return;
+   }
+   TestBit.is_equal_int(ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, anvil_schema_diagnostic_get_category(d), label);
+   char out[512] = {0};
+   anvil_schema_diagnostic_get_field(d, out, sizeof(out));
+   TestBit.is_true(strcmp(out, field) == 0, label);
+   anvil_schema_diagnostic_get_message(d, out, sizeof(out));
+   char want_field[128], want_key[128];
+   snprintf(want_field, sizeof want_field, "field '%s'", field);
+   snprintf(want_key, sizeof want_key, "'%s'", key);
+   TestBit.is_true(strstr(out, want_field) != NULL && strstr(out, "unknown rule key") != NULL &&
+                      strstr(out, want_key) != NULL, label);
+}
+
+static void test_sch110_unknown_code_is_appended(void) {
+   TestBit.is_equal_int(8, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, "SCH110: the new code is 8, after TYPE_REGISTRY");
+   TestBit.is_equal_int(7, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, "SCH110: existing codes keep their numbers");
+}
+
+static void test_sch111_top_level_unknown_key(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema("#!aml\n@[schema]\nf := { type := String; pattern := \"^a\"; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH111: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH111: one diagnostic");
+      unk_expect(schema, 0, "f", "pattern", "SCH111: UNKNOWN_RULE_KEY names the field and key");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch112_typo_next_to_real_key(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; requried := true; size := 3; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH112: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema),
+                           "SCH112: only the typo is diagnosed, not 'type' or 'size'");
+      unk_expect(schema, 0, "f", "requried", "SCH112: the typo is named");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch113_pattern_default_anyof_in_order(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\na := { type := String; pattern := \"^a\"; default := \"x\"; };\n"
+      "b := { anyOf := [ String, Numeric ]; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH113: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_diagnostic_count(schema), "SCH113: three diagnostics");
+      unk_expect(schema, 0, "a", "pattern", "SCH113: pattern, first");
+      unk_expect(schema, 1, "a", "default", "SCH113: default, second");
+      unk_expect(schema, 2, "b", "anyOf", "SCH113: anyOf, third, after the rule above");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch114_unknown_key_in_nested_and_items(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\n"
+      "o := { type := Object; fields := { a := { type := String; note := \"n\"; }; }; };\n"
+      "l := { type := Array; items := { type := String; cap := 3; }; };\n"
+      "m := { type := Array; items := { type := Object; fields := { z := { type := Numeric; cap := 1; }; }; }; };\n",
+      &doc);
+   TestBit.is_not_null(schema, "SCH114: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_diagnostic_count(schema), "SCH114: three diagnostics");
+      unk_expect(schema, 0, "o.a", "note", "SCH114: a nested fields rule is named by its path");
+      unk_expect(schema, 1, "l[]", "cap", "SCH114: an items rule is named a[]");
+      unk_expect(schema, 2, "m[].z", "cap", "SCH114: fields inside items");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch115_extras_stay_readable_and_validation_is_unchanged(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; pattern := \"^a\"; };\ng := { anyOf := [ String ]; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH115: the schema loads");
+   if (schema) {
+      TestBit.is_equal_int(2, (long long)anvil_schema_get_diagnostic_count(schema), "SCH115: both diagnosed");
+      anvil_schema_field f = anvil_schema_find_field(schema, "f");
+      TestBit.is_equal_int(1, (long long)anvil_schema_field_get_extra_count(f), "SCH115: pattern is still an extra");
+      char name[32] = {0};
+      anvil_schema_field_get_extra_name(f, 0, name, sizeof name);
+      TestBit.is_true(strcmp(name, "pattern") == 0, "SCH115: and readable by name");
+      TestBit.is_not_null(anvil_schema_field_get_extra_value(f, 0), "SCH115: and by value");
+      const char *data = "#!aml\nf := \"NOT-A-PATTERN\";\ng := true;\n";
+      anvil_document d = anvil_load_buffer(data, strlen(data));
+      TestBit.is_true(d && anvil_schema_validate(schema, d), "SCH115: validation is unchanged, nothing is enforced");
+      if (d) {
+         anvil_dispose(d);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
+static void test_sch116_known_keys_and_clean_schemas_have_no_unknown_key_diagnostic(void) {
+   anvil_document doc = NULL;
+   anvil_schema schema = diag_schema(
+      "#!aml\n@[schema]\nf := { type := String; required := true; nullable := true; integer := false; size := 1; "
+      "min := 1; max := 2; min_items := 1; max_items := 2; values := [a]; format := uuid; tag := t; "
+      "items := { type := String; }; fields := { a := { type := String; }; }; };\n", &doc);
+   TestBit.is_not_null(schema, "SCH116: the schema loads");
+   if (schema) {
+      size_t n = anvil_schema_get_diagnostic_count(schema);
+      for (size_t i = 0; i < n; i++) {
+         TestBit.is_true(anvil_schema_diagnostic_get_category(anvil_schema_get_diagnostic(schema, i)) !=
+                            ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,
+                         "SCH116: no known key is reported as unknown");
+      }
+      TestBit.is_equal_int(0, (long long)anvil_schema_field_get_extra_count(anvil_schema_find_field(schema, "f")),
+                           "SCH116: and none is an extra");
+      anvil_schema_dispose(schema);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("SCH01_valid_document", NULL, test_sch01_valid_document, th);
    TestBit.run_ex("SCH02_reject_non_schema_document", NULL,
@@ -3285,8 +3428,8 @@ int main(void) {
                   test_sch27_rule_not_object, th);
    TestBit.run_ex("SCH28_CONFLICTING_CONSTRAINTS", NULL,
                   test_sch28_conflicting_constraints, th);
-   TestBit.run_ex("SCH29_EXTENSION_KEYS_ARE_NOT_DIAGNOSTICS", NULL,
-                  test_sch29_extension_keys_are_not_diagnostics, th);
+   TestBit.run_ex("SCH29_UNKNOWN_RULE_KEYS_ARE_DIAGNOSED", NULL,
+                  test_sch29_unknown_rule_keys_are_diagnosed, th);
    TestBit.run_ex("SCH30_WELL_FORMED_FIXTURES_HAVE_NO_DIAGNOSTICS", NULL,
                   test_sch30_well_formed_fixtures_have_no_diagnostics, th);
    TestBit.run_ex("SCH31_REGISTRY_DIAGNOSTICS_PASS_THROUGH", NULL,
@@ -3451,6 +3594,15 @@ int main(void) {
    TestBit.run_ex("SCH107_TUPLE_ITEMS_FROM_TYPE", NULL, test_sch107_tuple_items_from_type, th);
    TestBit.run_ex("SCH108_TUPLE_KIND_FROM_TYPE", NULL, test_sch108_tuple_kind_from_type, th);
    TestBit.run_ex("SCH109_CONFLICTING_COUNTS_WORDING", NULL, test_sch109_conflicting_counts_wording, th);
+   TestBit.run_ex("SCH110_UNKNOWN_RULE_KEY_CODE_IS_APPENDED", NULL, test_sch110_unknown_code_is_appended, th);
+   TestBit.run_ex("SCH111_TOP_LEVEL_UNKNOWN_KEY", NULL, test_sch111_top_level_unknown_key, th);
+   TestBit.run_ex("SCH112_TYPO_NEXT_TO_REAL_KEY", NULL, test_sch112_typo_next_to_real_key, th);
+   TestBit.run_ex("SCH113_PATTERN_DEFAULT_ANYOF_IN_ORDER", NULL, test_sch113_pattern_default_anyof_in_order, th);
+   TestBit.run_ex("SCH114_UNKNOWN_KEY_IN_NESTED_AND_ITEMS", NULL, test_sch114_unknown_key_in_nested_and_items, th);
+   TestBit.run_ex("SCH115_EXTRAS_STAY_READABLE_VALIDATION_UNCHANGED", NULL,
+                  test_sch115_extras_stay_readable_and_validation_is_unchanged, th);
+   TestBit.run_ex("SCH116_KNOWN_KEYS_ARE_NOT_UNKNOWN", NULL,
+                  test_sch116_known_keys_and_clean_schemas_have_no_unknown_key_diagnostic, th);
 
    return TestBit.report();
 }

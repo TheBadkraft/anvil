@@ -249,6 +249,8 @@ typedef enum {
    ANVIL_SCHEMA_DIAG_TYPE_REGISTRY,           // passed through from the type registry the schema
                                               // built from its includes; see
                                               // anvil_schema_diagnostic_get_type_category
+   ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,        // a rule key the schema doesn't consume (a typo, or
+                                              // pattern/default/anyOf); kept as an extra
 } anvil_schema_diag_code;
 
 /**
