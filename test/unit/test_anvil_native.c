@@ -3182,6 +3182,29 @@ static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
    cleanup(dir, names, no_subs);
 }
 
+static void test_anv110_the_extension_refusal_is_at_1_1_whatever_leads_the_file(void) {
+   char dir[600];
+   TestBit.is_true(make_dir(dir, sizeof dir), "ANV110: dir");
+   put_at(dir, "w.asl", "\n\n  x := 1;\n");
+   put_at(dir, "b.asl", "   ");
+   size_t line = 0, col = 0;
+   anvl_err_code code = asl_ext_load(dir, "w.asl", &line, &col);
+#if !WITH_ASL
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code, "ANV110: whitespace-led is 2012");
+   TestBit.is_equal_int(1, (long long)line, "ANV110: whitespace-led at line 1");
+   TestBit.is_equal_int(1, (long long)col, "ANV110: whitespace-led at column 1");
+   line = col = 0;
+   code = asl_ext_load(dir, "b.asl", &line, &col);
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code, "ANV110: blank-only is 2012");
+   TestBit.is_equal_int(1, (long long)line, "ANV110: blank-only at line 1");
+   TestBit.is_equal_int(1, (long long)col, "ANV110: blank-only at column 1");
+#else
+   TestBit.is_equal_int(ANVL_ERR_NONE, (long long)code, "ANV110: loads with AnvilScript");
+#endif
+   const char *names[] = {"w.asl", "b.asl", NULL};
+   cleanup(dir, names, no_subs);
+}
+
 static void test_anv105_the_reported_case_is_2012_not_4020(void) {
    char dir[600];
    TestBit.is_true(make_dir(dir, sizeof dir), "ANV105: dir");
@@ -3429,5 +3452,7 @@ int main(void) {
                   test_anv108_a_shebang_beats_the_asl_extension, th);
    TestBit.run_ex("ANV109_an_included_asl_file_is_refused_too", NULL,
                   test_anv109_an_included_asl_file_is_refused_too, th);
+   TestBit.run_ex("ANV110_the_extension_refusal_is_at_1_1_whatever_leads_the_file", NULL,
+                  test_anv110_the_extension_refusal_is_at_1_1_whatever_leads_the_file, th);
    return TestBit.report();
 }
