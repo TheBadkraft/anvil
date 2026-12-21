@@ -59,6 +59,12 @@ struct anvil_type_def_t {
    size_t fields_len; // exact byte length of fields_text (it may contain NUL bytes)
    char *fields_text; // source text of `fields := { ... }` (copied), NULL if none - see
                       // anvil_type_def_fields_text
+   size_t items_len;  // exact byte length of items_text
+   char *items_text;  // source text of `items := { ... }` (copied), NULL if none (BR-2612-anvl-schema-003)
+   bool has_min_items;
+   long long min_items;
+   bool has_max_items;
+   long long max_items;
 };
 
 struct anvil_type_diagnostic_t {
@@ -287,6 +293,7 @@ struct type_issues {
    bool type_declared; // a `type :=` field was present
    char *type_text;    // its text (allocated), for the report; NULL if absent
    bool bad_size, bad_min, bad_max, bad_values, bad_fields, bad_nullable, bad_integer, bad_tag;
+   bool bad_items, bad_min_items, bad_max_items;
    // Which identifier-like values (a name or a true/false flag) contained a NUL byte: reported as
    // malformed, never truncated into a match.
    bool nul_type, nul_format, nul_tag, nul_nullable, nul_integer;
@@ -300,6 +307,10 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
    def->source = NULL;
    def->fields_text = NULL;
    def->fields_len = 0;
+   def->items_text = NULL;
+   def->items_len = 0;
+   def->has_min_items = def->has_max_items = false;
+   def->min_items = def->max_items = 0;
    def->nullable_declared = def->nullable = false;
    def->integer_declared = def->integer = false;
    def->tag = NULL;
@@ -396,6 +407,19 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
          } else {
             issues->bad_fields = true;
          }
+      } else if (strcmp(fname, "items") == 0) {
+         if (fval && anvil_value_get_type(fval) == ANVIL_VALUE_OBJECT) {
+            Allocator.dispose(def->items_text);
+            def->items_text = anvil_text_alloc_n(fval, &def->items_len); // may contain NULs
+         } else {
+            issues->bad_items = true;
+         }
+      } else if (strcmp(fname, "min_items") == 0) {
+         def->has_min_items = anvil_numeric_read_size(fval, &def->min_items);
+         issues->bad_min_items = !def->has_min_items;
+      } else if (strcmp(fname, "max_items") == 0) {
+         def->has_max_items = anvil_numeric_read_size(fval, &def->max_items);
+         issues->bad_max_items = !def->has_max_items;
       }
       Allocator.dispose(fname);
    }
@@ -548,6 +572,24 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
                   "type '%s': 'fields' must be an object of field rules; treated as not declared",
                   def->name);
       }
+      if (issues.bad_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'items' must be a field rule object; treated as not declared", def->name);
+      }
+      if (issues.bad_min_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'min_items' is not a non-negative integer; treated as not declared",
+                  def->name);
+      }
+      if (issues.bad_max_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'max_items' is not a non-negative integer; treated as not declared",
+                  def->name);
+      }
+      if (def->has_min_items && def->has_max_items && def->min_items > def->max_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS, def->name, src,
+                  "type '%s': 'min_items' is greater than 'max_items'; no value can satisfy it", def->name);
+      }
       if (issues.bad_values) {
          add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES, def->name, src,
                   "type '%s': 'values' must be an array of labels", def->name);
@@ -575,6 +617,7 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
       Allocator.dispose(def->name);
       Allocator.dispose(def->source);
       Allocator.dispose(def->fields_text);
+      Allocator.dispose(def->items_text);
       Allocator.dispose(def->tag);
       Allocator.dispose(def);
    }
@@ -724,6 +767,7 @@ void anvil_type_registry_dispose(anvil_type_registry reg) {
             Allocator.dispose(def->name);
             Allocator.dispose(def->source);
             Allocator.dispose(def->fields_text);
+            Allocator.dispose(def->items_text);
             Allocator.dispose(def->tag);
             Allocator.dispose(def->format);
          }
@@ -1081,30 +1125,35 @@ const char *anvil_type_def_format(anvil_type_def def) {
    return d ? d->format : NULL;
 }
 
-// BR-2612-anvl-schema-003 stubs: a type definition does not carry items or counts yet, and a
-// registry has no warnings yet.
 const char *anvil_type_def_items_text(anvil_type_def def) {
-   (void)def;
-   return NULL;
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d ? d->items_text : NULL;
 }
 
 size_t anvil_type_def_items_length(anvil_type_def def) {
-   (void)def;
-   return 0;
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d && d->items_text ? d->items_len : 0;
 }
 
 bool anvil_type_def_get_min_items(anvil_type_def def, long long *out) {
-   (void)def;
-   (void)out;
-   return false;
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   if (!d || !out || !d->has_min_items) {
+      return false;
+   }
+   *out = d->min_items;
+   return true;
 }
 
 bool anvil_type_def_get_max_items(anvil_type_def def, long long *out) {
-   (void)def;
-   (void)out;
-   return false;
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   if (!d || !out || !d->has_max_items) {
+      return false;
+   }
+   *out = d->max_items;
+   return true;
 }
 
+// BR-2612-anvl-schema-003 stub: a registry has no warnings yet.
 size_t anvil_type_registry_get_warning_count(anvil_type_registry reg) {
    (void)reg;
    return 0;
