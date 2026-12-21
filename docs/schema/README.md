@@ -133,8 +133,14 @@ data document yourself and check `anvil_has_errors` before validating it.
 ### Rules
 
 - **Shape.** An `Object` rule carries `fields := { name := { <rule> }; ... }`; an `Array` rule
-  carries `items := { <rule> }` for every element, plus `min_items` and `max_items`. Rules nest to
-  any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
+  carries `items := { <rule> }` for every element, plus `min_items` and `max_items`. A `Tuple`
+  rule takes the same three keys and enforces them the same way: `items` is checked against every
+  element (violations at `name[i]`) and the counts against the tuple's length (`ITEM_COUNT`, with
+  the message "tuple has fewer items than min_items" or "tuple has more items than max_items").
+  `{ type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }` is a numeric
+  triple. Every element shares one rule; a type per position is not supported. A tuple has two
+  elements at least, so a count below 2 can never be met. `items` is a rule object, never a bare
+  type name. A rule with no `type` ignores tuples as before. Rules nest to any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
   that references it. A schema is closed: a data field the schema does not declare is an
   `UNKNOWN_FIELD` violation, at every depth. Violations name the full path, for example
   `links[2].target`; a top-level field is just its name.
@@ -222,7 +228,7 @@ accessors report each rule's effective settings: its kind, the `type :=` as writ
 left out filled in from its `types.X`. A constraint getter returns whether it was actually
 declared, not a default, so a rule with no `min` and one whose `min` is 0 are distinguishable.
 Nested rules are reached through `get_nested` / `find_nested` (an Object's `fields`) and
-`get_items` (an Array's element rule).
+`get_items` (an Array's or Tuple's element rule).
 
 **Extension keys.** A rule key the schema does not consume (a consumer's own annotation, such as
 FlyWire's `pooled` or `mask`) is never a diagnostic. It is exposed as an extra

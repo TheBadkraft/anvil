@@ -91,7 +91,7 @@ Every type definition's `type :=` field names one of seven native primitives, or
 | `Blob` | A backtick blob only; may require a tag with `tag := png;` |
 | `Bool` | A boolean value |
 | `Object` | A nested object shape |
-| `Tuple` | A fixed tuple shape |
+| `Tuple` | A tuple; a schema rule may bound its length with `min_items` / `max_items` and type every element with `items`, as for `Array` (no per-position types) |
 | `Array` | A variable-length array |
 | `enum` | An engine-understood enumeration — see below |
 
