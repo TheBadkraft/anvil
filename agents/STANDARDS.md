@@ -77,6 +77,18 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      - The RED needs no newly failing test when it corrects at least one; it may add new failing tests as usual,
        and those must fail on an assertion. A RED that corrects nothing keeps the old rules.
      - The notes and the pass record (`corrections`: commit, tests, reason) list every correction for the reviewer.
+     - **A real ruling is required.** Section 3 item 4 applies: decide which side is wrong, the test or the code. A correction
+       is for a test a ruling on the merits found wrong (by the repo owner, the spec or the ticket's owner). `Reason:` must cite
+       that ruling (who, where), never convenience: "the code passes now" is not a reason.
+     - **One name, one test.** Name each test. A name that covers several pending tests (a test file path, a Java class name)
+       is refused with "name each test".
+     - **No collateral.** A test that passed at the parent must still exist and still pass, and the RED may change only the
+       test files that hold the corrected tests (it may add new test files). The checker sees outcomes, not intent, so a
+       passing test weakened inside a corrected test's own file is for the reviewer to read in the diff.
+     - **Where it is read.** `[corrects: ...]` and `Reason:` are read only from the subject line and the trailer paragraphs (the
+       final paragraph, plus the one before it when the final one is only `Co-Authored-By` / `Signed-off-by` lines). Earlier body
+       text never declares a correction, so a literal example in prose is harmless. `[tests: ...]` is unchanged: it is read
+       anywhere in the message, so do not write a literal `[tests: ...]` example in a commit message.
      Example:
      ```
      BWS-12: RED. negative inflate is valid [corrects: Inflate_rejects(-1), Inflate_rejects(-2)]
