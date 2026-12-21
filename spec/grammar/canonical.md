@@ -220,7 +220,7 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H12 | `x@[k=1 b=2]:=1;` | **ok, SILENT**: **one** attribute `k`, `raw="1 b=2"` | An attribute value is raw text up to the next `,` or `]` (`attr-raw`); a missing comma is not detected (O6). Compare `@[a b]`, two keys, which is 3014 |
 | H13 | `x@[k=1 // note\n, j]:=1;` | ok: `k` has `raw="1 // note"`, `j` is a flag | There are no comments inside the raw value |
 | H14 | `x@[k=//v\n]:=1;` | **ok, SILENT**: `k` is a **flag** (`raw=""`) | A comment right after `=` is skipped and swallows `v`. `x@[k=//v]:=1;` is 3100 at 1:14. `x@[k=/*c*/v]:=1;` is ok, `raw="v"`. `x@[k=a//b]:=1;` keeps `raw="a//b"` |
-| H15 | `x:=@`abc`;` | error **4019** at 1:5 | `@` followed directly by a backtick is not an untagged blob; write the bare backtick pair, or give a tag (`x:=@t`abc`;` is ok). `x:=@ `a`;` is 4019 too; `x:=@t\n`a`;` is 5005 |
+| H15 | `x:=@`abc`;` | error **4019** at 1:5 | `@` followed directly by a backtick is not an untagged blob; write the bare backtick pair, or give a tag (`x:=@t`abc`;` is ok). `x:=@ `a`;` is 4019 too; `x:=@t\n`a`;` is 5005. A value fragment is the same since BR-2612-anvl-parser-001: `@`abc`` is 4019 at 1:2 |
 | H16 | `x:=a@b;`, ``x:=a`b`;``, `x:=1@t`b`;` | error **4021** at 1:5 | A bare word or number run into `@` or a backtick is an error, not a terminator. Put a `,` or `;` before it |
 | H17 | `x:=//host/share;` | ok: BARE `//host/share` | After `:=` a `//` is not a comment (C13). Inside a collection `//` **is** a comment: `x:=[//host/share];` is 3008 at 1:19 (the comment eats `];`), and `x:=[//host/share\n,1];` is 2003 at 2:1 |
 | H18 | `x:=[];` | error **4009** | Empty array |

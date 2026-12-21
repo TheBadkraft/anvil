@@ -20,7 +20,7 @@ relaxing the reader.
 | File | Content |
 |---|---|
 | `anvl.ebnf` | The grammar: lexerless productions, each citing the parser function and line it came from, and the numbered constraints (C-numbers) that carry the exact error codes. |
-| `README.md` | This file: authority, notation, scope, rule-to-case map, corpus gaps, change process, open questions. |
+| `README.md` | This file: authority, notation, scope, rule-to-case map, corpus gaps, change process, owner decisions. |
 | `canonical.md` | Equivalence levels (L1/L2/L3), the canonical readable form, the shortest form, and the hazards of compacting or hand-writing. Every example in it was run through `anvil-dump`. |
 
 ## 4. Notation
@@ -104,12 +104,12 @@ Line numbers are those of `f1eadcf`.
 | 33 | `array` | pf:1567-1677 | `grammar/coll_array_two.anvl`, `grammar/coll_array_trailing_comma.anvl`, `grammar/coll_array_newlines.anvl`, `grammar/coll_array_comments.anvl`, `grammar/coll_array_nested.anvl`, `grammar/coll_array_mixed.anvl` | `grammar/coll_array_empty.anvl` (4009), `grammar/coll_array_missing_comma.anvl` (3007), `grammar/coll_array_leading_comma.anvl` (2003), `grammar/coll_array_double_comma.anvl` (2003), `coverage/errors/array_unclosed_eof.anvl` (3007), `grammar/coll_array_close_only.anvl` (2003) | comment glued to element (`[1/*c*/,2]`, `[1//c\n,2]`): **GAP G13** |
 | 34 | `tuple` | pf:1567-1696 | `grammar/coll_tuple_two.anvl`, `grammar/coll_tuple_three.anvl`, `grammar/coll_tuple_trailing.anvl`, `grammar/coll_tuple_nested.anvl` | `grammar/coll_tuple_empty.anvl` (3012), `grammar/coll_tuple_one.anvl` (3013), `grammar/coll_tuple_one_comma.anvl` (3013), `grammar/coll_tuple_missing_comma.anvl` (4006), `coverage/errors/tuple_empty_element_double.anvl` (4007), `coverage/errors/tuple_unclosed_after_comma.anvl` (3009) | |
 | 35 | `object-value` | pf:1701-1717 | `grammar/coll_object_one.anvl` (`x := { ... };`) | `grammar/coll_object_empty.anvl` (3010) | |
-| 36 | `fragment`, `f-value`, `f-scalar`, `f-open` | pf:474-536 | `unit/value_fragment_L208.frag`, `coverage/errors/frag_at_digit_bare.frag` (`@2`, a BARE: the `@` form, C37, O13), `grammar/num_*.frag`, `coverage/nesting/fragment_array_256.frag` | `unit/value_fragment_L114.frag` (2010), `coverage/errors/tuple_empty_element.frag` (4007), `coverage/errors/tuple_unclosed.frag` (3009), `coverage/numbers/bound_dot_eof.frag` (5009) | the shebang forms of a fragment (`#!aml\n[1,2]` ok, `#!amp\n{a:=1;}` 3100, `#!xyz[1]` 2003): **GAP G19** |
+| 36 | `fragment`, `f-value` | pf:474-570 | `unit/value_fragment_L208.frag`, `grammar/num_*.frag`, `coverage/nesting/fragment_array_256.frag`, `coverage/errors/frag_shebang_aml_array.frag` | `unit/value_fragment_L114.frag` (2010), `coverage/errors/tuple_empty_element.frag` (4007), `coverage/errors/tuple_unclosed.frag` (3009), `coverage/numbers/bound_dot_eof.frag` (5009), `coverage/errors/frag_shebang_unknown.frag`, `frag_shebang_short.frag` (2011), `frag_shebang_asl.frag` (2012), `frag_shebang_second.frag` (2004), `frag_shebang_after_comment.frag` (2005), `frag_shebang_after_value.frag` (3100) | |
 | 37 | `amp-document`, `amp-statement`, `amp-value`, `amp-array`, `amp-tuple` | pf:943, 967, 1004, 1125, 1134, 1592; df:297, 221 | `coverage/errors/amp_no_shebang_ok.amp`, `coverage/errors/amp_tuple_not_allowed.amp` (parses: name is historical), `grammar/doc_shebang_amp.anvl` | `coverage/errors/amp_object_not_allowed.amp` (3100), `coverage/errors/amp_varref_not_allowed.amp` (3100), `coverage/errors/amp_array_of_array.amp` (4401), `coverage/errors/amp_include_not_allowed.amp` (4202), `unit/body_amp_L784.anvl` (3100, attrs), `unit/body_amp_L674.anvl` (3100, base), `unit/body_amp_L697.anvl` (3100, block form), `coverage/errors/amp_import_not_allowed.amp` (4003) | tuple/object *inside an AMP array* (4401 for `(`, `{`): **GAP G9**; module attr in AMP: **GAP G9** |
-| 38 | `FS` | pf:474-536; sf:556-566 | - | - | an unterminated `/*` accepted in a fragment (`1 /*`), rejected before a value or in a collection: **GAP G19** (O12) |
-| 39 | `f-blob`, `f-recovered`, `keyword-word` | pf:1397-1442, 1468-1513 | `coverage/errors/frag_at_digit_bare.frag` (`@2`) | `@ 1` (4019), `@a` (5005): **GAP G20** | `@`a``, `@709.7154`, `@1`, `@[1]`, `include[1]` accepted (C37, C38, O13, O14): **GAP G20** |
-| 40 | `f-array`, `f-tuple`, `f-object`, `f-nested-statement` | pf:1567-1650, 850-902 | `coverage/nesting/fragment_array_256.frag`, `coverage/nesting/fragment_object_100.frag` | `coverage/errors/tuple_unclosed.frag` (3009) | `@` forms inside a collection or object field (`[@1]`, `{a:=@1;}`): **GAP G20** |
-| 41 | `fa-value`, `fa-array`, `fa-tuple`, `fa-recovered` (`#!amp` fragments) | pf:1587-1593 | - | - | **GAP G19** (no AMP fragment case) |
+| 38 | `S` in a fragment | pf:474-570; sf:556-566 | `coverage/errors/frag_comment_terminated_before_value.frag` | `coverage/errors/frag_comment_unterminated_after_value.frag`, `..._after_semicolon.frag`, `..._after_object.frag`, `..._before_value.frag`, `..._in_array.frag` (4016) | |
+| 39 | `blob`, `bare-word` in a fragment (`@` and keyword words) | pf:1397-1442, 1468-1513 | - | `coverage/errors/frag_at_digit_bare.frag` (`@2`), `frag_at_digit_one.frag`, `frag_at_bare_decimal.frag`, `frag_at_blank_digit.frag`, `frag_at_untagged_blob.frag`, `frag_at_array.frag`, `frag_at_tuple.frag`, `frag_at_object.frag` (4019), `frag_at_keyword_array.frag` (5005), `frag_keyword_array.frag`, `frag_keyword_blank_array.frag`, `frag_keyword_tuple.frag`, `frag_keyword_object.frag` (4018) | |
+| 40 | `f-array`, `f-tuple`, `f-object`, `f-nested-statement` | pf:1567-1650, 850-902 | `coverage/nesting/fragment_array_256.frag`, `coverage/nesting/fragment_object_100.frag` | `coverage/errors/tuple_unclosed.frag` (3009), `coverage/errors/frag_at_in_array.frag`, `frag_at_in_object.frag` (4019), `frag_keyword_in_object.frag` (4018) | |
+| 41 | `amp-value` in a fragment (`#!amp`) | pf:1587-1593 | `coverage/errors/frag_shebang_amp_array.frag` | `coverage/errors/frag_shebang_amp_object.frag` (3100), `frag_shebang_amp_nested.frag` (4401) | |
 
 ### 6.2 Constraints
 
@@ -141,20 +141,20 @@ Line numbers are those of `f1eadcf`.
 | C24 | stray control byte -> 5001 | pf:1721-1729, 326 | `grammar/doc_nul_in_comment.anvl` (NUL in a comment is fine) | `grammar/doc_nul_in_body.anvl` (5001), `coverage/errors/char_control_value.anvl`, `char_control_object_key.anvl`, `char_control_statement_start.anvl`, `char_control_after_name.anvl`, `char_nul_value.anvl`, `char_del_value.anvl` (5001) | |
 | C26 | AMP profile (3100, 4401, 4202) | see row 37 | rows 37 | rows 37 | G9 |
 | C27 | ASL attach (WITH_ASL only) | pf:1039-1047; asl_parser.c:285-345 | - | `grammar/doc_function_decl.anvl` (2002 in a non-ASL build) | ASL build is not in the corpus (corpus is made by WITH_ASL=0 native) |
-| C30 | first error wins (in the order of work: loader, then root body, then resolver) / attribute decode is a trial / a fragment reports its first *recorded* error, even one the parser carried on past (4016, 4019, 4018) | pf:1721-1758; pf:338-398; pf:456-466 | `grammar/attr_bad_number.anvl` | fragment rule: **GAP G22** (``@`a` 5`` 4019 at 1:2; ``[@`a`,$a]`` 4019 at 1:3) | |
+| C30 | first error wins (in the order of work: loader, then root body, then resolver) / attribute decode is a trial / an error recorded and carried on past (4016, 4019, 4018) still rejects and is the one reported, in a fragment too | pf:1721-1758; pf:338-398; pf:456-466, 534 | `grammar/attr_bad_number.anvl` | `coverage/errors/frag_first_error_blob_then_number.frag`, `frag_first_error_blob_then_varref.frag`, `frag_first_error_blob_double_semicolon.frag`, `frag_first_error_at_then_varref.frag` (4019), `frag_first_error_keyword_then_token.frag` (4018) | |
 | C31 | glue: comment cannot follow a number/bare word | pf:1338; sf:360; pf:1161 | `coverage/errors/many_statements.anvl` | `coverage/numbers/bound_slash_comment.anvl` (4017, `1/* c */;`) | `[1/*c*/,2]` (3007), `[1//c\n,2]` (parses as bare): **GAP G13** |
 | C33 | nested statement-start errors (3001, 4002, 4011, 3004) | pf:293-316 | - | `coverage/errors/object_key_missing_after_field.anvl`, `object_key_missing_assign.anvl` (3001), `object_key_attribute_block.anvl`, `object_key_numeric.anvl` (4002), `coverage/errors/attr_not_a_bracket_nested.anvl` (4011) | |
 | C34 | stray `;` (2001) | pf:1071-1073 | - | `grammar/doc_double_semicolon.anvl`, `grammar/doc_lone_semicolon.anvl` (2001) | |
-| C35 | fragment shebang: `#!aml`/`#!asl` consumed, `#!amp` selects AMP (3100 object/`$`, 4401 nested element), other `#!` is 2003 | sf:431-490; pf:474-536 | - | - | **GAP G19** (checked with the dump tool: `#!aml\n[1,2]` ok, `#!amp\n{a:=1;}` 3100 at 2:1, `#!xyz[1]` 2003 at 1:1, `#!asl\n[1]` ok) |
-| C36 | fragment comments: an unterminated `/*` is accepted after the value (O12), 4016 before a value or in a collection | sf:556-566; pf:474-536 | - | - | **GAP G19** (`1 /*` ok, `1; /*` ok, `/*` 4016 at 1:1, `[1 /*` 4016 at 1:4) |
-| C37 | fragment `@` forms: `@`a``, `@709.7154` (BARE), `@1`, `@[1]` accepted; `@ 1` 4019 (O13) | pf:1397-1442, 1197-1225, 1110-1142 | `coverage/errors/frag_at_digit_bare.frag` (`@2`, a BARE) | **no case** | **GAP G20** for the rest (checked with the dump tool: ``@`a` `` ok, `@709.7154` ok, `@ 1` 4019 at 1:2, `@a` 5005) |
-| C38 | fragment keyword then bracket: `include[1]` is the array `[1]` (O14); `include [1]` is 4018 | pf:1497-1503, 1110-1142 | - | - | **GAP G20** |
-| C39 | fragment rest: empty 2003, varref 2010, trailing text 3100, own depth counter (codes hold only when no ignored error was recorded earlier, C30) | pf:474-536 | `coverage/nesting/fragment_array_256.frag` | `unit/value_fragment_L114.frag` (2010), `nesting_limit/fragment_array_257.frag` and `fragment_*_257` (4023) | empty input and trailing text: **GAP G19** |
+| C35 | fragment shebang: the document's checks and codes (2011, 2012, 2004, 2005); `#!amp` selects AMP (3100 object/`$`, 4401 nested element) | pf:487-508; sf:431-490 | `coverage/errors/frag_shebang_aml_array.frag`, `frag_shebang_amp_array.frag` | `coverage/errors/frag_shebang_unknown.frag`, `frag_shebang_short.frag` (2011), `frag_shebang_asl.frag` (2012), `frag_shebang_second.frag` (2004), `frag_shebang_after_comment.frag` (2005), `frag_shebang_after_value.frag` (3100), `frag_shebang_amp_object.frag` (3100), `frag_shebang_amp_nested.frag` (4401) | error category is 4 in a fragment, 2 in a document (codes and positions agree) |
+| C36 | fragment comments: as a document; an unterminated `/*` is 4016 at the opener wherever it is | pf:534; sf:556-566 | `coverage/errors/frag_comment_terminated_before_value.frag` | `coverage/errors/frag_comment_unterminated_*.frag` (4016, five cases) | |
+| C37 | fragment `@`: as a document (4019, 5005, 4021) | pf:1397-1442, 534 | - | `coverage/errors/frag_at_*.frag` (4019; `frag_at_keyword_array.frag` 5005) | |
+| C38 | fragment keyword words: 4018 at the byte after the word, whatever follows | pf:1497-1503, 534 | - | `coverage/errors/frag_keyword_*.frag` (4018) | |
+| C39 | fragment rest: empty 2003; after the value a recorded error first, then trailing text 3100, then varref 2010; own depth counter | pf:525-570 | `coverage/nesting/fragment_array_256.frag` | `unit/value_fragment_L114.frag` (2010), `nesting_limit/fragment_array_257.frag` and `fragment_*_257` (4023), `coverage/errors/frag_shebang_after_value.frag` (3100) | empty input: dump tool only (`""` 2003 at 1:1) |
 
 Constraint ids C25, C28, C29, C32 were never allocated (numbering is stable with the `.ebnf` comments; no rule is missing).
 
-**Counts**: 73 productions (41 numbered rows above group related ones), 35 constraints (C01-C24, C26, C27, C30, C31, C33-C39).
-**GAP groups**: 22 (G1-G22, section 7); rows carrying a GAP: 9 (SL/value-on-line), 13, 15, 17, 19, 21, 22,
+**Counts**: 61 productions (41 numbered rows above group related ones), 35 constraints (C01-C24, C26, C27, C30, C31, C33-C39).
+**GAP groups**: 22 ids (G1-G22, section 7; G20 and G22 closed, G19 narrowed); rows carrying a GAP: 9 (SL/value-on-line), 13, 15, 17, 19, 21, 22,
 27, 31, 32, 33, 37, and constraints C02, C03, C04, C05, C06, C08, C12, C13, C14, C19, C20, C31.
 
 ### 6.3 Positions and categories of the post-parse errors (confirmed by an independent verifier)
@@ -195,10 +195,10 @@ Each id is a missing must-parse or must-fail case. The Rivet tickets that add th
 | G16 | `#!` inside an object body (4002) | C03 |
 | G17 | Minified nested forms: nested base 4022, `@[..]` inside an object 4002, block-form field without `;` | C12, C33 |
 | G18 | An unterminated `/*` at the S sites that have no case yet: right after `=` in an attribute (`x@[k=/*]:=1;`, `x@[k=/*e]:=1;`), after a name, after a base, after a key | `S`, C08, C09 |
-| G19 | Value fragment: the shebang (`#!aml\n[1,2]` ok, `#!amp\n{a:=1;}` 3100, `#!xyz[1]` 2003), an unterminated `/*` (`1 /*` ok, `/*` 4016), empty input 2003, trailing text 3100, an AMP fragment | `fragment`, `FS`, `fa-*`, C35, C36, C39, O12, O15 |
-| G20 | Value fragment `@` and keyword forms: `@`a`` ok, `@709.7154` ok, `@1` ok (only `@2` has a case), `@[1]` ok, `@ 1` 4019, `include[1]` ok, `include [1]` 4018; the same inside a collection or object field | `f-blob`, `f-recovered`, C37, C38, O13, O14 |
+| G19 | Value fragment: empty or blank input (2003 at EOF). The shebang, comment, trailing-text and AMP cases were added with BR-2612-anvl-parser-001 (`coverage/errors/frag_*.frag`) | `fragment`, C39 |
+| G20 | Closed by BR-2612-anvl-parser-001: `coverage/errors/frag_at_*.frag`, `frag_keyword_*.frag` | C37, C38 |
 | G21 | A missing include file masking a body error of the root (`include"nope.anvl";x=;` is 4204 at 1:1; with the file present 2002) and a root error masking an included document's error | order of work, C05, C06, C30 |
-| G22 | A rejected fragment reporting an earlier ignored error (``@`a` 5`` is 4019 at 1:2, ``[@`a`,$a]`` 4019 at 1:3, `include[1] x` 4018 at 1:8) | C30 (fragment rule), C39 |
+| G22 | Closed by BR-2612-anvl-parser-001: `coverage/errors/frag_first_error_*.frag` | C30, C39 |
 
 ## 8. Change process
 
@@ -212,24 +212,26 @@ For every ticket that touches the grammar (bug fix, enhancement or feature):
 4. Update the cited parser line numbers (`pf:`, `sf:`, `df:` and the `file:line` citations in `anvl.ebnf`) when they move.
 5. The ports (anvil.js, anvil.py, anvil.java) inherit every new case through the shared conformance corpus.
 
-## 9. Open questions for the owner
+## 9. Owner decisions (2026-12-20)
 
-These are pending the owner's decision, through the Engineer. The grammar encodes what the parser does until they are decided.
+The owner ruled on all fifteen items, through the Engineer, under "we provide the primitives, not the policy": ANVL is not
+fragile, and garbage in gives garbage out. The grammar encodes what the parser does; where a decision changes the parser, the
+grammar changes in the same branch as the fix (section 8).
 
-| Id | Question |
-|---|---|
-| O1 | `@` directly followed by a backtick is 4019, but the language reference calls the tag optional there |
-| O2 | 4020 from the parser (syntax category, at the value) vs the reference (resolve category, at the base name) |
-| O3 | 4016: reported at EOF in the header, where the comment opens in the body |
-| O4 | The value must start on the `:=` line (newline after `:=` is 2003); undocumented |
-| O5 | A comment glued to a number or bare word silently becomes part of the word |
-| O6 | Comments inside attribute blocks: skipped around the key and `=`, kept inside the raw value; `@[k=1 b=2]` is one attribute |
-| O7 | `include := 1;` before any statement is 3100, not 4003 |
-| O8 | Dialect gating is AMP only; ASL parses as AML; the dialect matrix is stale |
-| O9 | AMP also refuses `$`, block form, nested elements and module attributes; the reference omits them |
-| O10 | The file-extension dialect hint is exact and case-sensitive |
-| O11 | The last field of an object still needs its `;` (`{x:=1}` is 4017) |
-| O12 | A value fragment accepts an unterminated `/*` (`1 /*`, `1; /*`) where a document gives 4016: the fragment path never checks the errors recorded while skipping (`parse_source` does, parser.c:646-653) |
-| O13 | A value fragment accepts `@` forms that a document refuses: `` @`a` `` (an untagged blob), `@709.7154` and `@1` (BARE), `@[1]` (an array); `@ 1` is 4019. Cause: the recorded 4019 is not checked, and `parse_blob_literal` consumes `@` and the tag without restoring the position, so the rest is read as a bare word or a collection. `coverage/errors/frag_at_digit_bare.frag` (`@2`) is a corpus case. O1 applies to documents only |
-| O14 | A value fragment accepts a keyword word glued to a bracket (`include[1]`, `vars(1,2)`, `import{a:=1;}`) as the collection; with a blank (`include [1]`) it is 4018. Same cause as O12: 4018 is recorded, the word is consumed, the bracket is read |
-| O15 | A value fragment never runs the header scan: `#!asl` is accepted (a document gives 2012), and an invalid or short shebang is 2003 at the `#`, not 2011; `#!amp` makes the fragment AMP (3100 for `{` and `$`, 4401 for a nested element) |
+| Id | Finding | Decision |
+|---|---|---|
+| O1 | `@` directly followed by a backtick is 4019, but the language reference calls the tag optional there | Parser kept; docs corrected |
+| O2 | 4020 from the parser (syntax category, at the value) vs the reference (resolve category, at the base name) | Parser kept; docs corrected |
+| O3 | 4016: reported at EOF in the header, where the comment opens in the body | Parser kept; docs corrected |
+| O4 | The value must start on the `:=` line (newline after `:=` is 2003); undocumented | Kept; documented and pinned with corpus cases (FR-2612-anvl-conformance-006) |
+| O5 | A comment glued to a number or bare word silently becomes part of the word | Kept; documented and pinned with corpus cases (FR-2612-anvl-conformance-006) |
+| O6 | Comments inside attribute blocks: skipped around the key and `=`, kept inside the raw value; `@[k=1 b=2]` is one attribute | Kept; documented and pinned with corpus cases (FR-2612-anvl-conformance-006) |
+| O7 | `include := 1;` before any statement is 3100, not 4003 | Parser kept; docs corrected |
+| O8 | Dialect gating is AMP only; ASL parses as AML; the dialect matrix is stale | A shebang-less `.asl` file in a build without AnvilScript will be 2012 (BR-2612-anvl-parser-002, in progress); C04 changes when it lands |
+| O9 | AMP also refuses `$`, block form, nested elements and module attributes; the reference omits them | Parser kept; docs corrected |
+| O10 | The file-extension dialect hint is exact and case-sensitive | Parser kept; docs corrected |
+| O11 | The last field of an object still needs its `;` (`{x:=1}` is 4017) | Parser kept; docs corrected |
+| O12 | A value fragment accepted an unterminated `/*` (`1 /*`) where a document gives 4016 | Fragments are as strict as documents: **done** (BR-2612-anvl-parser-001, merged in c481bec); 4016 now (C36) |
+| O13 | A value fragment accepted `@` forms a document refuses (`` @`a` ``, `@709.7154`, `@1`, `@[1]`) | **Done** (c481bec): 4019 / 5005 as in a document (C37) |
+| O14 | A value fragment accepted a keyword word glued to a bracket (`include[1]`) as the collection | **Done** (c481bec): 4018 as in a document (C38) |
+| O15 | A value fragment never ran the header scan (`#!asl` accepted, a bad shebang 2003) | **Done** (c481bec): 2011, 2012, 2004, 2005 as in a document (C35) |
