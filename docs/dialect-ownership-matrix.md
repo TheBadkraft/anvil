@@ -41,13 +41,14 @@ The ownership rows above are the policy. This is what the parser enforces now (t
   the full list is in the language reference, section 11).
 - **`import` and `vars` are reserved words in every dialect.** The core parser refuses them as names and as bare values (4003,
   4018) whatever the dialect. The ASL ownership of `import`, `vars`, interpolation and dynamic `$` is design, not enforcement.
-- **ASL needs AnvilScript.** `#!asl` in a build without AnvilScript (the default) is 2012. In a build with it, the one extra
+- **ASL needs AnvilScript.** `#!asl`, or a file named `*.asl` with no shebang, in a build without AnvilScript (the default) is 2012
+  (`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`), found when the header is scanned, before any statement is read, at the start of the
+  file (1:1) for the extension. A shebang beats the extension, so `#!aml` in a `.asl` file is AML and loads. Only the file's own
+  extension counts, and it is case-sensitive: `dir.asl/x.anvl` and `x.ASL` are AML. An included `.asl` file is refused the same
+  way. In a build with AnvilScript, the one extra
   statement form is the function declaration `name (params) => { body };`; with any other dialect it is 3100.
 - **Shebang, then extension, then AML.** The hint is the text after the last `.` of the whole path, compared exactly and
   case-sensitively: `.amp`, `.asl`, `.aml`, `.anvl`; anything else (`.AMP`, `.txt`, no `.`) is AML, and so is a buffer.
-- **Changing (BR-2612-anvl-parser-002):** a file named `*.asl` with no shebang is today read as ASL and parses as AML in a build
-  without AnvilScript, with no error. It will be refused in those builds, as the shebang is. This is not the intended behaviour,
-  only the current one.
 
 ## Implementation Guardrails
 

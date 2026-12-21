@@ -83,7 +83,7 @@ included document does not change it):
    tree never carries it).
 
 So a dump can say `status error` with `dialect AML` (the usual syntax error), with `dialect AMP`, with `dialect
-ASL` (native built without AnvilScript refuses `#!asl` with `error code=2012`, and the line still says `ASL`), or
+ASL` (native built without AnvilScript refuses `#!asl`, and a file with the `.asl` extension and no shebang, with `error code=2012` at the start of the file, and the line still says `ASL`; an included `.asl` file is refused too, as an include error with that code), or
 with `dialect ERROR`. A port must print the dialect of the shebang or the extension even when the parse fails
 later. Cases: `coverage/errors/shebang_*`.
 

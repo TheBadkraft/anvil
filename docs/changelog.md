@@ -174,6 +174,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BR-2612-anvl-parser-003: a value fragment reports its shebang errors under the public category `ANVIL_ERR_HEADER`, as a document does.** `anvil_get_error()` of a fragment failing with 2011, 2012, 2004 or 2005 was `ANVIL_ERR_SYNTAX`; the shebang check is the header phase in a fragment as in a document, so it is now `ANVIL_ERR_HEADER`. The codes, messages and positions are unchanged, and every other fragment error stays `ANVIL_ERR_SYNTAX`. Five fragment corpus dumps change (`coverage/errors/frag_shebang_*`: `category=2 category-name=ANVIL_ERR_HEADER`); two unit tests (VF22, VF23). anvil.js and the ports must report the same category for these four codes. A caller that matched a fragment's shebang error on `ANVIL_ERR_SYNTAX` must match `ANVIL_ERR_HEADER`.
 
+- **BR-2612-anvl-parser-002: a file named `*.asl` with no shebang is refused with 2012 in a build without AnvilScript, like `#!asl` (owner decision O8).**
+  It used to load silently as dialect ASL and parse like AML, failing only on a later error such as the resolver's 4020. The refusal is made when the header is
+  scanned, at 1:1 whatever leads the file, and covers an included `.asl` file. Its message says "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native was compiled without AnvilScript support (WITH_ASL=0)"; the `#!asl` message is unchanged. Unchanged: a shebang beats the extension (`#!aml` in a `.asl` file is AML), only the file's own
+  extension counts (`dir.asl/x.anvl` is AML), and the extension stays case-sensitive (`x.ASL` is AML). A build with AnvilScript is unchanged. Ten new
+  corpus cases (`coverage/errors/asl_ext_*`), seven unit tests (ANV104-110 in `test_anvil_native`). `docs/dialect-ownership-matrix.md`, the language
+  reference and `conformance/FORMAT.md` describe it. anvil.js and the ports must refuse a shebang-less `.asl` with 2012 too.
+
 - **BR-2612-anvl-schema-004: a Numeric rule's `values` compares by numeric value, not by source text.** `{ type := Numeric; values := [0, 90, 180, 270]; }`
   rejected `90.0` (and `-0` or `0.0` for `0`, `1e2` for `100`), so the schema rejected the canonical writer's own output since BR-2612-anvl-writer-001.
   The members are now read with the exact parse `min` and `max` use and compared with the data number exactly (no rounding). A non-numeric member of a Numeric

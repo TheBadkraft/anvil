@@ -430,6 +430,7 @@ static bool header_scan_attributes(module_document doc, anvl_err_code *err_code)
  * ----------------------------------------------------------------------- */
 anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
+   const char *asl_ext_message = NULL;
 
    if (out_err_code) {
       *out_err_code = err_code;
@@ -449,13 +450,20 @@ anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
       goto error;
    }
 
-   // '#!asl' is a real, recognized dialect token -- but this build has no AnvlScript support
-   // at all (WITH_ASL=0). Reject loudly here, before any body content is read, rather than
-   // silently parsing as if nothing were different and only failing later if a function
-   // declaration happens to appear (or not failing at all, if the document has none).
-   if (!WITH_ASL && Source.is_shebang(doc->source) &&
-       Source.dialect(doc->source) == ANVL_DIALECT_ASL) {
+   // The dialect is ASL -- by a '#!asl' shebang, or, with no shebang, by the file's own '.asl'
+   // extension (the hint source_from_file applies; a shebang overrides it, so '#!aml' in a .asl
+   // file is AML) -- but this build has no AnvlScript support at all (WITH_ASL=0). Reject loudly
+   // here, before any body content is read, rather than silently parsing as if nothing were
+   // different and only failing later if a function declaration happens to appear (or not
+   // failing at all, if the document has none). Costs one compare, and no work in the extension
+   // hint itself.
+   if (!WITH_ASL && Source.dialect(doc->source) == ANVL_DIALECT_ASL) {
       err_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
+      // No shebang: the extension made it ASL, so the stock message ("declares '#!asl'") would be wrong.
+      if (!Source.is_shebang(doc->source)) {
+         asl_ext_message = "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native "
+                           "was compiled without AnvilScript support (WITH_ASL=0)";
+      }
       goto error;
    }
 
@@ -507,7 +515,16 @@ error: {
    }
    if (doc && doc->source && err_code != ANVL_ERR_INVALID_ARGUMENT &&
        err_code != ANVL_ERR_MEMORY_ALLOC_FAILED) {
-      header_scan_set_error(doc, err_code);
+      if (asl_ext_message) {
+         if (doc->context) {
+            // The refusal is about the whole file, not a token in it: always 1:1, whatever leading
+            // whitespace the source loader has already consumed.
+            anvl_error_set_message(doc->context->errors, err_code, 1, 1, doc->filepath,
+                                   asl_ext_message, NULL);
+         }
+      } else {
+         header_scan_set_error(doc, err_code);
+      }
    }
    return ANVL_RES_ERR;
 }
