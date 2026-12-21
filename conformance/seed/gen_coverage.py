@@ -411,9 +411,11 @@ put(R + "string_very_long.anvl", 'x := "' + "s" * 30000 + '";\n')
 for name, text in {"minified": "#!amlx := 1;", "leading_ws": " \n\t#!amp\nx := 1;\n", "short": "#!am", "short_nl": "#!am\nx := 1;\n",
                    "upper": "#!AML\nx := 1;\n", "bang_only": "#!\nx := 1;\n", "bang_only_eof": "#!", "unknown": "#!xyz\nx := 1;\n",
                    "four_letters": "#!amlx\ny := 1;\n", "crlf": "#!aml\r\nx := 1;\n", "space_after_bang": "#! aml\nx := 1;\n",
-                   "amp_in_anvl_file": "#!amp\nx := 1;\n", "after_comment": "# c\n#!amp\nx := 1;\n", "trailing_text": "#!aml trailing\nx := 1;\n",
+                   "amp_in_anvl_file": "#!amp\nx := 1;\n", "after_comment": "// c\n#!amp\nx := 1;\n", "trailing_text": "#!aml trailing\nx := 1;\n",
                    "asl_short": "#!as", "asl_then_aml": "#!asl\n#!aml\n"}.items():
     put(R + "shebang_%s.anvl" % name, text)
+# FR-2612-anvl-parser-001: shebang_after_comment is a real comment, so 2005; '#' is no comment, so a '#' line is 2001 before any shebang check
+put(R + "hash_line_is_not_a_comment.anvl", "# c\n#!amp\nx := 1;\n")
 put(R + "shebang_aml_in_amp_file.amp", "#!aml\nx := { a := 1; };\n")
 put(R + "amp_no_shebang.amp", "x := 1;\ny := { a := 1; };\n")
 put(R + "amp_no_shebang_ok.amp", "x := 1;\ny := [1, 2];\n")
