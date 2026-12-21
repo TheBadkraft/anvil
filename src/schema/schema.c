@@ -1100,15 +1100,20 @@ static void check_value(struct anvil_schema_t *s, const struct anvil_schema_fiel
       validate_members(s, rule->children, rule->child_by_name, &inner, path, vo);
       data_view_dispose(&inner);
    }
-   if (actual == ANVIL_VALUE_ARRAY) {
+   // A Tuple rule applies its `items` rule and counts to a tuple the way an Array rule does to an
+   // array (BR-2612-anvl-schema-002); an untyped rule keeps checking arrays only.
+   bool is_array = actual == ANVIL_VALUE_ARRAY;
+   if (is_array || (actual == ANVIL_VALUE_TUPLE && rule->has_kind && rule->kind == ANVIL_TYPE_TUPLE)) {
       size_t count = anvil_value_get_count(data_val);
       if (rule->has_min_items && (long long)count < rule->min_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has fewer items than min_items");
+                       is_array ? "array has fewer items than min_items"
+                                : "tuple has fewer items than min_items");
       }
       if (rule->has_max_items && (long long)count > rule->max_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has more items than max_items");
+                       is_array ? "array has more items than max_items"
+                                : "tuple has more items than max_items");
       }
       if (rule->items) {
          for (size_t i = 0; i < count; i++) {
