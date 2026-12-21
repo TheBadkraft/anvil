@@ -1,0 +1,17 @@
+anvil-schema-script 1
+file "t.anvl"
+|#!aml
+|@[types]
+|Ids := { type := Array; items := { type := String; size := 3; }; max_items := 1; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|ids := { type := types.Ids; };
+schema s load "s.anvl"
+field s "ids"
+validate_value s "{ ids := [abc]; }"
+validate_value s "{ ids := [abcdef, b]; }"
+validate_value s "{ ids := [abcdef]; }"
+validate_value s "{ ids := [abc, def, ghi]; }"
+validate_value s "{ ids := [1]; }"

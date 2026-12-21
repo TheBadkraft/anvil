@@ -782,10 +782,15 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
    // need to outlive this function.
    anvil_type_registry types = anvil_type_registry_load_from_includes(doc);
 
-   // The registry's own diagnostics come first, so one list gives the full picture.
+   // The registry's own diagnostics come first, so one list gives the full picture. Its warnings (a
+   // key a type definition does not consume, BR-2612-anvl-schema-003) join the schema's warnings the
+   // same way, whether or not a field uses the type: the type is part of this schema's includes.
    size_t registry_diags = anvil_type_registry_get_diagnostic_count(types);
-   for (size_t i = 0; i < registry_diags; i++) {
-      anvil_type_diagnostic rd = anvil_type_registry_get_diagnostic(types, i);
+   size_t registry_warns = anvil_type_registry_get_warning_count(types);
+   for (size_t i = 0; i < registry_diags + registry_warns; i++) {
+      bool is_warning = i >= registry_diags;
+      anvil_type_diagnostic rd = is_warning ? anvil_type_registry_get_warning(types, i - registry_diags)
+                                            : anvil_type_registry_get_diagnostic(types, i);
       size_t name_len = anvil_type_diagnostic_get_name(rd, NULL, 0);
       size_t msg_len = anvil_type_diagnostic_get_message(rd, NULL, 0);
       char *name = Allocator.alloc(name_len + 1);
@@ -793,8 +798,12 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
       if (name && msg) {
          anvil_type_diagnostic_get_name(rd, name, name_len + 1);
          anvil_type_diagnostic_get_message(rd, msg, msg_len + 1);
-         add_diag(schema, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, anvil_type_diagnostic_get_category(rd),
-                  name, "%s", msg);
+         if (is_warning) {
+            add_warning(schema, ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY, name, "%s", msg);
+         } else {
+            add_diag(schema, ANVIL_SCHEMA_DIAG_TYPE_REGISTRY, anvil_type_diagnostic_get_category(rd),
+                     name, "%s", msg);
+         }
       }
       Allocator.dispose(name);
       Allocator.dispose(msg);

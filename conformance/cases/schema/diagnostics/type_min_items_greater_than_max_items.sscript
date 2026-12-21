@@ -1,0 +1,15 @@
+anvil-schema-script 1
+# the conflict is diagnosed on the type, and again on a field that inherits it; no value can satisfy it
+file "t.anvl"
+|#!aml
+|@[types]
+|Bad := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 2; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|x := { type := types.Bad; };
+|y := { type := types.Bad; min_items := 1; max_items := 2; };
+registry r load "t.anvl"
+schema s load "s.anvl"
+validate_value s "{ x := (1, 2); y := (1, 2); }"

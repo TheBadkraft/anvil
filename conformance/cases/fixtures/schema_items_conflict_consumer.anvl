@@ -1,0 +1,5 @@
+#!aml
+include "schema_items_conflict_types.anvl";
+@[schema]
+
+x := { type := types.Bad; };

@@ -1,0 +1,16 @@
+anvil-schema-script 1
+# required belongs on the field rule: in a type it is one warning, and n stays optional
+file "t.anvl"
+|#!aml
+|@[types]
+|Name := { type := String; required := true; size := 5; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|n := { type := types.Name; };
+|r := { type := types.Name; required := true; };
+schema s load "s.anvl"
+validate_value s "{ r := abc; }"
+validate_value s "{ n := abc; r := abcdef; }"
+validate_value s "{ n := abc; }"

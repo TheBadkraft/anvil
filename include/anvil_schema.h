@@ -240,7 +240,11 @@ typedef struct anvil_schema_diagnostic_t *anvil_schema_diagnostic;
  *   - Warnings (anvil_schema_get_warning): something a strict user may want to see, which leaves
  *     the schema enforced exactly as written. Today that is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a
  *     rule key the schema does not consume (a typo, an unsupported `pattern`/`default`/`anyOf`, or a
- *     consumer's own extension such as FlyWire's `pooled`). The key stays readable as an extra. A
+ *     consumer's own extension such as FlyWire's `pooled`). The key stays readable as an extra. The
+ *     same code also reports a key a @[types] definition in the schema's includes does not
+ *     consume (`required`, `pattern`, `default`, a typo): the field is the type's name, and the
+ *     key is not kept. Those come from the type registry's own warnings
+ *     (anvil_type_registry_get_warning), used or not by a field. A
  *     consumer that annotates rules on purpose just ignores warnings; a CI gate that wants
  *     strictness checks both counts.
  */
@@ -259,7 +263,8 @@ typedef enum {
                                               // built from its includes; see
                                               // anvil_schema_diagnostic_get_type_category
    ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,        // WARNING only (never a diagnostic): a rule key the
-                                              // schema doesn't consume; kept as an extra
+                                              // schema doesn't consume (kept as an extra), or a key
+                                              // a type definition doesn't consume (not kept)
 } anvil_schema_diag_code;
 
 /**

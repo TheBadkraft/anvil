@@ -1,0 +1,14 @@
+anvil-schema-run 1
+registry line=13 name=r how=load file="t.anvl" doc=ok result=ok diagnostics=1
+  diag index=0 code=6 name=ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS type="Bad" source="t.anvl" message="type 'Bad': 'min_items' is greater than 'max_items'; no value can satisfy it"
+schema line=14 name=s file="s.anvl" doc=ok result=ok diagnostics=2 fields=2
+  diag index=0 code=7 name=ANVIL_SCHEMA_DIAG_TYPE_REGISTRY type_code=6 type_name=ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS field="Bad" message="type 'Bad': 'min_items' is greater than 'max_items'; no value can satisfy it"
+  diag index=1 code=6 name=ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="x" message="field 'x': 'min_items' is greater than 'max_items'; no value can satisfy it"
+  field name="x" kind=ANVIL_TYPE_TUPLE type="types.Bad" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+  field name="y" kind=ANVIL_TYPE_TUPLE type="types.Bad" required=0 nullable=0 integer=0 size=none min=none max=none min_items=1 max_items=2 format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=15 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="x" message="tuple has fewer items than min_items"
+steps 5
+status ok

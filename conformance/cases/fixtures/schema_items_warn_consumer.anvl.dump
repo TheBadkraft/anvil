@@ -1,0 +1,28 @@
+anvil-dump 2
+mode document
+input-bytes 86
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=86
+  attr key="schema" key-span=48-54 raw="" raw-span=none flag=1
+  include decl-span=6-44 decl="include \"schema_items_warn_types.anvl\"" path-span=14-44 path="\"schema_items_warn_types.anvl\"" resolved=1
+  stmt kind=ASSIGN name="r" name-span=57-58 base="" base-span=none attrs=0
+    value type=OBJECT span=62-84 text="{ type := types.Req; }" count=1
+      stmt kind=ASSIGN name="type" name-span=64-68 base="" base-span=none attrs=0
+        value type=BARE span=72-81 text="types.Req"
+doc 1 path="schema_items_warn_types.anvl" dialect=AML bytes=121
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Req" name-span=16-19 base="" base-span=none attrs=0
+    value type=OBJECT span=23-60 text="{ type := String; required := true; }" count=2
+      stmt kind=ASSIGN name="type" name-span=25-29 base="" base-span=none attrs=0
+        value type=BARE span=33-39 text="String"
+      stmt kind=ASSIGN name="required" name-span=41-49 base="" base-span=none attrs=0
+        value type=BOOL span=53-57 text="true" bool=true
+  stmt kind=ASSIGN name="Pat" name-span=62-65 base="" base-span=none attrs=0
+    value type=OBJECT span=69-119 text="{ type := String; pattern := \"^a\"; default := x; }" count=3
+      stmt kind=ASSIGN name="type" name-span=71-75 base="" base-span=none attrs=0
+        value type=BARE span=79-85 text="String"
+      stmt kind=ASSIGN name="pattern" name-span=87-94 base="" base-span=none attrs=0
+        value type=STRING span=99-101 text="^a" decoded="^a"
+      stmt kind=ASSIGN name="default" name-span=104-111 base="" base-span=none attrs=0
+        value type=BARE span=115-116 text="x"

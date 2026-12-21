@@ -956,9 +956,14 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
          anvil_dispose(doc);
          values[st->slot[0]] = reg;
          size_t nd = anvil_type_registry_get_diagnostic_count(reg);
+         size_t nw = anvil_type_registry_get_warning_count(reg);
          printf("registry line=%zu name=%s how=%s", st->line, a[0].bytes, a[1].bytes);
          put_q("file", a[2].bytes, a[2].len);
-         printf(" doc=%s result=%s diagnostics=%zu\n", state, reg ? "ok" : "null", nd);
+         printf(" doc=%s result=%s diagnostics=%zu", state, reg ? "ok" : "null", nd);
+         if (nw > 0) {
+            printf(" warnings=%zu", nw); // printed only when there are warnings: a run without any is unchanged
+         }
+         putchar('\n');
          if (!reg && !includes) {
             printf("  load_error code=%d name=%s", (int)load_err, anvil_type_err_code_name(load_err));
             const char *lm = anvil_type_err_code_message(load_err);
@@ -976,6 +981,21 @@ static void run_steps(const step *steps, size_t count, const handle_table *handl
             put_q("source", s, len);
             free(s);
             s = td_message(diag, &len);
+            put_q("message", s, len);
+            free(s);
+            putchar('\n');
+         }
+         for (size_t w = 0; w < nw; w++) {
+            anvil_type_diagnostic warn = anvil_type_registry_get_warning(reg, w);
+            anvil_type_diag_code code = anvil_type_diagnostic_get_category(warn);
+            printf("  warn index=%zu code=%d name=%s", w, (int)code, type_diag_name(code));
+            char *s = td_name(warn, &len);
+            put_q("type", s, len);
+            free(s);
+            s = td_source(warn, &len);
+            put_q("source", s, len);
+            free(s);
+            s = td_message(warn, &len);
             put_q("message", s, len);
             free(s);
             putchar('\n');

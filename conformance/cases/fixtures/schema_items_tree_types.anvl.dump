@@ -1,0 +1,15 @@
+anvil-dump 2
+mode document
+input-bytes 78
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=78
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Tree" name-span=16-20 base="" base-span=none attrs=0
+    value type=OBJECT span=24-76 text="{ type := Array; items := { type := types.Tree; }; }" count=2
+      stmt kind=ASSIGN name="type" name-span=26-30 base="" base-span=none attrs=0
+        value type=BARE span=34-39 text="Array"
+      stmt kind=ASSIGN name="items" name-span=41-46 base="" base-span=none attrs=0
+        value type=OBJECT span=50-73 text="{ type := types.Tree; }" count=1
+          stmt kind=ASSIGN name="type" name-span=52-56 base="" base-span=none attrs=0
+            value type=BARE span=60-70 text="types.Tree"

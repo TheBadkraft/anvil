@@ -1,0 +1,15 @@
+anvil-dump 2
+mode document
+input-bytes 75
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=75
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Bad" name-span=16-19 base="" base-span=none attrs=0
+    value type=OBJECT span=23-73 text="{ type := Tuple; min_items := 3; max_items := 1; }" count=3
+      stmt kind=ASSIGN name="type" name-span=25-29 base="" base-span=none attrs=0
+        value type=BARE span=33-38 text="Tuple"
+      stmt kind=ASSIGN name="min_items" name-span=40-49 base="" base-span=none attrs=0
+        value type=NUMERIC span=53-54 text="3" kind=integer overflow=0 i64=3
+      stmt kind=ASSIGN name="max_items" name-span=56-65 base="" base-span=none attrs=0
+        value type=NUMERIC span=69-70 text="1" kind=integer overflow=0 i64=1
