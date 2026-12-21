@@ -1,5 +1,7 @@
 anvil-schema-run 1
-schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=2
+schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=2 fields=2
+  diag index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="f" message="field 'f': unknown rule key 'pooled'; kept as an extra, not enforced"
+  diag index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="f" message="field 'f': unknown rule key 'after'; kept as an extra, not enforced"
   field name="sibling" kind=ANVIL_TYPE_BOOL type="Bool" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
   field name="f" kind=ANVIL_TYPE_STRING type="String" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=2
     extra index=0 name="pooled"

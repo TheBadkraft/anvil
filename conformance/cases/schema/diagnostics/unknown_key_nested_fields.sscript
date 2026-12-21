@@ -1,0 +1,7 @@
+anvil-schema-script 1
+file "s.anvl"
+|#!aml
+|@[schema]
+|o := { type := Object; fields := { a := { type := String; note := "n"; }; b := { type := Object; fields := { c := { type := Bool; cap := 1; }; }; }; }; };
+schema s load "s.anvl"
+validate_value s "{ o := { a := \"x\"; b := { c := true; }; }; }"

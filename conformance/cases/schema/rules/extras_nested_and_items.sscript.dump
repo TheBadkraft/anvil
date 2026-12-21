@@ -1,5 +1,8 @@
 anvil-schema-run 1
-schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=2
+schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=3 fields=2
+  diag index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="o" message="field 'o': unknown rule key 'mask'; kept as an extra, not enforced"
+  diag index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="o.a" message="field 'o.a': unknown rule key 'note'; kept as an extra, not enforced"
+  diag index=2 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="l[]" message="field 'l[]': unknown rule key 'cap'; kept as an extra, not enforced"
   field name="o" kind=ANVIL_TYPE_OBJECT type="Object" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=1 items=0 extras=1
     extra index=0 name="mask"
       value type=NUMERIC text="1" kind=integer overflow=0 i64=1

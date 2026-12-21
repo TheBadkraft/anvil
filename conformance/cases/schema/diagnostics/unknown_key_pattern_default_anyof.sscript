@@ -1,0 +1,10 @@
+anvil-schema-script 1
+# pattern, default and anyOf are not supported: each is diagnosed and nothing is enforced
+file "s.anvl"
+|#!aml
+|@[schema]
+|p := { type := String; pattern := "^a"; };
+|d := { type := Numeric; default := 5; };
+|u := { anyOf := [ String, Numeric ]; };
+schema s load "s.anvl"
+validate_value s "{ p := \"NOT-A-PATTERN\"; d := 1; u := true; }"

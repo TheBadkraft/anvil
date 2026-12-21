@@ -1,0 +1,15 @@
+anvil-schema-run 1
+schema line=6 name=s file="s.anvl" doc=ok result=ok diagnostics=2 fields=1
+  diag index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="o.a" message="field 'o.a': unknown rule key 'note'; kept as an extra, not enforced"
+  diag index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="o.b.c" message="field 'o.b.c': unknown rule key 'cap'; kept as an extra, not enforced"
+  field name="o" kind=ANVIL_TYPE_OBJECT type="Object" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=2 items=0 extras=0
+    nested name="a" kind=ANVIL_TYPE_STRING type="String" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=1
+      extra index=0 name="note"
+        value type=STRING text="n"
+    nested name="b" kind=ANVIL_TYPE_OBJECT type="Object" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=1 items=0 extras=0
+      nested name="c" kind=ANVIL_TYPE_BOOL type="Bool" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=1
+        extra index=0 name="cap"
+          value type=NUMERIC text="1" kind=integer overflow=0 i64=1
+validate_value line=7 schema=s doc=ok opts=default result=pass count=0
+steps 3
+status ok
