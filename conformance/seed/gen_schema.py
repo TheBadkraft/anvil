@@ -339,6 +339,8 @@ case(D, "unknown_key_nested_fields", [("s.anvl", SCHEMA + "o := { type := Object
      ['schema s load "s.anvl"', vv("s", '{ o := { a := "x"; b := { c := true; }; }; }')])
 case(D, "unknown_key_items", [("s.anvl", SCHEMA + "l := { type := Array; items := { type := String; cap := 3; }; };\nm := { type := Array; items := { type := Object; fields := { z := { type := Numeric; cap := 1; }; }; }; };\n")],
      ['schema s load "s.anvl"', vv("s", '{ l := [ "a" ]; m := [ { z := 1; } ]; }')])
+case(D, "unknown_key_in_type_fields_warns_per_use", [("t.anvl", TYPES + "T := { type := Object; fields := { a := { type := String; note := 1; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nx := { type := types.T; };\ny := { type := types.T; };\n')],
+     ['schema s load "s.anvl"'], desc="an unknown key inside a type's fields warns once per use site, with the use-site path")
 case(D, "unknown_key_every_key_warns", [("s.anvl", SCHEMA + "a := { type := String; x_note := 1; _hidden := 2; ext_pooled := 3; };\n")],
      ['schema s load "s.anvl"'], desc="no key prefix is exempt")
 case(D, "self_reference_direct", [("t.anvl", TYPES + "Node := { type := Object; fields := { next := { type := types.Node; }; value := { type := Numeric; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nroot := { type := types.Node; };\n')],
