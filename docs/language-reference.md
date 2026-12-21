@@ -39,14 +39,13 @@ for the full per-feature ownership table (which dialect owns which grammar const
 
 **How the dialect is chosen.** The shebang, when there is one: exactly `#!aml`, `#!amp` or `#!asl`. Any other `#!...` is
 `ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT` (2011), and `#!asl` in a build without AnvilScript (the default) is
-`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012). With no shebang, a file is read by its path: the text after the **last** `.` of the
+`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012), and so is a file named `*.asl` with no shebang (the extension alone selects ASL; see
+below). With no shebang, a file is read by its path: the text after the **last** `.` of the
 whole path is compared exactly, and case-sensitively, with `.amp` (AMP), `.asl` (ASL), `.aml` and `.anvl` (AML). Anything else
 (`.AMP`, `.txt`, no `.` at all) is AML, and so is a buffer or standard input. It is the whole path that counts, not the file
 name: `dir/a.amp` is AMP, but `a.amp/f` is AML, because the text after its last `.` is `amp/f`. A shebang always wins over the
-extension.
-
-*This is changing:* today a file named `*.asl` with no shebang loads as ASL and parses like AML in a build without AnvilScript, with no
-error (BR-2612-anvl-parser-002). It will be refused in those builds, as the shebang is. Do not depend on loading one.
+extension, so `#!aml` in a file named `a.asl` is AML and loads. In a build without AnvilScript a file named `*.asl` with no
+shebang is 2012, like `#!asl`; `dir.asl/x.anvl` and `x.ASL` are not `.asl` files, and an included `.asl` file is refused the same way.
 
 ## 3. Document Structure
 
