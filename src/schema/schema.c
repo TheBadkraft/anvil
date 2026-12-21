@@ -645,7 +645,7 @@ static const struct { anvil_schema_err_code code; const char *name; const char *
    {ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD, "ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD",
     "A data field is not declared in the schema"},
    {ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT",
-    "An array has fewer than min_items or more than max_items elements"},
+    "An array or tuple has fewer than min_items or more than max_items elements"},
    {ANVIL_SCHEMA_ERR_VALIDATION_TAG, "ANVIL_SCHEMA_ERR_VALIDATION_TAG",
     "A blob's tag is not the one the rule requires"},
    {ANVIL_SCHEMA_ERR_VALIDATION_FORMAT, "ANVIL_SCHEMA_ERR_VALIDATION_FORMAT",
