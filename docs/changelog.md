@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **check-tdd: a RED may declare a correction of a wrong pending test (FR-2612-anvl-tooling-001; tooling only).**
+  `[corrects: a, b]` plus a `Reason:` line in a RED commit lets the named pending tests of open REDs pass, change, be renamed or be removed, and the RED needs no newly failing test. Pending tests not named still fail as "weakened"; a stray name, a missing reason, or `[corrects: ...]` on a GREEN, PERF or REFACTOR is a FAIL. Notes and the pass record (`corrections`) list each corrected test and the reason. The untagged-commit message now says "without a RED tag" (a REFACTOR never changed tests). Documented in `agents/STANDARDS.md` section 3 item 8 and the `scripts/tdd/check-tdd.py` header.
+
 - **`spec/grammar/canonical.md` rule 8 follows writer fix W6 (25d3915, BR-2612-anvl-writer-001; specification only).**
   An integral double is now documented as written with `.0` (`1.0`, `-0.0`, `9007199254740992.0`), with C's exponent form for large or small values, so a double the writer writes reads back as a double. The old round-trip caution is gone. Since BR-2612-anvl-schema-004 merged (82ae941), rule 8 also states that a Numeric `values` list compares by number (`90.0` and `9e1` match `90`).
 

@@ -64,7 +64,25 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      (it picks the adapter, native, python, node, pypackage or gradle, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
      it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
-     commits touch no tests.
+     commits touch no tests (an untagged commit that touches tests FAILs, and so does a REFACTOR).
+   - **Correcting a wrong pending test (since 2026-12-21, FR-2612-anvl-tooling-001).** A RED's test can turn out
+     wrong, and the corrected expectation may already pass against the code. Without a declared shape that RED
+     fails as a "weakened" open RED. Declare it in a RED commit: `[corrects: name, name]` (names as in
+     `[tests: ...]`; the subject or the body) and a `Reason: <why>` line in the body. Rules:
+     - Only a RED may correct (not GREEN, PERF or REFACTOR), and it stays a RED commit.
+     - Every name must match a test that is still pending (failing) in an open RED, and a `Reason:` line is
+       required; a stray name or a missing reason is a FAIL.
+     - A named pending test may pass, change, be renamed or be removed. A pending test that is not named and
+       weakens still FAILs. A named test that still fails stays pending.
+     - The RED needs no newly failing test when it corrects at least one; it may add new failing tests as usual,
+       and those must fail on an assertion. A RED that corrects nothing keeps the old rules.
+     - The notes and the pass record (`corrections`: commit, tests, reason) list every correction for the reviewer.
+     Example:
+     ```
+     BWS-12: RED. negative inflate is valid [corrects: Inflate_rejects(-1), Inflate_rejects(-2)]
+
+     Reason: the repo owner ruled on 2026-12-20 that a negative inflate value is valid.
+     ```
    - A PASS writes `<git-common-dir>/check-tdd/pass/<head>.json`. `.claude/hooks/require-tdd-pass.py`
      refuses `git merge` / `git pull` of a branch whose tip has no such record. Never write a record or
      an override by hand: an override (`check-tdd/override/<sha>`) is written only by the Principal
