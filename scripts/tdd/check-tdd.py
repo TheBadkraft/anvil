@@ -51,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TAG = re.compile(r"^(?P<ticket>[A-Za-z0-9._/-]+(?:,\s*[A-Za-z0-9._/-]+)*): (?P<kind>RED|GREEN|PERF|REFACTOR)\.")
 GATE_TAG = re.compile(r"\[gate:\s*([^\]\s]+)\s*\]")
+REASON_LINE = re.compile(r"^[ \t]*reason:[ \t]*(\S.*?)\s*$", re.I | re.M)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -521,11 +522,11 @@ def pick_adapter(repo, name, changed=None, head=None):
 # ---------------------------------------------------------------------------------------------
 # the rules (pure: parent result, commit result, facts -> verdict)
 # ---------------------------------------------------------------------------------------------
-def parse_tests_tag(msg):
-    """Names in every `[tests: a, b]` of the message. The tag ends at its matching `]`: brackets inside names
+def parse_tag(msg, label):
+    """Names in every `[<label>: a, b]` of the message. The tag ends at its matching `]`: brackets inside names
     (`@[schema]`) nest. An unbalanced tag takes the rest of the line."""
     names = []
-    for m in re.finditer(r"\[tests:", msg):
+    for m in re.finditer(r"\[%s:" % re.escape(label), msg):
         depth, i, body = 1, m.end(), []
         while i < len(msg) and depth:
             c = msg[i]
@@ -555,9 +556,15 @@ def parse_tests_tag(msg):
     return names
 
 
+def parse_tests_tag(msg):
+    return parse_tag(msg, "tests")
+
+
 def parse_correction(msg):
-    """STUB (RED): {"names": [...], "reason": "..."} of a `[corrects: a, b]` declaration."""
-    return {"names": [], "reason": ""}
+    """A RED's declared correction of pending tests: `[corrects: a, b]` (same syntax as `[tests: ...]`) and the
+    reason, the text of every `Reason: ...` line of the message. {"names": [...], "reason": "..."}."""
+    reasons = REASON_LINE.findall(msg)
+    return {"names": parse_tag(msg, "corrects"), "reason": " ".join(reasons)}
 
 
 def has_pytest(py):
@@ -793,7 +800,7 @@ def judge_untagged(facts):
     if facts["product_files"]:
         out.append("touches product code without a RED/GREEN/PERF/REFACTOR tag: %s" % summarize(facts["product_files"], 3))
     if facts["test_files"]:
-        out.append("touches test files without a RED/REFACTOR tag: %s" % summarize(facts["test_files"], 3))
+        out.append("touches test files without a RED tag: %s" % summarize(facts["test_files"], 3))
     return out
 
 
