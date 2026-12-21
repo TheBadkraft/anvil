@@ -168,6 +168,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record after `mode`, and no existing dump changes. New suite `test_expansion_budget` (14 tests). Documented in the language reference
   (section 4 and the 4055 row of section 12) and `conformance/FORMAT.md`. anvil.js and the ports mirror the option and the code.
 
+### Changed
+
+- **FR-2612-anvl-parser-001: the shebang comes first (owner ruling 2026-12-21); clean-up, no change to what loads.** A comment before the shebang stays
+  `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005); header comments go after the shebang, and a file with no shebang may start with comments. The public
+  message of 2005 changes from "Shebang must be first non-whitespace line" to **"Shebang must come first; put comments after it"** (the code, name, category
+  and position are unchanged). Corpus: that message in 4 dumps; `fixtures/f00b_shebang.anvl`, `f00c_hint.aml` and `f00d_hint.amp` now put their comment after
+  the shebang and load OK (the dialect is the shebang's); `coverage/errors/shebang_after_comment.anvl` is a real `//` comment case (2005), and the old `#` input
+  stays as `hash_line_is_not_a_comment.anvl` (2001, `#` is no comment). Unit tests SRC05b and SRC05c now load their fixtures in full. The language reference states the rule
+  with an example. Ports and bindings copy the message through their own corpus runs.
+
 ### Fixed
 
 - **BR-2612-anvl-schema-002: a Tuple rule's `items`, `min_items` and `max_items` are enforced (fail-open).** They were parsed and read back but only an Array rule

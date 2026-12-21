@@ -1,2 +1,2 @@
-//  demonstrates comments can precede the shebang
 #!aml
+//  demonstrates header comments after the shebang

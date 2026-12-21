@@ -9,6 +9,7 @@
  * ********************************************************************** */
 
 #include "anvil.h"
+#include "anvil_flat.h"
 #include "types.h"
 #include "internal/constants.h"
 #include "internal/module.h"
@@ -186,6 +187,30 @@ static void test_src05b_source_from_file_aml(void) {
    TestBit.is_equal_int(1, (long long)src->stride, "SRC05b: source stride is 1 for byte buffer");
 
    Source.dispose(src);
+
+   // FR-2612-anvl-parser-001: the shebang comes first, so a full load succeeds and the dialect is the shebang's
+   module_document doc = NULL;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_initialize(&doc, &err_code), "SRC05b: doc_initialize returns OK");
+   if (!doc) {
+      return;
+   }
+   TestBit.is_equal_int(ANVL_RES_OK, doc_load_source(doc, ANVL_SOURCE_FROM_FILE, filepath, 0, &err_code),
+                        "SRC05b: doc_load_source from the fixture returns OK");
+   TestBit.is_true(doc->source->has_shebang, "SRC05b: the fixture opens with its shebang");
+   TestBit.is_equal_int(ANVL_DIALECT_AML, (long long)Source.dialect(doc->source),
+                        "SRC05b: the dialect is the shebang's");
+   err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_scan_header(doc, &err_code),
+                        "SRC05b: the header scan accepts the comment after the shebang");
+   TestBit.is_equal_int(ANVL_ERR_NONE, err_code, "SRC05b: the header scan records no error");
+   doc_dispose(doc);
+
+   anvil_document loaded = anvil_load(filepath);
+   TestBit.is_not_null(loaded, "SRC05b: anvil_load returns a document");
+   if (loaded) {
+      TestBit.is_false(anvil_has_errors(loaded), "SRC05b: the full load succeeds");
+      anvil_dispose(loaded);
+   }
 }
 static void test_src05c_source_from_file_amp(void) {
    anvl_source src = NULL;
@@ -206,6 +231,30 @@ static void test_src05c_source_from_file_amp(void) {
    TestBit.is_equal_int(1, (long long)src->stride, "SRC05c: source stride is 1 for byte buffer");
 
    Source.dispose(src);
+
+   // FR-2612-anvl-parser-001: the shebang comes first, so a full load succeeds and the dialect is the shebang's
+   module_document doc = NULL;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_initialize(&doc, &err_code), "SRC05c: doc_initialize returns OK");
+   if (!doc) {
+      return;
+   }
+   TestBit.is_equal_int(ANVL_RES_OK, doc_load_source(doc, ANVL_SOURCE_FROM_FILE, filepath, 0, &err_code),
+                        "SRC05c: doc_load_source from the fixture returns OK");
+   TestBit.is_true(doc->source->has_shebang, "SRC05c: the fixture opens with its shebang");
+   TestBit.is_equal_int(ANVL_DIALECT_AMP, (long long)Source.dialect(doc->source),
+                        "SRC05c: the dialect is the shebang's");
+   err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_scan_header(doc, &err_code),
+                        "SRC05c: the header scan accepts the comment after the shebang");
+   TestBit.is_equal_int(ANVL_ERR_NONE, err_code, "SRC05c: the header scan records no error");
+   doc_dispose(doc);
+
+   anvil_document loaded = anvil_load(filepath);
+   TestBit.is_not_null(loaded, "SRC05c: anvil_load returns a document");
+   if (loaded) {
+      TestBit.is_false(anvil_has_errors(loaded), "SRC05c: the full load succeeds");
+      anvil_dispose(loaded);
+   }
 }
 /* ---------------------------------------------------------------------- *
  * SRC06 — source_from_file invariants:

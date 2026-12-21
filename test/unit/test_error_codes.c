@@ -169,6 +169,12 @@ static void test_p2_non_object_base(void) {
    RUN(cases);
 }
 
+static void test_p3_shebang_first_message(void) {
+   const char *m = anvl_error_code_message(ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS);
+   TestBit.is_true(m && strcmp(m, "Shebang must come first; put comments after it") == 0,
+                   "P3.msg: 2005 says the shebang comes first and comments go after it");
+}
+
 static void test_p7_nested_base_message(void) {
    const char *m = anvl_error_code_message(ANVL_ERR_PARSER_NESTED_BASE);
    TestBit.is_equal_int(4022, ANVL_ERR_PARSER_NESTED_BASE, "P7.code: ANVL_ERR_PARSER_NESTED_BASE is 4022");
@@ -1072,6 +1078,7 @@ int main(void) {
    TestBit.run_ex("P1_duplicate_attribute_keys", NULL, test_p1_duplicate_attribute_keys, th);
    TestBit.run_ex("P2_non_object_base", NULL, test_p2_non_object_base, th);
    TestBit.run_ex("P7_nested_base", NULL, test_p7_nested_base, th);
+   TestBit.run_ex("P3_shebang_first_message", NULL, test_p3_shebang_first_message, th);
    TestBit.run_ex("P7_nested_base_message", NULL, test_p7_nested_base_message, th);
    TestBit.run_ex("P3_multiple_shebang", NULL, test_p3_multiple_shebang, th);
    TestBit.run_ex("P3_module_attributes_after_statements", NULL,
