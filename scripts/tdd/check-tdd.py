@@ -26,6 +26,16 @@ src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; 
 name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
 *AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
 and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
+dotnet (a .NET solution repo, as anvil.net: a *.sln and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
+runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
+folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg); the pin is built first (`make so-release anvil-dump`). The TRX has no exception-type field: a failure is an assertion only
+when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
+AssertionException or MSTest's AssertFailedException, and only for an outcome Failed (a Timeout, Aborted or unknown outcome is an error whatever its message);
+any other type, an xunit cleanup failure, a build failure (<build:project>) and a crashed test host (not cached) are errors. xunit elides the type of every
+Xunit.Sdk exception, a product stub's too, so the stack decides: an assertion counts only when the first frame with a file path (a Debug build's PDB) is under
+the checkout and not under src/, harness/ or vendor/anvil; no frame with a path, or one outside the checkout, is an error (fail safe). A skipped test is never
+a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included); only the dotnet adapter's
+ids get these dotnet aliases.)
 
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
@@ -336,6 +346,22 @@ class NativeAdapter(Adapter):
         return {"ran": True, "tests": tests, "note": ""}
 
 
+def build_vendor_native(work, opts):
+    """The documented build of a binding's pin (anvil.py: `make fuzz-tool`, and the error text of _lib.py; anvil.net's TESTING.md:
+    `make so-release anvil-dump`): libanvil.so with `make -C vendor/anvil so-release`, which the binding loads from
+    vendor/anvil/lib/release, then anvil-dump (the fuzz and conformance tests: pypackage's skip without it, anvil.net's fail
+    without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes seconds, so there is no
+    cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
+    vendor = os.path.join(work, "vendor", "anvil")
+    if not os.path.isfile(os.path.join(vendor, "Makefile")):
+        return
+    p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
+    if p.returncode != 0:
+        raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
+                         % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
+    run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
+
+
 class PyPackageAdapter(Adapter):
     """A python package repo shaped like anvil.py: product is src/ and the vendored native pin, tests are tests/ (pytest)."""
     name = "pypackage"
@@ -343,22 +369,8 @@ class PyPackageAdapter(Adapter):
     tests = ["tests/"]
     test_inputs = ["vendor/anvil"]
 
-    def build_native(self, work, opts):
-        """The documented build (anvil.py: `make fuzz-tool`, and the error text of _lib.py): libanvil.so with
-        `make -C vendor/anvil so-release`, which the binding loads from vendor/anvil/lib/release, then anvil-dump (the fuzz
-        tests; they skip without it). Built at every suite run, parent and commit alike, from the pin of that commit: it takes
-        seconds, so there is no cache to go stale. A pin that will not build is a setup error, not a verdict on the tests."""
-        vendor = os.path.join(work, "vendor", "anvil")
-        if not os.path.isfile(os.path.join(vendor, "Makefile")):
-            return
-        p = run_suite(["make", "-C", vendor, "so-release"], capture_output=True, text=True, timeout=opts.run_timeout)
-        if p.returncode != 0:
-            raise SetupError("vendor/anvil does not build: `make -C vendor/anvil so-release` exit %d: %s"
-                             % (p.returncode, (p.stderr or p.stdout)[-300:].strip()))
-        run_suite(["make", "-C", vendor, "anvil-dump"], capture_output=True, text=True, timeout=opts.run_timeout)
-
     def run(self, work, opts):
-        self.build_native(work, opts)
+        build_vendor_native(work, opts)
         fd, dest = tempfile.mkstemp(prefix="ctdd-pt-")
         os.close(fd)
         try:
@@ -427,8 +439,144 @@ def parse_junit_xml(texts):
     return tests
 
 
+DOTNET_ASSERTION_TYPES = ("NUnit.Framework.AssertionException", "Microsoft.VisualStudio.TestTools.UnitTesting.AssertFailedException")
+XUNIT_NOT_ASSERTIONS = ("Xunit.Sdk.TestTimeoutException", "Xunit.Sdk.TestClassException", "Xunit.Sdk.TestPipelineException")
+TRX_TYPE = re.compile(r"^(?:(?:OneTime)?(?:SetUp|TearDown): )?([A-Za-z_][\w+`]*(?:\.[A-Za-z_][\w+`]*)*) :(?:\s|$)")  # `Type : message` (xunit, NUnit)
+TRX_MSTEST_TYPE = re.compile(r"threw exception[.:]?\s+([A-Za-z_][\w+`]*(?:\.[A-Za-z_][\w+`]*)*):")  # MSTest: `... threw exception: \nType: message`
+TRX_ELIDED_ERRORS = tuple(re.compile(p) for p in (
+    r"^Test execution timed out after", r"^(?:Class|Collection|Assembly) fixture type '", r"^The following constructor parameters did not have matching fixture data",
+    r"^A test class may only define a single public constructor",
+    r"^\[Test [A-Za-z]+ Cleanup Failure"))  # what xunit says without a type, or with it after a prefix, and is not an assertion (a fixture's Dispose threw)
+
+
+TRX_FRAME = re.compile(r"\sin\s((?:/|[A-Za-z]:[\\/]).+?):line\s+\d+\s*$")  # `   at Ns.Cls.M(args) in /path/File.cs:line 12`
+
+
+def trx_assertion_site(stack, work_root):
+    """Where the exception that xunit and NUnit report without its type came from: "test" when the first frame of the stack that has a
+    file path lies in the checkout and not under a product path (src/, harness/, vendor/anvil), "product" when it does, "" when no
+    frame has a path or the path is outside the checkout. xunit trims its own frames, so the first frame of a real assertion is the
+    test method or a helper of test code; a stub that throws an Xunit.Sdk exception (the type is elided just the same) has a frame of
+    product code on top. The paths come from the PDBs of a Debug build."""
+    for line in (stack or "").splitlines():
+        m = TRX_FRAME.search(line)
+        if not m:
+            continue
+        path = m.group(1)
+        for base in filter(None, (work_root, os.path.realpath(work_root) if work_root else "")):
+            if path.startswith(base.rstrip("/") + "/"):
+                rel = path[len(base.rstrip("/")) + 1:]
+                return "product" if under(rel, DotnetAdapter.product) else "test"
+        return ""
+    return ""
+
+
+def trx_kind(message, stack="", work_root=""):
+    """k of a failed TRX result. The TRX has no field for the exception type; the message carries it. xunit and NUnit write `Type : message`
+    for an exception and leave the type out of their own assertion exceptions (Xunit.Sdk.*, AssertionException); MSTest names the type
+    after `threw exception:`. A named type is an assertion only when it is a known assertion type, by exact name (Xunit.Sdk.*Exception,
+    NUnit.Framework.AssertionException, MSTest's AssertFailedException); any other type, a custom or a framework exception, is an error.
+    With no type in the message the exception was an assertion, unless the message is one of the infrastructure failures xunit reports
+    the same way. That includes no message at all: every other exception is written `Type : message`, even one with no message of
+    its own, so only an elided assertion exception (`Assert.True(cond, "")`) can have none. The hierarchy is not consulted. An
+    assertion whose own message starts `Type : ` reads as that type (an error): strict.
+
+    The type of an Xunit.Sdk exception is elided whoever throws it, so a product stub that throws one looks like an assertion. The stack
+    decides what the message cannot: an assertion counts only when the first frame with a file path is in test code (trx_assertion_site).
+    With no frame that has a path (a Release build has no PDB, or the stack is empty) or a path outside the checkout, nothing says where
+    it was thrown: an error."""
+    lines = [ln.strip() for ln in (message or "").splitlines() if ln.strip()]
+    if not lines:
+        assertion = True
+    else:
+        m = TRX_TYPE.match(lines[0]) or TRX_MSTEST_TYPE.search(message)
+        if m:
+            ty = m.group(1)
+            assertion = (ty.startswith("Xunit.Sdk.") and ty.endswith("Exception") and ty not in XUNIT_NOT_ASSERTIONS and ty.count(".") == 2) or ty in DOTNET_ASSERTION_TYPES
+        else:
+            assertion = not any(p.match(lines[0]) for p in TRX_ELIDED_ERRORS)
+    return "assertion" if assertion and trx_assertion_site(stack, work_root) == "test" else "error"
+
+
+TRX_SKIPPED = ("NotExecuted", "Inconclusive", "Pending", "NotRunnable")  # an outcome that ran no assertion: never a pass
+
+
+def trx_local(el):
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def trx_children(el, name):
+    return [c for c in el if trx_local(c) == name]
+
+
+def trx_id(display, cls):
+    """`Class::display name`: the display name of xunit and NUnit starts with the class, MSTest's may not."""
+    if not cls:
+        head = display.split("(", 1)[0]
+        cls = head.rsplit(".", 1)[0] if "." in head else ""
+    rest = display[len(cls) + 1:] if cls and display.startswith(cls + ".") else display
+    return "%s::%s" % (cls, rest) if cls else display
+
+
+def parse_trx(texts, work_root=""):  # work_root: the checkout the stack paths of the failures are judged by
+    """TRX report texts (VSTest's trx logger, one per test project) -> {"Class::display name": {s, k, m}}.
+
+    Passed is a pass; NotExecuted, Inconclusive and the like are a skip, never a pass; every other outcome, a name this parser does
+    not know included, is a failure of kind error, and only a Failed outcome can be an assertion (the message of a Timeout or an
+    Aborted result may be empty, and an empty message reads as an elided assertion exception). A failure of a name is never hidden by another record of that name. A data-driven
+    parent (MSTest, NUnit) is not a test: its rows are."""
+    import xml.etree.ElementTree as ET
+    rank = {"pass": 0, "skip": 1, "fail": 2}
+    tests = {}
+
+    def put(tid, rec):
+        if tid not in tests or rank[rec["s"]] > rank[tests[tid]["s"]]:
+            tests[tid] = rec
+
+    for text in texts:
+        try:
+            root = ET.fromstring(text.lstrip("﻿") if isinstance(text, str) else text)
+        except ET.ParseError:
+            continue
+        classes = {}
+        for defn in root.iter():
+            if trx_local(defn) == "UnitTest":
+                for ex in trx_children(defn, "Execution"):
+                    for m in trx_children(defn, "TestMethod"):
+                        classes[ex.get("id")] = m.get("className") or ""
+
+        def walk(res, inherited):
+            cls = classes.get(res.get("executionId"), inherited)
+            rows = [r for inner in trx_children(res, "InnerResults") for r in trx_children(inner, "UnitTestResult")]
+            if rows:
+                for row in rows:
+                    walk(row, cls)
+                return
+            outcome = res.get("outcome", "")
+            tid = trx_id(res.get("testName", ""), cls)
+            if outcome == "Passed":
+                put(tid, {"s": "pass"})
+            elif outcome in TRX_SKIPPED:
+                put(tid, {"s": "skip"})
+            else:
+                msg, stack = "", ""
+                for info in res.iter():
+                    if trx_local(info) == "Message":
+                        msg = info.text or ""
+                    elif trx_local(info) == "StackTrace":
+                        stack = info.text or ""
+                put(tid, {"s": "fail", "k": trx_kind(msg, stack, work_root) if outcome == "Failed" else "error", "m": msg[:200]})
+
+        for results in root.iter():
+            if trx_local(results) == "Results":
+                for res in trx_children(results, "UnitTestResult"):
+                    walk(res, "")
+    return tests
+
+
 NETWORK_FAILURES = ("UnknownHostException", "Connection refused", "Connection reset", "Read timed out", "connect timed out", "Could not GET",
                     "Could not HEAD", "Network is unreachable", "No route to host", "Temporary failure in name resolution")
+LOST_RUNS = ("Gradle build daemon disappeared unexpectedly",)  # the daemon was killed mid-run (the OOM killer): rc 1, so the exit status does not say it
 
 
 class GradleAdapter(Adapter):
@@ -472,8 +620,9 @@ class GradleAdapter(Adapter):
                         texts.append(f.read())
         tests = parse_junit_xml(texts)
         out = (p.stdout or "") + (p.stderr or "")
-        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or (not tests and any(m in out for m in NETWORK_FAILURES))):
-            # killed (OOM, cap, signal) or the network failed: nothing to say about this commit, so ran False and nothing is cached
+        if p.returncode != 0 and (p.returncode < 0 or p.returncode in (137, 143) or any(m in out for m in LOST_RUNS)
+                                  or (not tests and any(m in out for m in NETWORK_FAILURES))):
+            # killed (OOM, cap, signal, a daemon that disappeared) or the network failed: nothing to say about this commit, so ran False and nothing is cached
             return {"ran": False, "tests": {}, "note": "gradle did not finish (exit %d, killed or a network failure): %s" % (p.returncode, out[-300:].strip())}
         if p.returncode != 0 and "There were failing tests" not in out:
             tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
@@ -482,7 +631,84 @@ class GradleAdapter(Adapter):
         return {"ran": bool(tests), "tests": tests, "note": note}
 
 
-ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter}
+DOTNET_LOST_RUNS = ("Test host process crashed", "The active test run was aborted", "Test Run Aborted")  # the test host died: nothing about the commit
+DOTNET_NETWORK_FAILURES = ("Name or service not known", "Temporary failure in name resolution", "Connection refused", "Network is unreachable",
+                           "No route to host", "Unable to load the service index")
+NUGET_ERROR = re.compile(r"error NU\d{4}")  # a failed restore: with an empty source only the global packages folder can satisfy it
+
+
+class DotnetAdapter(Adapter):
+    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only.
+    Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
+    empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
+    project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
+    so a RED has to compile (stubs, not missing symbols). The pin, when the repo has a vendor/anvil, is built first (`make so-release anvil-dump`, as its harness documents); a repo without one (the pure port) skips it. The solution is a *.sln or a *.slnx. A run that says nothing about the commit is ran False and never cached: dotnet
+    killed (the OOM killer, the cap), a test host that crashed, the network failing. A restore that fails is a setup error: the package
+    is not in the local cache."""
+    name = "dotnet"
+    product = ["src/", "harness/", "vendor/anvil"]
+    tests = ["test/"]
+    test_inputs = ["vendor/anvil"]
+    strict_green_tests = True  # measured: 0 of the 51 GREENs of anvil.net's parity and harness branches (390a05e..dbed737) touch a test file
+
+    def projects(self, work):
+        found = []
+        for dp, dn, fn in os.walk(os.path.join(work, "test")):
+            dn[:] = sorted(d for d in dn if d not in ("bin", "obj"))
+            found += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(".csproj")]
+        return found
+
+    def command(self, project, results, sources, opts):
+        # the restore source comes last: the last of two values of a property wins, so --dotnet-arg cannot bring the network back
+        return ([opts.dotnet or "dotnet", "test", project, "--logger", "trx;LogFilePrefix=ctdd", "--results-directory", results,
+                 "--disable-build-servers", "-p:NuGetAudit=false"] + list(opts.dotnet_arg) + ["-p:RestoreSources=" + sources])
+
+    def run(self, work, opts):
+        env = dict(os.environ)
+        for var, val in (("DOTNET_CLI_TELEMETRY_OPTOUT", "1"), ("DOTNET_NOLOGO", "1"), ("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")):
+            env.setdefault(var, val)
+        projects = self.projects(work)
+        if not projects:
+            return {"ran": False, "tests": {}, "note": "no test project (test/**/*.csproj) at this commit"}
+        build_vendor_native(work, opts)
+        scratch = tempfile.mkdtemp(prefix="ctdd-dn-")
+        tests = {}
+        try:
+            sources = os.path.join(scratch, "no-sources")
+            os.makedirs(sources)
+            for n, project in enumerate(projects):
+                results = os.path.join(scratch, "results%d" % n)
+                try:
+                    p = run_suite(self.command(project, results, sources, opts), cwd=work, capture_output=True, text=True, timeout=opts.run_timeout, env=env)
+                except OSError as e:
+                    raise SetupError("cannot run dotnet (%s): %s" % (opts.dotnet or "dotnet", e))
+                out = (p.stdout or "") + (p.stderr or "")
+                if p.returncode < 0 or p.returncode in (137, 143):
+                    return {"ran": False, "tests": {}, "note": "dotnet was killed (exit %d): %s" % (p.returncode, out[-300:].strip())}
+                if NUGET_ERROR.search(out):
+                    raise SetupError("restore of %s failed offline (a package is not in the NuGet global packages folder): %s"
+                                     % (os.path.basename(project), " / ".join(ln.strip() for ln in out.splitlines() if NUGET_ERROR.search(ln))[:300]))
+                if any(m in out for m in DOTNET_LOST_RUNS) or (p.returncode != 0 and not os.path.isdir(results) and any(m in out for m in DOTNET_NETWORK_FAILURES)):
+                    return {"ran": False, "tests": {}, "note": "the test host crashed or the network failed (exit %d): %s" % (p.returncode, out[-300:].strip())}
+                texts = []
+                for name in sorted(os.listdir(results)) if os.path.isdir(results) else []:
+                    if name.endswith(".trx"):
+                        with open(os.path.join(results, name), "rb") as f:
+                            texts.append(f.read())
+                found = parse_trx(texts, work)
+                if p.returncode != 0 and not any(r["s"] == "fail" for r in found.values()):
+                    tail = " / ".join(ln.strip() for ln in out.splitlines() if ln.strip())[-300:]
+                    found["<build:%s>" % os.path.basename(project)] = {
+                        "s": "fail", "k": "build", "m": "dotnet test exit %d without a failed test (compile error, crash, setup): %s" % (p.returncode, tail)}
+                for tid, rec in found.items():  # a failure of an id is never hidden by a pass of the same id in another project
+                    if tid not in tests or tests[tid]["s"] != "fail":
+                        tests[tid] = rec
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        return {"ran": bool(tests), "tests": tests, "note": "" if tests else "dotnet test produced no test report"}
+
+
+ADAPTERS = {"node": NodeAdapter, "native": NativeAdapter, "python": PythonAdapter, "pypackage": PyPackageAdapter, "gradle": GradleAdapter, "dotnet": DotnetAdapter}
 
 
 def detect_adapter(repo, changed, head=None):
@@ -500,17 +726,34 @@ def detect_adapter(repo, changed, head=None):
         return "pypackage"
     if (has("build.gradle.kts") or has("build.gradle")) and has("src/test"):
         return "gradle"
+    if head:
+        root = git(repo, "ls-tree", "--name-only", head, check=False).splitlines()
+        tests = git(repo, "ls-tree", "-r", "--name-only", head, "--", "test", check=False).splitlines()
+    else:
+        root = os.listdir(repo) if os.path.isdir(repo) else []
+        tests = [f for dp, dn, fn in os.walk(os.path.join(repo, "test")) for f in fn]
+    if any(f.endswith((".sln", ".slnx")) for f in root) and any(f.endswith(".csproj") for f in tests):
+        return "dotnet"
     native_paths = ("src/", "include/", "test/")
     if changed and not any(under(f, native_paths) for f in changed) and any(under(f, PythonAdapter.roots) for f in changed):
         return "python"
     return "native" if has("test/unit") else None
 
 
+def dotnet_sdk_version(dotnet, cwd):
+    """`dotnet --version` as the repo would run it (a global.json may pin the SDK); "" when there is no dotnet."""
+    try:
+        p = subprocess.run([dotnet or "dotnet", "--version"], cwd=cwd, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
 def pick_adapter(repo, name, changed=None, head=None):
     detected = detect_adapter(repo, changed, head)
     if name == "auto":
         if not detected:
-            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle)" % repo)
+            raise SystemExit("check-tdd: cannot pick an adapter for %s (use --adapter node|native|python|pypackage|gradle|dotnet)" % repo)
         return ADAPTERS[detected]()
     if detected and detected != name:
         raise SystemExit("check-tdd: --adapter %s contradicts the detection: this repo and range need %s. Running %s here would "
@@ -599,6 +842,10 @@ def cache_key(adapter_name, sha, opts, repo_id=""):
         env = [os.environ.get(v, "") for v in ("JAVA_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME")]  # the toolchain and its memory settings
         h = hashlib.sha1(("\0".join([getattr(opts, "gradle", None) or "", getattr(opts, "gradle_task", "test")] + list(getattr(opts, "gradle_arg", [])) + env)).encode()).hexdigest()[:10]
         parts.append("g" + h)
+    elif adapter_name == "dotnet":
+        env = ["%s=%s" % (k, v) for k, v in sorted(os.environ.items()) if k.startswith(("DOTNET_", "NUGET_"))]  # where the SDK and the packages come from
+        h = hashlib.sha1(("\0".join([getattr(opts, "dotnet", None) or "", getattr(opts, "dotnet_sdk", "")] + list(getattr(opts, "dotnet_arg", [])) + env)).encode()).hexdigest()[:10]
+        parts.append("d" + h)
     elif getattr(opts, "no_compat", False):
         parts.append("nc")
     if repo_id:
@@ -612,8 +859,9 @@ def summarize(ids, cap=4):
     return s + (" (+%d more)" % (len(ids) - cap) if len(ids) > cap else "")
 
 
-def test_names(tid):
-    """What `[tests: ...]` may call a test: its full id, its own name, or its test file's path (all its tests)."""
+def test_names(tid, dotnet=False):
+    """What `[tests: ...]` may call a test: its full id, its own name, or its test file's path (all its tests). `dotnet`: the id is one
+    of the dotnet adapter's, which adds `Class.Method` and its kin (a JUnit or a native id of the same shape does not get them)."""
     base = re.sub(r" #\d+$", "", tid)
     names = {tid, base}
     if " > " in base:
@@ -636,15 +884,24 @@ def test_names(tid):
                 names |= {simple}
                 if rest.endswith(")"):
                     names |= {simple + "::" + rest, re.sub(r"\(.*\)$", "", rest)}
+                if dotnet:
+                    # a dotnet id `Ns.Class::Method` or `Ns.Class::Method(a: 1, b: 2)` (a theory row; MSTest rows have a space before
+                    # the arguments): also `Class.Method` and `Ns.Class.Method`, with the row's arguments or not, and a nested
+                    # class (`Outer+Inner`) by its own name
+                    method = re.sub(r"\s*\(.*\)$", "", rest)
+                    inner = simple.rsplit("+", 1)[-1]
+                    names |= {inner, method, simple + "::" + rest}
+                    for cls in (simple, file, inner):
+                        names |= {cls + "." + method, cls + "." + rest}
     return names
 
 
-def join_names(parts, tests):
+def join_names(parts, tests, dotnet=False):
     """`[tests: a, b]` splits on commas, but a test name may hold ', ': join neighbouring parts while the joined text
     is the name of a test (the longest join first)."""
     known = set()
     for t in tests:
-        known |= test_names(t)
+        known |= test_names(t, dotnet)
     out, i = [], 0
     while i < len(parts):
         for j in range(len(parts), i, -1):
@@ -658,8 +915,8 @@ def join_names(parts, tests):
     return out
 
 
-def name_matches(name, tid):
-    return name in test_names(tid)
+def name_matches(name, tid, dotnet=False):
+    return name in test_names(tid, dotnet)
 
 
 def judge(kind, parent, cur, facts, state, opts):
@@ -728,7 +985,8 @@ def judge(kind, parent, cur, facts, state, opts):
             reasons.append("test file(s) of an open RED changed: %s" % ", ".join(sorted(locked)))
         if facts.get("strict_green") and facts["test_files"]:
             reasons.append("GREEN changes test file(s): %s (a GREEN changes product code only)" % ", ".join(sorted(facts["test_files"])[:4]))
-        names = join_names(facts["named"], ct)
+        dotnet = facts.get("adapter") == "dotnet"
+        names = join_names(facts["named"], ct, dotnet)
         if not names:
             msg = "no [tests: ...] named"
             if opts.lenient_tests:
@@ -736,10 +994,10 @@ def judge(kind, parent, cur, facts, state, opts):
             else:
                 reasons.append(msg)
         else:
-            unmatched = [n for n in names if not any(name_matches(n, t) for t in flipped)]
+            unmatched = [n for n in names if not any(name_matches(n, t, dotnet) for t in flipped)]
             if unmatched:
                 reasons.append("named test(s) did not flip: %s" % ", ".join(unmatched))
-            extra = {t for t in flipped if not any(name_matches(n, t) for n in names)}
+            extra = {t for t in flipped if not any(name_matches(n, t, dotnet) for n in names)}
             data["flipped_beyond_named"] = len(extra)
             if extra:
                 reasons.append("batch: %d test(s) flipped beyond the named: %s" % (len(extra), summarize(extra)))
@@ -921,7 +1179,7 @@ def commit_facts(repo, adapter, sha, parent):
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
-            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "subject": msg.splitlines()[0] if msg else ""}
+            "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "adapter": adapter.name, "subject": msg.splitlines()[0] if msg else ""}
 
 
 def resolve_gate(repo, sha, gate, gate_root):
@@ -984,7 +1242,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="check-tdd", description="Mechanical checker of the strict-TDD protocol (STANDARDS section 3).")
     ap.add_argument("repo")
     ap.add_argument("range", help="<base>..<head>: the commits reachable from head and not from base")
-    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle"])
+    ap.add_argument("--adapter", default="auto", choices=["auto", "node", "native", "python", "pypackage", "gradle", "dotnet"])
     ap.add_argument("--first-parent", action="store_true", help="walk first-parent commits only (default: every non-merge commit in the range, oldest first)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "check-tdd-cache-%d" % os.getuid()))
@@ -1001,6 +1259,8 @@ def main(argv=None):
     ap.add_argument("--gradle", default=os.environ.get("CHECK_TDD_GRADLE"), help="gradle: a gradle binary for a repo without ./gradlew")
     ap.add_argument("--gradle-arg", action="append", default=[], help="gradle: extra argument, repeatable (e.g. --gradle-arg=--offline)")
     ap.add_argument("--gradle-task", default="test", help="gradle: the repo's test task")
+    ap.add_argument("--dotnet", default=os.environ.get("CHECK_TDD_DOTNET"), help="dotnet: the dotnet binary (default: dotnet on the PATH)")
+    ap.add_argument("--dotnet-arg", action="append", default=[], help="dotnet: extra argument of `dotnet test`, repeatable (e.g. --dotnet-arg=-c --dotnet-arg=Release)")
     ap.add_argument("--gate-root", default=None, help="directory to look for [gate: path] records not committed to the repo")
     opts = ap.parse_args(argv)
 
@@ -1028,6 +1288,8 @@ def main(argv=None):
         if not opts.python:
             print("check-tdd: no python with pytest found (looked at --python, CHECK_TDD_PYTHON, <repo>/.venv, this interpreter); pass --python PATH", file=sys.stderr)
             return 2
+    if adapter.name == "dotnet":
+        opts.dotnet_sdk = dotnet_sdk_version(opts.dotnet, repo)
     if adapter.name == "node" and opts.no_compat:
         shown = subprocess.run(["git", "-C", repo, "show", head + ":package.json"], capture_output=True, text=True).stdout
         try:

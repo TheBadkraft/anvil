@@ -120,6 +120,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and prints, per variant, the pin, the entries it lacks and a summary; `--json` for machines, `--strict REF` exits 1 when a
   variant lacks an entry at or before a tag (for release gating). The variants are in `scripts/parity/variants.conf`, paths
   overridable with `--variant NAME=PATH`. 52 tests (`scripts/parity/test_parity_matrix.py`).
+- **FR-2612-anvl-001 (check-tdd `dotnet` adapter, for anvil.net).** `scripts/tdd/check-tdd.py` checks .NET solution repos, so STANDARDS section 3 item 8 applies
+  to them and the merge guard can pass an anvil.net branch. Auto-detected from a `*.sln` or `*.slnx` (the .NET 10 default) at the root plus a project under `test/`. Product is `src/`, `harness/`
+  and the `vendor/anvil` pin; tests are `test/` only. It runs `dotnet test --logger trx` on every project under `test/` in the checker's scratch clone, offline
+  (the restore source is an empty directory, so the NuGet global packages folder is the only source; a package it lacks is a setup error, exit 2) and reads the
+  TRX. The TRX has no exception-type field, so the message decides (xunit and NUnit write `Type : message` and leave out the type of their own assertion
+  exceptions; MSTest names it after `threw exception:`): only an elided assertion exception or exactly `Xunit.Sdk.*Exception`, NUnit's `AssertionException` or
+  MSTest's `AssertFailedException` is an assertion (a valid RED), and only for an outcome `Failed` (a `Timeout`, `Aborted` or unknown outcome is an error whatever its
+  message). xunit elides the type of every `Xunit.Sdk` exception whoever throws it, so a product stub that throws `XunitException` or `TrueException` (or a class
+  derived from one) would look like an assertion: the stack decides, and the failure counts only when the first stack frame with a file path (a Debug build's PDB) is
+  under the checkout and not under `src/`, `harness/` or `vendor/anvil`; no frame with a path, or one outside the checkout, is an error (fail safe;
+  FR-2611-anvl-tooling-002 item 22). An xunit cleanup failure (a fixture's `Dispose` threw) is an error. A custom exception, `ArgumentOutOfRangeException` or `NotImplementedException` from a
+  stub, a test timeout, a fixture that threw, a build failure (`<build:project>`) and an outcome the parser does not know are errors; a failure with no message
+  at all is an assertion (every other exception is written `Type : message`; anvil.net's harness tests fail on `Assert.True(cond, output)` with an empty output).
+  A repo with no `vendor/anvil` skips the pin build; every test project of a multi-assembly solution runs and a failing test id is never hidden by a pass of the same id in another project; xunit v3 on the VSTest logger is read the same way but unverified (no v3 package offline), v3 on Microsoft.Testing.Platform is unsupported.
+  The pin, when there is one, is built first as its harness documents (`make so-release anvil-dump` in `vendor/anvil`; the harness tests fail without Native's `anvil-dump`).
+  `NotExecuted` and `Inconclusive` are skips and never a pass (a passing test that is skipped after a GREEN, PERF or REFACTOR is a regression, as in the other
+  adapters). A GREEN changes no test file. `[tests: ...]` takes `Class.Method`, `Class::Method`, the bare method, the simple or full class name, a theory
+  row's display name, and a theory's method for all its rows (the `Class.Method` forms only for the dotnet adapter's ids; a JUnit or native id of the same shape gets none). A killed `dotnet`, a crashed test host and a network failure are not cached; the SDK version,
+  the `dotnet` binary, `--dotnet-arg` and every `DOTNET_*` and `NUGET_*` variable are in the cache key. Options `--dotnet BIN` (`CHECK_TDD_DOTNET`) and
+  `--dotnet-arg`. Fixture tests in `scripts/tdd/test_check_tdd.py` generate a tiny xunit project per case (offline; xunit 2.9.2 and its runner in `~/.nuget/packages`).
+- **FR-2611-anvl-tooling-002 item 19 (check-tdd `gradle`).** A Gradle daemon killed mid-test (rc 1, "Gradle build daemon disappeared unexpectedly") is no longer
+  cached as a sticky `<build>` FAIL: it is `ran False`, like a killed gradle or a network failure.
 - **FR-2611-anvl-java-006 (check-tdd `gradle` adapter, JAVA-H4).** `scripts/tdd/check-tdd.py` checks Gradle/JUnit repos (anvil.java and the pure-Java port),
   so STANDARDS section 3 item 8 applies to them. Auto-detected from `build.gradle(.kts)` plus `src/test/`. Product is every source set under `src/`
   except `src/test/` (`src/main/`, `src/harness/`, `src/testFixtures/`) and the `vendor/anvil` pin; tests are `src/test/` only. It runs the repo's own
