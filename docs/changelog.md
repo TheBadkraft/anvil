@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`make test_<suite> val` now fails when valgrind finds a problem (BR-2612-anvl-tooling-006; test tooling only).** The recipe joined valgrind and its log message with `;`, so the exit status was always 0. It now exits with valgrind's status, and a definite, indirect or possible leak counts as an error. The recipe is shared by `test/unit/Makefile` and `test/sigma/Makefile` (`test/infra/valgrind-gate/run_test_bin.mk`), and `make check-valgrind-gate` proves it with a clean, a leaking and an erroring binary. All 26 unit suites and the 10 sigma suites pass under it.
+
 - **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-002 and -003 (specification only).** C04 and C27 say that a shebang-less `.asl` file is 2012 at 1:1 in a build without AnvilScript. C35 records that a fragment's shebang errors are category HEADER, as a document's are. C02 and C03 give the `#!asl` position and the categories. Gate: zero disagreements with anvil-dump at 6df2af5 over 2,286 corpus files, 756 probes and 46,000 fuzz inputs.
 
 - **AnvilSchema: an unknown rule key is a load warning (FR-2612-anvl-schema-001, owner decision 2026-12-21).**
