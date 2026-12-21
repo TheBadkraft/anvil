@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The Bash safety hook refuses heredocs (FR-2612-anvl-tooling-002, owner decision 2026-12-21).** `.claude/hooks/require-memcap.py` now denies any command that contains a heredoc (`<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`, `<< WORD`), wherever it is: after `cat`, `python3 -`, `bash`, `git commit -F -`, in a pipeline, after `&&`, `;` or `||`, in `$( )`, backticks or a subshell. The message tells the agent to write the file with the Write tool and use it (`git commit -F FILE`, a script run under the cap). Herestrings (`<<<`), `<<` inside quotes, `$(( ))`, `(( ))` and `[[ ]]` are not refused, and commands without a heredoc behave as before. The `agents/STANDARDS.md` section 8 line says so. Tooling only; no library change.
+
 - **`spec/grammar/anvl.ebnf` follows BR-2612-anvl-parser-002 and -003 (specification only).** C04 and C27 say that a shebang-less `.asl` file is 2012 at 1:1 in a build without AnvilScript. C35 records that a fragment's shebang errors are category HEADER, as a document's are. C02 and C03 give the `#!asl` position and the categories. Gate: zero disagreements with anvil-dump at 6df2af5 over 2,286 corpus files, 756 probes and 46,000 fuzz inputs.
 
 - **AnvilSchema: an unknown rule key is a load warning (FR-2612-anvl-schema-001, owner decision 2026-12-21).**

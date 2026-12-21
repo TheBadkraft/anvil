@@ -13,6 +13,9 @@ and `make --version` stay allowed. A `MemoryMax=0`, `infinity`, `max` or empty v
 is not a cap. `env -S "STRING"` and a command named by a `which`/`command -v` substitution are followed.
 An arithmetic expansion `$(( ... ))` runs no command: it is part of its word, not a separator, and its body is not a command
 (a `$( )` or backtick inside it still runs; `$( (cmd) )` and `$((cmd); (cmd2))` are substitutions, not arithmetic).
+Any heredoc (`<<WORD`, `<<-WORD`, quoted or spaced delimiters, anywhere in the command) is refused first, with the
+instruction to write a file with the Write tool (owner 2026-12-21, FR-2612-anvl-tooling-002); a herestring `<<<`, a `<<`
+in quotes, `$(( ))`, `(( ))` and `[[ ]]` are not heredocs.
 There is no allowlist of light scripts: run one under the cap, as the others.
 It is a guardrail against a slip, not a security boundary: aliases, `eval "$x"` and `source`
 are out of scope.
@@ -353,12 +356,66 @@ def heavy_use(command):
     return None
 
 
+HEREDOC = re.compile(r"<<-?[ \t]*[\w'\"\\$]")
+
+
+def _scan_heredoc(text):
+    """True when `text` has an unquoted `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"` or `<< WORD`. Quotes, escapes and arithmetic
+    expansions are read as split_segments reads them; a herestring `<<<`, an arithmetic command `(( ))` and a `[[ ]]` test are not
+    heredocs. A `$( )` or backtick inside double quotes is examined apart (see has_heredoc)."""
+    quote, i = None, 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\" and quote == '"':
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            i += 1
+        elif text.startswith("((", i) and (i == 0 or text[i - 1] != "$") and arithmetic_end("$" + text[i:], 0) is not None:
+            i += arithmetic_end("$" + text[i:], 0) - 1  # an arithmetic command `(( x << 1 ))`
+        elif arithmetic_end(text, i) is not None:
+            i = arithmetic_end(text, i)
+        elif text.startswith("[[", i) and (i == 0 or text[i - 1] in " \t\n;&|(") and "]]" in text[i:]:
+            i = text.index("]]", i) + 1  # a test expression
+        elif text.startswith("<<<", i):
+            i += 2  # a herestring is one line
+        elif HEREDOC.match(text, i):
+            return True
+        elif text.startswith("<<", i):
+            i += 1  # `<<=` and the like: not a heredoc, and not a start of `<<<` either
+        i += 1
+    if quote:  # unbalanced quotes (an apostrophe in a message): read the text without them, which can only be stricter
+        return bool(re.search(r"(?<!<)<<(?!<)-?[ \t]*[\w'\"\\$]", text))
+    return False
+
+
+def has_heredoc(command):
+    """True when the command holds a heredoc anywhere: at top level, in a `$( )` or backtick (also inside double quotes), in a
+    subshell or after a separator. `<<` inside quotes, `$(( ))`, `(( ))`, `[[ ]]` and the herestring `<<<` are not heredocs."""
+    return _scan_heredoc(command) or any(has_heredoc(body) for body in substitutions(command))
+
+
+HEREDOC_REFUSAL = (
+    "Refused: heredocs are not allowed (owner 2026-12-21). Write the content to a file with the Write tool, then use the "
+    "file (git commit -F FILE; a script file run under the memory cap)."
+)
+
+
 def main():
     try:
         data = json.load(sys.stdin)
     except Exception:
         return 0
     command = (data.get("tool_input") or {}).get("command") or ""
+    if has_heredoc(command):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                 "permissionDecision": "deny",
+                                                 "permissionDecisionReason": HEREDOC_REFUSAL}}))
+        return 0
     tool = heavy_use(command)
     if not tool:
         return 0
