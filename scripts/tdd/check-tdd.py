@@ -12,6 +12,11 @@ each commit and at its parent, classifies each commit by its subject tag and che
   <ticket>: GREEN.     no test that passed at the parent fails; at least one that failed passes; the test
                        files of the open REDs are unchanged. Name the targets: [tests: a, b]. Tests that
                        flipped beyond the named ones are a FAIL (a batch).
+                       A RED may also carry a declared correction of a WRONG pending test of an open RED: `[corrects: a, b]`
+                       (same names as [tests: ...]) and a `Reason: ...` line in the body. The named pending tests may then pass,
+                       change, be renamed or be removed, and the RED needs no newly failing test; a pending test not named still
+                       weakens (FAIL). Every name must be a pending test; no reason, or a stray name, is a FAIL. Only a RED.
+                       The notes and the pass record (`corrections`) list each corrected test and the reason.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
@@ -989,13 +994,13 @@ def has_pass(repo, ref):
         return 1
 
 
-def write_pass_record(repo, base_sha, head_sha, opts, adapter, count):
+def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=()):
     try:
         commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"
     except OSError:
         commit = "unknown"
     rec = {"head": head_sha, "base": base_sha, "range": opts.range, "adapter": adapter.name, "checker_version": CHECKER_VERSION,
-           "checker_commit": commit, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
+           "checker_commit": commit, "corrections": list(corrections), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
            "options": {"lenient_tests": bool(opts.lenient_tests), "batch_limit": opts.batch_limit,
                        "max_green_lines": opts.max_green_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
     d = pass_dir(repo)
@@ -1003,6 +1008,12 @@ def write_pass_record(repo, base_sha, head_sha, opts, adapter, count):
     with open(os.path.join(d, head_sha + ".json.tmp"), "w") as f:
         json.dump(rec, f, indent=1)
     os.replace(os.path.join(d, head_sha + ".json.tmp"), os.path.join(d, head_sha + ".json"))
+
+
+def corrections_of(records):
+    """Every declared correction of the run, for the pass record: the commit, the corrected tests and the reason."""
+    return [{"sha": r["sha"], "subject": r["subject"], "tests": r["data"]["corrected"], "reason": r["data"].get("correction_reason", "")}
+            for r in records if r.get("data", {}).get("corrected")]
 
 
 def main(argv=None):
@@ -1141,7 +1152,8 @@ def main(argv=None):
     if incomplete:
         return 3
     if records:
-        write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records))
+        write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records),
+                          corrections_of(records))
     return 0
 
 
