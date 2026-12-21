@@ -517,8 +517,10 @@ error: {
        err_code != ANVL_ERR_MEMORY_ALLOC_FAILED) {
       if (asl_ext_message) {
          if (doc->context) {
-            anvl_error_set_message(doc->context->errors, err_code, Source.line(doc->source),
-                                   Source.column(doc->source), doc->filepath, asl_ext_message, NULL);
+            // The refusal is about the whole file, not a token in it: always 1:1, whatever leading
+            // whitespace the source loader has already consumed.
+            anvl_error_set_message(doc->context->errors, err_code, 1, 1, doc->filepath,
+                                   asl_ext_message, NULL);
          }
       } else {
          header_scan_set_error(doc, err_code);

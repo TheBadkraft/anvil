@@ -165,9 +165,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BR-2612-anvl-parser-002: a file named `*.asl` with no shebang is refused with 2012 in a build without AnvilScript, like `#!asl` (owner decision O8).**
   It used to load silently as dialect ASL and parse like AML, failing only on a later error such as the resolver's 4020. The refusal is made when the header is
-  scanned, at 1:1, and covers an included `.asl` file. Its message says "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native was compiled without AnvilScript support (WITH_ASL=0)"; the `#!asl` message is unchanged. Unchanged: a shebang beats the extension (`#!aml` in a `.asl` file is AML), only the file's own
-  extension counts (`dir.asl/x.anvl` is AML), and the extension stays case-sensitive (`x.ASL` is AML). A build with AnvilScript is unchanged. Eight new
-  corpus cases (`coverage/errors/asl_ext_*`, 4794 cases in all), six unit tests (ANV104-109 in `test_anvil_native`). `docs/dialect-ownership-matrix.md`, the language
+  scanned, at 1:1 whatever leads the file, and covers an included `.asl` file. Its message says "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native was compiled without AnvilScript support (WITH_ASL=0)"; the `#!asl` message is unchanged. Unchanged: a shebang beats the extension (`#!aml` in a `.asl` file is AML), only the file's own
+  extension counts (`dir.asl/x.anvl` is AML), and the extension stays case-sensitive (`x.ASL` is AML). A build with AnvilScript is unchanged. Ten new
+  corpus cases (`coverage/errors/asl_ext_*`), seven unit tests (ANV104-110 in `test_anvil_native`). `docs/dialect-ownership-matrix.md`, the language
   reference and `conformance/FORMAT.md` describe it. anvil.js and the ports must refuse a shebang-less `.asl` with 2012 too.
 
 - **BR-2612-anvl-schema-004: a Numeric rule's `values` compares by numeric value, not by source text.** `{ type := Numeric; values := [0, 90, 180, 270]; }`
