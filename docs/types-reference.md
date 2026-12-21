@@ -120,7 +120,7 @@ VIN := {
 ```
 
 `min` and `max` may be fractional or in exponent form (`min := 0.25;`, `max := 1e+3;`), and
-comparisons are exact (an integer near 2^63 does not round). `size` counts **bytes** of the value's
+comparisons are exact (an integer near 2^63 does not round). On a Numeric type, `values` is a list of numbers compared by value, so `values := [0, 90];` accepts `90.0`, `9e1` and `-0`; a member that is not a number is a `MALFORMED_CONSTRAINT` diagnostic and the list is treated as not declared (for any other kind, `values` stays a list of text labels). `size` counts **bytes** of the value's
 text, not characters, and must be a non-negative integer: `"héllo"` is 5 characters but 6 bytes
 (`é` is two in UTF-8), so it exceeds `size := 5`. (For a blob, `size` counts the payload bytes.) A constraint that is not a valid number is reported as a
 `MALFORMED_CONSTRAINT` diagnostic and treated as not declared, never as `0`.

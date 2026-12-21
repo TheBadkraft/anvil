@@ -160,6 +160,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BR-2612-anvl-schema-004: a Numeric rule's `values` compares by numeric value, not by source text.** `{ type := Numeric; values := [0, 90, 180, 270]; }`
+  rejected `90.0` (and `-0` or `0.0` for `0`, `1e2` for `100`), so the schema rejected the canonical writer's own output since BR-2612-anvl-writer-001.
+  The members are now read with the exact parse `min` and `max` use and compared with the data number exactly (no rounding). A non-numeric member of a Numeric
+  rule or type (`values := [1, two]`, a quoted `"2"`) is a `MALFORMED_CONSTRAINT` diagnostic (no new code) and the list is treated as not declared; a Numeric type
+  with such a list used to load with the labels (conformance case `registry/enum_in_numeric` changed). A rule inherits a Numeric type's numeric `values`.
+  Every other kind, and `enum`, keep the text comparison; the label getters still return the source text. No ABI change. Docs: `docs/schema/README.md`, `docs/types-reference.md`.
+
 - **Writer and builder output reads back as written: integral doubles keep their kind, attribute values follow the reader (BR-2612-anvl-writer-001; changes written output).**
   The reader's grammar is the contract, so the producer changed. `anvil_writer_double` and `anvil_builder_double` now write an integral
   double with a `.0` when its shortest round-trip text has no `.`, `e` or `E`: `1.0` is `1.0` (was `1`), `-0.0` is `-0.0` (was `-0`, read
