@@ -1194,6 +1194,14 @@ static void violation_at(anvil_schema schema, size_t index, char *path, size_t c
    }
 }
 
+static void violation_msg_at(anvil_schema schema, size_t index, char *msg, size_t cap) {
+   anvil_schema_violation v = anvil_schema_get_violation(schema, index);
+   msg[0] = '\0';
+   if (v) {
+      anvil_schema_violation_get_message(v, msg, cap);
+   }
+}
+
 // Validates `data` (a whole document) against a schema built from `schema_src`; leaves the schema
 // for the caller to inspect. Returns the validate result; *out_* receive what to dispose.
 static bool nested_validate(const char *schema_src, const char *data, anvil_schema *out_schema,
@@ -3067,6 +3075,167 @@ static void test_sch101_numeric_values_from_type(void) {
    }
 }
 
+// BR-2612-anvl-schema-002: a Tuple rule's items, min_items and max_items are enforced.
+static void test_sch102_tuple_item_mismatch_at_index(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; items := { type := Numeric; }; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, \"x\", 3, true);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH102: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH102: non-numeric elements are rejected");
+      TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH102: two violations");
+      NESTED_PATH_IS(0, "u[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH102: u[1]");
+      NESTED_PATH_IS(1, "u[3]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH102: u[3]");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nu := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_true(ok, "SCH102: an all-numeric tuple passes");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch103_tuple_below_min_items(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; min_items := 3; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, 2);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH103: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH103: 2 elements are below min_items := 3");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH103: one violation");
+      NESTED_PATH_IS(0, "u", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH103: ITEM_COUNT at u");
+      char msg[128];
+      violation_msg_at(schema, 0, msg, sizeof msg);
+      TestBit.is_true(strcmp(msg, "tuple has fewer items than min_items") == 0, "SCH103: tuple message");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch104_tuple_above_max_items(void) {
+   const char *schema_src = "#!aml\n@[schema]\nu := { type := Tuple; max_items := 2; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nu := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH104: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH104: 3 elements exceed max_items := 2");
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_violation_count(schema), "SCH104: one violation");
+      NESTED_PATH_IS(0, "u", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH104: ITEM_COUNT at u");
+      char msg[128];
+      violation_msg_at(schema, 0, msg, sizeof msg);
+      TestBit.is_true(strcmp(msg, "tuple has more items than max_items") == 0, "SCH104: tuple message");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch105_tuple_exact_arity(void) {
+   const char *schema_src =
+      "#!aml\n@[schema]\nv := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nv := (1, 2, 3);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH105: schema loaded");
+   if (schema) {
+      TestBit.is_true(ok, "SCH105: exactly 3 numbers pass");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nv := (1, 2);\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH105: 2 elements fail");
+      NESTED_PATH_IS(0, "v", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH105: too few");
+   }
+   nested_free(schema, sdoc, ddoc);
+   ok = nested_validate(schema_src, "#!aml\nv := (\"a\", \"b\", \"c\", \"d\");\n", &schema, &sdoc, &ddoc);
+   if (schema) {
+      TestBit.is_false(ok, "SCH105: 4 strings fail");
+      TestBit.is_equal_int(5, (long long)anvil_schema_get_violation_count(schema),
+                           "SCH105: one count violation and four element mismatches");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch106_tuple_of_tuples(void) {
+   const char *schema_src =
+      "#!aml\n@[schema]\n"
+      "m := { type := Tuple; items := { type := Tuple; items := { type := Numeric; }; min_items := 2; max_items := 2; }; };\n";
+   anvil_schema schema; anvil_document sdoc, ddoc;
+   bool ok = nested_validate(schema_src, "#!aml\nm := ((1, 2), (3, \"x\"), (4, 5, 6), 7);\n", &schema, &sdoc, &ddoc);
+   TestBit.is_not_null(schema, "SCH106: schema loaded");
+   if (schema) {
+      TestBit.is_false(ok, "SCH106: nested violations are found");
+      TestBit.is_equal_int(3, (long long)anvil_schema_get_violation_count(schema), "SCH106: three violations");
+      NESTED_PATH_IS(0, "m[1][1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH106: m[1][1]");
+      NESTED_PATH_IS(1, "m[2]", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH106: m[2] count");
+      NESTED_PATH_IS(2, "m[3]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH106: m[3] is not a tuple");
+   }
+   nested_free(schema, sdoc, ddoc);
+}
+
+static void test_sch107_tuple_items_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_tuple_items_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH107: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH107: no diagnostics");
+      const char *src = "#!aml\nids := (abc, abcd, 7);\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH107: element 1 is too long, 2 is not text");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH107: two violations");
+         NESTED_PATH_IS(0, "ids[1]", ANVIL_SCHEMA_ERR_VALIDATION_SIZE, "SCH107: ids[1] SIZE");
+         NESTED_PATH_IS(1, "ids[2]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH107: ids[2]");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+// A Tuple kind inherited from a types.T is still a Tuple rule: items and counts apply (mutation M7).
+static void test_sch108_tuple_kind_from_type(void) {
+   anvil_document sdoc = anvil_load(fixture_path("schema_tuple_kind_consumer.anvl"));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH108: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(0, (long long)anvil_schema_get_diagnostic_count(schema), "SCH108: no diagnostics");
+      const char *src = "#!aml\ninh := (1, \"x\", 3);\n";
+      anvil_document ddoc = anvil_load_buffer(src, strlen(src));
+      if (ddoc) {
+         TestBit.is_false(anvil_schema_validate(schema, ddoc), "SCH108: an inherited Tuple kind is enforced");
+         TestBit.is_equal_int(2, (long long)anvil_schema_get_violation_count(schema), "SCH108: two violations");
+         NESTED_PATH_IS(0, "inh", ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "SCH108: inh count");
+         NESTED_PATH_IS(1, "inh[1]", ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH, "SCH108: inh[1]");
+         anvil_dispose(ddoc);
+      }
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
+// The conflicting-counts diagnostic is neutral: a Tuple rule is not an array.
+static void test_sch109_conflicting_counts_wording(void) {
+   const char *src = "#!aml\n@[schema]\nt := { type := Tuple; min_items := 3; max_items := 2; };\n";
+   anvil_document sdoc = anvil_load_buffer(src, strlen(src));
+   anvil_schema schema = sdoc ? anvil_schema_load(sdoc) : NULL;
+   TestBit.is_not_null(schema, "SCH109: schema loaded");
+   if (schema) {
+      TestBit.is_equal_int(1, (long long)anvil_schema_get_diagnostic_count(schema), "SCH109: one diagnostic");
+      char msg[256] = "";
+      anvil_schema_diagnostic d = anvil_schema_get_diagnostic(schema, 0);
+      if (d) {
+         anvil_schema_diagnostic_get_message(d, msg, sizeof msg);
+      }
+      TestBit.is_true(strstr(msg, "no value can satisfy it") != NULL, "SCH109: neutral wording");
+      TestBit.is_true(strstr(msg, "no array") == NULL, "SCH109: does not say array");
+      anvil_schema_dispose(schema);
+   }
+   if (sdoc) {
+      anvil_dispose(sdoc);
+   }
+}
+
 int main(void) {
    TestBit.run_ex("SCH01_valid_document", NULL, test_sch01_valid_document, th);
    TestBit.run_ex("SCH02_reject_non_schema_document", NULL,
@@ -3274,6 +3443,14 @@ int main(void) {
                   test_sch100_numeric_values_non_numeric_member, th);
    TestBit.run_ex("SCH101_NUMERIC_VALUES_FROM_TYPE", NULL,
                   test_sch101_numeric_values_from_type, th);
+   TestBit.run_ex("SCH102_TUPLE_ITEM_MISMATCH_AT_INDEX", NULL, test_sch102_tuple_item_mismatch_at_index, th);
+   TestBit.run_ex("SCH103_TUPLE_BELOW_MIN_ITEMS", NULL, test_sch103_tuple_below_min_items, th);
+   TestBit.run_ex("SCH104_TUPLE_ABOVE_MAX_ITEMS", NULL, test_sch104_tuple_above_max_items, th);
+   TestBit.run_ex("SCH105_TUPLE_EXACT_ARITY", NULL, test_sch105_tuple_exact_arity, th);
+   TestBit.run_ex("SCH106_TUPLE_OF_TUPLES", NULL, test_sch106_tuple_of_tuples, th);
+   TestBit.run_ex("SCH107_TUPLE_ITEMS_FROM_TYPE", NULL, test_sch107_tuple_items_from_type, th);
+   TestBit.run_ex("SCH108_TUPLE_KIND_FROM_TYPE", NULL, test_sch108_tuple_kind_from_type, th);
+   TestBit.run_ex("SCH109_CONFLICTING_COUNTS_WORDING", NULL, test_sch109_conflicting_counts_wording, th);
 
    return TestBit.report();
 }

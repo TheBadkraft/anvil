@@ -1,0 +1,26 @@
+anvil-dump 2
+mode document
+input-bytes 149
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=149
+  attr key="schema" key-span=48-54 raw="" raw-span=none flag=1
+  include decl-span=6-44 decl="include \"schema_tuple_kind_types.anvl\"" path-span=14-44 path="\"schema_tuple_kind_types.anvl\"" resolved=1
+  stmt kind=ASSIGN name="inh" name-span=57-60 base="" base-span=none attrs=0
+    value type=OBJECT span=64-147 text="{ type := types.T; items := { type := Numeric; }; min_items := 2; max_items := 2; }" count=4
+      stmt kind=ASSIGN name="type" name-span=66-70 base="" base-span=none attrs=0
+        value type=BARE span=74-81 text="types.T"
+      stmt kind=ASSIGN name="items" name-span=83-88 base="" base-span=none attrs=0
+        value type=OBJECT span=92-112 text="{ type := Numeric; }" count=1
+          stmt kind=ASSIGN name="type" name-span=94-98 base="" base-span=none attrs=0
+            value type=BARE span=102-109 text="Numeric"
+      stmt kind=ASSIGN name="min_items" name-span=114-123 base="" base-span=none attrs=0
+        value type=NUMERIC span=127-128 text="2" kind=integer overflow=0 i64=2
+      stmt kind=ASSIGN name="max_items" name-span=130-139 base="" base-span=none attrs=0
+        value type=NUMERIC span=143-144 text="2" kind=integer overflow=0 i64=2
+doc 1 path="schema_tuple_kind_types.anvl" dialect=AML bytes=44
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="T" name-span=16-17 base="" base-span=none attrs=0
+    value type=OBJECT span=21-42 text="{\n   type := Tuple;\n}" count=1
+      stmt kind=ASSIGN name="type" name-span=26-30 base="" base-span=none attrs=0
+        value type=BARE span=34-39 text="Tuple"

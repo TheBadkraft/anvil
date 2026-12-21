@@ -625,7 +625,7 @@ static void build_rule(anvil_value obj_val, anvil_type_registry types,
    }
    if (field->has_min_items && field->has_max_items && field->min_items > field->max_items) {
       add_diag(schema, ANVIL_SCHEMA_DIAG_CONFLICTING_CONSTRAINTS, ANVIL_TYPE_DIAG_NONE, path,
-               "field '%s': 'min_items' is greater than 'max_items'; no array can satisfy it",
+               "field '%s': 'min_items' is greater than 'max_items'; no value can satisfy it",
                path);
    }
 }
@@ -645,7 +645,7 @@ static const struct { anvil_schema_err_code code; const char *name; const char *
    {ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD, "ANVIL_SCHEMA_ERR_VALIDATION_UNKNOWN_FIELD",
     "A data field is not declared in the schema"},
    {ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT, "ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT",
-    "An array has fewer than min_items or more than max_items elements"},
+    "An array or tuple has fewer than min_items or more than max_items elements"},
    {ANVIL_SCHEMA_ERR_VALIDATION_TAG, "ANVIL_SCHEMA_ERR_VALIDATION_TAG",
     "A blob's tag is not the one the rule requires"},
    {ANVIL_SCHEMA_ERR_VALIDATION_FORMAT, "ANVIL_SCHEMA_ERR_VALIDATION_FORMAT",
@@ -1100,15 +1100,20 @@ static void check_value(struct anvil_schema_t *s, const struct anvil_schema_fiel
       validate_members(s, rule->children, rule->child_by_name, &inner, path, vo);
       data_view_dispose(&inner);
    }
-   if (actual == ANVIL_VALUE_ARRAY) {
+   // A Tuple rule applies its `items` rule and counts to a tuple the way an Array rule does to an
+   // array (BR-2612-anvl-schema-002); an untyped rule keeps checking arrays only.
+   bool is_array = actual == ANVIL_VALUE_ARRAY;
+   if (is_array || (actual == ANVIL_VALUE_TUPLE && rule->has_kind && rule->kind == ANVIL_TYPE_TUPLE)) {
       size_t count = anvil_value_get_count(data_val);
       if (rule->has_min_items && (long long)count < rule->min_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has fewer items than min_items");
+                       is_array ? "array has fewer items than min_items"
+                                : "tuple has fewer items than min_items");
       }
       if (rule->has_max_items && (long long)count > rule->max_items) {
          add_violation(s->violations, path, ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT,
-                       "array has more items than max_items");
+                       is_array ? "array has more items than max_items"
+                                : "tuple has more items than max_items");
       }
       if (rule->items) {
          for (size_t i = 0; i < count; i++) {

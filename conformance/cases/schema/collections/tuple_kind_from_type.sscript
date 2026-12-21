@@ -1,0 +1,16 @@
+anvil-schema-script 1
+file "t.anvl"
+|#!aml
+|@[types]
+|T := { type := Tuple; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|inh := { type := types.T; items := { type := Numeric; }; min_items := 2; max_items := 2; };
+schema s load "s.anvl"
+validate_value s "{ inh := (1, 2); }"
+validate_value s "{ inh := (1, \"x\", 3); }"
+validate_value s "{ inh := (\"a\", \"b\"); }"
+validate_value s "{ inh := (1, 2, 3, 4); }"
+validate_value s "{ inh := [1, 2]; }"

@@ -165,6 +165,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BR-2612-anvl-schema-002: a Tuple rule's `items`, `min_items` and `max_items` are enforced (fail-open).** They were parsed and read back but only an Array rule
+  checked them, so `{ type := Tuple; items := { type := Numeric; }; min_items := 2; }` accepted `("x", 2)`, and a three-element rule accepted two or four. A rule of kind
+  Tuple now applies `items` to every element (violation at `name[i]`, same codes as an array) and the counts to the tuple's length (`ITEM_COUNT`). The count messages
+  say "tuple has fewer items than min_items" and "tuple has more items than max_items" (an array keeps "array ..."). No new code or call. Untyped rules and per-position
+  tuple types are unchanged and not supported. Corpus: `schema/collections/tuple_rule` changed (it recorded the accepted `("x", 2)`); new cases `tuple_items_mismatch_at_index`,
+  `tuple_counts`, `tuple_exact_arity`, `tuple_of_tuples` and `tuple_items_from_type`. Documents that load a tuple field under such a rule may now fail validation. The conflicting-counts diagnostic now reads "no value can satisfy it" (it said "no array"; corpus dumps `array_conflicting_counts` and `diagnostics/rule_items_conflict*`, `rule_many_conflicts` changed), and the ITEM_COUNT description names tuples as well as arrays.
+
 - **BR-2612-anvl-schema-004: a Numeric rule's `values` compares by numeric value, not by source text.** `{ type := Numeric; values := [0, 90, 180, 270]; }`
   rejected `90.0` (and `-0` or `0.0` for `0`, `1e2` for `100`), so the schema rejected the canonical writer's own output since BR-2612-anvl-writer-001.
   The members are now read with the exact parse `min` and `max` use and compared with the data number exactly (no rounding). A non-numeric member of a Numeric

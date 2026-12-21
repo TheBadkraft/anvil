@@ -1,0 +1,20 @@
+anvil-schema-run 1
+schema line=6 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=1
+  field name="v" kind=ANVIL_TYPE_TUPLE type="Tuple" required=0 nullable=0 integer=0 size=none min=none max=none min_items=3 max_items=3 format=none tag=none values=0 nested=0 items=1 extras=0
+    items name="" kind=ANVIL_TYPE_NUMERIC type="Numeric" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=7 schema=s doc=ok opts=default result=pass count=0
+validate_value line=8 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="v" message="tuple has fewer items than min_items"
+validate_value line=9 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="v" message="tuple has more items than max_items"
+validate_value line=10 schema=s doc=ok opts=default result=fail count=5
+  violation index=0 code=7 name=ANVIL_SCHEMA_ERR_VALIDATION_ITEM_COUNT field="v" message="tuple has more items than max_items"
+  violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="v[0]" message="field value does not match the declared type"
+  violation index=2 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="v[1]" message="field value does not match the declared type"
+  violation index=3 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="v[2]" message="field value does not match the declared type"
+  violation index=4 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="v[3]" message="field value does not match the declared type"
+validate_value line=11 schema=s doc=ok opts=default result=pass count=0
+validate_value line=12 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="v[1]" message="field value does not match the declared type"
+steps 8
+status ok

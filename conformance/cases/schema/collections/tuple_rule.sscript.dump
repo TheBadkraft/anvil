@@ -8,7 +8,8 @@ validate_value line=9 schema=s doc=ok opts=default result=fail count=2
   violation index=0 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="t" message="field value does not match the declared type"
   violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="u" message="field value does not match the declared type"
 validate_value line=10 schema=s doc=ok opts=default result=pass count=0
-validate_value line=11 schema=s doc=ok opts=default result=fail count=1
+validate_value line=11 schema=s doc=ok opts=default result=fail count=2
   violation index=0 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="t" message="field value does not match the declared type"
+  violation index=1 code=2 name=ANVIL_SCHEMA_ERR_VALIDATION_TYPE_MISMATCH field="u[0]" message="field value does not match the declared type"
 steps 6
 status ok
