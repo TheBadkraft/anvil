@@ -57,6 +57,8 @@ typedef struct anvil_type_registry_i {
    anvil_type_registry (*load_ex)(anvil_document doc, anvil_type_err_code *out_err);
    const char *(*err_code_name)(anvil_type_err_code code);
    const char *(*err_code_message)(anvil_type_err_code code);
+   size_t (*get_warning_count)(anvil_type_registry reg);
+   anvil_type_diagnostic (*get_warning)(anvil_type_registry reg, size_t index);
 } anvil_type_registry_i;
 extern const anvil_type_registry_i TypeRegistry;
 

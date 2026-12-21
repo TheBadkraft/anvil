@@ -1,0 +1,12 @@
+anvil-schema-script 1
+# the warning belongs to the type, whether or not a field uses it
+file "t.anvl"
+|#!aml
+|@[types]
+|Unused := { type := String; note := 1; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|x := { type := Bool; };
+schema s load "s.anvl"

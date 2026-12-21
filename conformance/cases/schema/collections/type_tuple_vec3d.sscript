@@ -1,0 +1,20 @@
+anvil-schema-script 1
+# the shape is declared once in the type: arity and element rule are inherited
+file "t.anvl"
+|#!aml
+|@[types]
+|Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|pos := { type := types.Vec3d; };
+|rot := { type := types.Vec3d; nullable := true; };
+schema s load "s.anvl"
+field s "pos"
+validate_value s "{ pos := (1, 2, 3); rot := null; }"
+validate_value s "{ pos := (1, 2); rot := null; }"
+validate_value s "{ pos := (1, 2, 3, 4); rot := null; }"
+validate_value s "{ pos := (1, \"x\", 3); rot := null; }"
+validate_value s "{ pos := [1, 2, 3]; rot := null; }"
+validate_value s "{ pos := (1.5, -2, 1e3); rot := null; }"

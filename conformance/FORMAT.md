@@ -994,10 +994,16 @@ text** (a type name, a format, a tag) is a quoted string, or `none` when its len
 **`registry`**
 
 ```
-registry line=L name=R how=load|includes file="F" doc=D result=ok|null diagnostics=N
+registry line=L name=R how=load|includes file="F" doc=D result=ok|null diagnostics=N [warnings=W]
   load_error code=C name=ANVIL_TYPE_ERR_X message="M"                            (only when result=null and how=load)
   diag index=I code=C name=ANVIL_TYPE_DIAG_X type="T" source="S" message="M"     (N lines, in the registry's order)
+  warn index=I code=C name=ANVIL_TYPE_DIAG_X type="T" source="S" message="M"     (W lines, only when W > 0)
 ```
+
+The `warnings=W` attribute and the `warn` lines appear only when the registry has at least one warning (a run without any is
+unchanged). The `warn` lines are `anvil_type_registry_get_warning(R, I)` in order, printed after the `diag` lines, read with the
+same `anvil_type_diagnostic_get_*` accessors; `code` is `ANVIL_TYPE_DIAG_UNKNOWN_KEY` (5). A warning is not a diagnostic:
+`diagnostics=N` never counts it.
 
 `result=null` when the call returned `NULL` (then `diagnostics=0`). For `how=load` the `load_error` line follows, from
 `anvil_type_registry_load_ex` (`anvil_type_err_code`: 1 `ANVIL_TYPE_ERR_ATTRIBUTE_MISSING`, the document has no

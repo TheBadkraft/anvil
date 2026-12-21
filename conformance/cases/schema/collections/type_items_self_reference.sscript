@@ -1,0 +1,15 @@
+anvil-schema-script 1
+file "t.anvl"
+|#!aml
+|@[types]
+|Tree := { type := Array; items := { type := types.Tree; }; };
+|A := { type := Array; items := { type := types.B; }; };
+|B := { type := Tuple; items := { type := types.A; }; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|tree := { type := types.Tree; };
+|a := { type := types.A; };
+schema s load "s.anvl"
+validate_value s "{ tree := [ [ 1 ] ]; a := [ (1, 2) ]; }"

@@ -67,6 +67,10 @@ def ident(s):
 
 SCHEMA = "#!aml\n@[schema]\n"
 TYPES = "#!aml\n@[types]\n"
+# BR-2612-anvl-schema-003 helpers: a types file t.anvl, a schema including it, a Vec3d definition
+TY = lambda body: TYPES + body
+SINC = '#!aml\ninclude "t.anvl";\n@[schema]\n'
+VEC = "Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; };\n"
 
 
 def vv(s, text, *opts):
@@ -130,6 +134,19 @@ TYPE_BODIES = [
     ("repeat_constraint", "type := String;"),
     ("all_bad", "type := Numeric; size := x; min := y; max := z; integer := 1; nullable := 2;"),
     ("min_max_conflict", "type := Numeric; min := 10; max := 1;"),
+    # BR-2612-anvl-schema-003: items, min_items and max_items in a type definition; keys a type does not consume
+    ("items_tuple", "type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3;"),
+    ("items_array_max", "type := Array; items := { type := String; size := 3; }; max_items := 1;"),
+    ("items_not_object", "type := Array; items := 5;"), ("items_array_value", "type := Array; items := [ { type := String; } ];"),
+    ("min_items_negative", "type := Array; min_items := -1;"), ("max_items_fraction", "type := Array; max_items := 1.5;"),
+    ("max_items_string", 'type := Array; max_items := "3";'), ("min_items_null", "type := Array; min_items := null;"),
+    ("counts_conflict", "type := Tuple; min_items := 3; max_items := 2;"), ("counts_equal", "type := Tuple; min_items := 2; max_items := 2;"),
+    ("counts_conflict_with_bad_items", "type := Array; min_items := 5; max_items := 1; items := 5;"),
+    ("required_in_type", "type := String; required := true;"), ("required_false_in_type", "type := String; required := false;"),
+    ("unknown_key_pattern", 'type := String; pattern := "^a";'), ("unknown_key_default", "type := Numeric; default := 5;"),
+    ("unknown_key_description", 'type := String; description := "text";'), ("unknown_key_typo", "type := String; sise := 3;"),
+    ("unknown_keys_in_order", "type := String; zeta := 1; required := true; alpha := 2; size := 3;"),
+    ("unknown_key_on_discarded_type", "type := Nope; pattern := x;"),
 ]
 for n, body in TYPE_BODIES:
     case(R, "def_" + n, [("t.anvl", TYPES + "T := { %s };\nAfter := { type := Bool; };\n" % body)],
@@ -343,6 +360,18 @@ case(D, "unknown_key_in_type_fields_warns_per_use", [("t.anvl", TYPES + "T := { 
      ['schema s load "s.anvl"'], desc="an unknown key inside a type's fields warns once per use site, with the use-site path")
 case(D, "unknown_key_every_key_warns", [("s.anvl", SCHEMA + "a := { type := String; x_note := 1; _hidden := 2; ext_pooled := 3; };\n")],
      ['schema s load "s.anvl"'], desc="no key prefix is exempt")
+# BR-2612-anvl-schema-003: what a type definition does not consume is a warning, never a diagnostic, and enforces nothing
+case(D, "type_required_is_a_warning_not_enforced", [("t.anvl", TY("Name := { type := String; required := true; size := 5; };\n")), ("s.anvl", SINC + "n := { type := types.Name; };\nr := { type := types.Name; required := true; };\n")],
+     ['schema s load "s.anvl"', vv("s", "{ r := abc; }"), vv("s", "{ n := abc; r := abcdef; }"), vv("s", "{ n := abc; }")],
+     desc="required belongs on the field rule: in a type it is one warning, and n stays optional")
+case(D, "type_unknown_key_is_a_warning", [("t.anvl", TY('P := { type := String; pattern := "^a"; default := a; sise := 3; };\nQ := { type := Numeric; min := 0; };\n')), ("s.anvl", SINC + "p := { type := types.P; };\nq := { type := types.Q; };\n")],
+     ['registry r includes "s.anvl"', 'schema s load "s.anvl"', vv("s", '{ p := "zzz"; q := 1; }')],
+     desc="pattern, default and a typo in a type each warn, in the registry and through the schema; nothing is enforced")
+case(D, "type_unknown_key_in_unused_type", [("t.anvl", TY("Unused := { type := String; note := 1; };\n")), ("s.anvl", SINC + "x := { type := Bool; };\n")],
+     ['schema s load "s.anvl"'], desc="the warning belongs to the type, whether or not a field uses it")
+case(D, "type_min_items_greater_than_max_items", [("t.anvl", TY("Bad := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 2; };\n")), ("s.anvl", SINC + "x := { type := types.Bad; };\ny := { type := types.Bad; min_items := 1; max_items := 2; };\n")],
+     ['registry r load "t.anvl"', 'schema s load "s.anvl"', vv("s", "{ x := (1, 2); y := (1, 2); }")],
+     desc="the conflict is diagnosed on the type, and again on a field that inherits it; no value can satisfy it")
 case(D, "self_reference_direct", [("t.anvl", TYPES + "Node := { type := Object; fields := { next := { type := types.Node; }; value := { type := Numeric; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nroot := { type := types.Node; };\n')],
      ['schema s load "s.anvl"', vv("s", "{ root := { value := 1; next := { value := 2; }; }; }"), vv("s", "{ root := { value := 1; }; }")])
 case(D, "self_reference_indirect", [("t.anvl", TYPES + "A := { type := Object; fields := { b := { type := types.B; }; }; };\nB := { type := Object; fields := { a := { type := types.A; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\nroot := { type := types.A; };\n')],
@@ -351,6 +380,21 @@ case(D, "self_reference_via_array", [("t.anvl", TYPES + "Tree := { type := Objec
      ['schema s load "s.anvl"', vv("s", "{ tree := { kids := [ { kids := [ 1 ]; } ]; }; }")])
 case(D, "same_type_twice_is_not_a_cycle", [("t.anvl", TYPES + "P := { type := Object; fields := { x := { type := Numeric; }; }; };\n"), ("s.anvl", '#!aml\ninclude "t.anvl";\n@[schema]\na := { type := types.P; };\nb := { type := types.P; };\nc := { type := Object; fields := { d := { type := types.P; }; e := { type := types.P; }; }; };\n')],
      ['schema s load "s.anvl"', vv("s", "{ a := { x := 1; }; b := { y := 1; }; c := { d := { x := 2; }; e := { x := \"s\"; }; }; }")])
+
+# BR-2612-anvl-schema-003: a type definition carries items, min_items and max_items; a field inherits them
+C = "collections"
+case(C, "type_tuple_vec3d", [("t.anvl", TY(VEC)), ("s.anvl", SINC + "pos := { type := types.Vec3d; };\nrot := { type := types.Vec3d; nullable := true; };\n")],
+     ['schema s load "s.anvl"', 'field s "pos"'] + [vv("s", "{ pos := %s; rot := null; }" % v) for v in ["(1, 2, 3)", "(1, 2)", "(1, 2, 3, 4)", '(1, "x", 3)', "[1, 2, 3]", "(1.5, -2, 1e3)"]],
+     desc="the shape is declared once in the type: arity and element rule are inherited")
+case(C, "type_array_max_items", [("t.anvl", TY('Ids := { type := Array; items := { type := String; size := 3; }; max_items := 1; };\n')), ("s.anvl", SINC + "ids := { type := types.Ids; };\n")],
+     ['schema s load "s.anvl"', 'field s "ids"'] + [vv("s", "{ ids := %s; }" % v) for v in ["[abc]", "[abcdef, b]", "[abcdef]", "[abc, def, ghi]", "[1]"]])
+case(C, "type_counts_override", [("t.anvl", TY(VEC)), ("s.anvl", SINC + "wide := { type := types.Vec3d; max_items := 4; };\nflat := { type := types.Vec3d; items := { type := String; }; };\nexact := { type := types.Vec3d; min_items := 1; max_items := 1; };\n")],
+     ['schema s load "s.anvl"', 'field s "wide"', 'field s "flat"', 'field s "exact"'] + [vv("s", "{ wide := %s; flat := %s; exact := %s; }" % (v, v, v)) for v in ["(1, 2, 3)", "(1, 2, 3, 4)", "(a, b, c)", "(1, 2)"]],
+     desc="a field's own max_items, min_items and items win over the type's; what it does not declare is inherited")
+case(C, "type_items_nested_type", [("t.anvl", TY(VEC + "Mat2 := { type := Tuple; items := { type := types.Vec3d; }; min_items := 2; max_items := 2; };\nBag := { type := Array; items := { type := types.Mat2; }; };\n")), ("s.anvl", SINC + "m := { type := types.Mat2; };\nb := { type := types.Bag; };\n")],
+     ['schema s load "s.anvl"', 'field s "m"', 'field s "b"'] + [vv("s", "{ m := %s; b := [ %s ]; }" % (v, v)) for v in ["((1, 2, 3), (4, 5, 6))", "((1, 2, 3), (4, x))", "((1, 2, 3), (4, 5, 6), (7, 8, 9))", "(1, 2)"]])
+case(C, "type_items_self_reference", [("t.anvl", TY("Tree := { type := Array; items := { type := types.Tree; }; };\nA := { type := Array; items := { type := types.B; }; };\nB := { type := Tuple; items := { type := types.A; }; };\n")), ("s.anvl", SINC + "tree := { type := types.Tree; };\na := { type := types.A; };\n")],
+     ['schema s load "s.anvl"', vv("s", "{ tree := [ [ 1 ] ]; a := [ (1, 2) ]; }")])
 
 # rules / introspection
 RL = "rules"

@@ -1,0 +1,43 @@
+anvil-dump 2
+mode document
+input-bytes 287
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=287
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Vec3d" name-span=16-21 base="" base-span=none attrs=0
+    value type=OBJECT span=25-106 text="{ type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }" count=4
+      stmt kind=ASSIGN name="type" name-span=27-31 base="" base-span=none attrs=0
+        value type=BARE span=35-40 text="Tuple"
+      stmt kind=ASSIGN name="items" name-span=42-47 base="" base-span=none attrs=0
+        value type=OBJECT span=51-71 text="{ type := Numeric; }" count=1
+          stmt kind=ASSIGN name="type" name-span=53-57 base="" base-span=none attrs=0
+            value type=BARE span=61-68 text="Numeric"
+      stmt kind=ASSIGN name="min_items" name-span=73-82 base="" base-span=none attrs=0
+        value type=NUMERIC span=86-87 text="3" kind=integer overflow=0 i64=3
+      stmt kind=ASSIGN name="max_items" name-span=89-98 base="" base-span=none attrs=0
+        value type=NUMERIC span=102-103 text="3" kind=integer overflow=0 i64=3
+  stmt kind=ASSIGN name="Ids" name-span=108-111 base="" base-span=none attrs=0
+    value type=OBJECT span=115-190 text="{ type := Array; items := { type := String; size := 3; }; max_items := 2; }" count=3
+      stmt kind=ASSIGN name="type" name-span=117-121 base="" base-span=none attrs=0
+        value type=BARE span=125-130 text="Array"
+      stmt kind=ASSIGN name="items" name-span=132-137 base="" base-span=none attrs=0
+        value type=OBJECT span=141-171 text="{ type := String; size := 3; }" count=2
+          stmt kind=ASSIGN name="type" name-span=143-147 base="" base-span=none attrs=0
+            value type=BARE span=151-157 text="String"
+          stmt kind=ASSIGN name="size" name-span=159-163 base="" base-span=none attrs=0
+            value type=NUMERIC span=167-168 text="3" kind=integer overflow=0 i64=3
+      stmt kind=ASSIGN name="max_items" name-span=173-182 base="" base-span=none attrs=0
+        value type=NUMERIC span=186-187 text="2" kind=integer overflow=0 i64=2
+  stmt kind=ASSIGN name="Mat2" name-span=192-196 base="" base-span=none attrs=0
+    value type=OBJECT span=200-285 text="{ type := Tuple; items := { type := types.Vec3d; }; min_items := 2; max_items := 2; }" count=4
+      stmt kind=ASSIGN name="type" name-span=202-206 base="" base-span=none attrs=0
+        value type=BARE span=210-215 text="Tuple"
+      stmt kind=ASSIGN name="items" name-span=217-222 base="" base-span=none attrs=0
+        value type=OBJECT span=226-250 text="{ type := types.Vec3d; }" count=1
+          stmt kind=ASSIGN name="type" name-span=228-232 base="" base-span=none attrs=0
+            value type=BARE span=236-247 text="types.Vec3d"
+      stmt kind=ASSIGN name="min_items" name-span=252-261 base="" base-span=none attrs=0
+        value type=NUMERIC span=265-266 text="2" kind=integer overflow=0 i64=2
+      stmt kind=ASSIGN name="max_items" name-span=268-277 base="" base-span=none attrs=0
+        value type=NUMERIC span=281-282 text="2" kind=integer overflow=0 i64=2

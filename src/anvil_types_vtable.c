@@ -36,4 +36,6 @@ const anvil_type_registry_i TypeRegistry = {
    .diagnostic_get_name = anvil_type_diagnostic_get_name,
    .diagnostic_get_source = anvil_type_diagnostic_get_source,
    .diagnostic_get_message = anvil_type_diagnostic_get_message,
+   .get_warning_count = anvil_type_registry_get_warning_count,
+   .get_warning = anvil_type_registry_get_warning,
 };

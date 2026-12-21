@@ -140,7 +140,10 @@ data document yourself and check `anvil_has_errors` before validating it.
   `{ type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }` is a numeric
   triple. Every element shares one rule; a type per position is not supported. A tuple has two
   elements at least, so a count below 2 can never be met. `items` is a rule object, never a bare
-  type name. A rule with no `type` ignores tuples as before. Rules nest to any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
+  type name. A rule with no `type` ignores tuples as before. A field whose `type` is a `types.X` inherits the
+  type's kind **and** its constraints, including `items`, `min_items` and `max_items` when the type declares them
+  (`Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }` makes
+  `pos := { type := types.Vec3d; }` a numeric triple); anything the field declares itself wins, key by key. Rules nest to any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
   that references it. A schema is closed: a data field the schema does not declare is an
   `UNKNOWN_FIELD` violation, at every depth. Violations name the full path, for example
   `links[2].target`; a top-level field is just its name.
@@ -246,6 +249,11 @@ warnings; a CI gate that wants strictness checks both counts. The key is exposed
 depth. Each value is a copy owned by the schema, readable with the ordinary `anvil_value`
 accessors and valid until the schema is disposed, so it survives disposing the source document.
 A value that contains a `$variable` reference cannot be copied and reads as NULL.
+
+A key a `@[types]` definition does not consume (`pattern`, `default`, `description`, a typo, and `required`, which
+belongs on the field rule) is a warning of the same code, named by the type; it is not kept as an extra and enforces
+nothing. The schema repeats the type registry's warnings (`anvil_type_registry_get_warning`), whether or not a field
+uses the type.
 
 ### Guarantees
 

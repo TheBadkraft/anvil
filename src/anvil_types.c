@@ -59,6 +59,12 @@ struct anvil_type_def_t {
    size_t fields_len; // exact byte length of fields_text (it may contain NUL bytes)
    char *fields_text; // source text of `fields := { ... }` (copied), NULL if none - see
                       // anvil_type_def_fields_text
+   size_t items_len;  // exact byte length of items_text
+   char *items_text;  // source text of `items := { ... }` (copied), NULL if none (BR-2612-anvl-schema-003)
+   bool has_min_items;
+   long long min_items;
+   bool has_max_items;
+   long long max_items;
 };
 
 struct anvil_type_diagnostic_t {
@@ -72,6 +78,7 @@ struct anvil_type_registry_t {
    map by_name;   // def->name -> struct anvil_type_def_t* (lookup)
    list all_defs; // struct anvil_type_def_t* — every def owned by this registry, for disposal
    list diagnostics; // struct anvil_type_diagnostic_t* — what loading noticed, in order found
+   list warnings;    // same, for notices that change nothing enforced; NULL until the first one
 };
 
 // Maps a `type :=` field's raw text to a recognized kind — the six native primitives
@@ -287,6 +294,8 @@ struct type_issues {
    bool type_declared; // a `type :=` field was present
    char *type_text;    // its text (allocated), for the report; NULL if absent
    bool bad_size, bad_min, bad_max, bad_values, bad_fields, bad_nullable, bad_integer, bad_tag;
+   bool bad_items, bad_min_items, bad_max_items;
+   list unknown_keys; // the keys a type definition does not consume (allocated names), in order; NULL if none
    // Which identifier-like values (a name or a true/false flag) contained a NUL byte: reported as
    // malformed, never truncated into a match.
    bool nul_type, nul_format, nul_tag, nul_nullable, nul_integer;
@@ -300,6 +309,10 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
    def->source = NULL;
    def->fields_text = NULL;
    def->fields_len = 0;
+   def->items_text = NULL;
+   def->items_len = 0;
+   def->has_min_items = def->has_max_items = false;
+   def->min_items = def->max_items = 0;
    def->nullable_declared = def->nullable = false;
    def->integer_declared = def->integer = false;
    def->tag = NULL;
@@ -396,6 +409,26 @@ static void read_type_fields(anvil_value obj_val, struct anvil_type_def_t *def,
          } else {
             issues->bad_fields = true;
          }
+      } else if (strcmp(fname, "items") == 0) {
+         if (fval && anvil_value_get_type(fval) == ANVIL_VALUE_OBJECT) {
+            Allocator.dispose(def->items_text);
+            def->items_text = anvil_text_alloc_n(fval, &def->items_len); // may contain NULs
+         } else {
+            issues->bad_items = true;
+         }
+      } else if (strcmp(fname, "min_items") == 0) {
+         def->has_min_items = anvil_numeric_read_size(fval, &def->min_items);
+         issues->bad_min_items = !def->has_min_items;
+      } else if (strcmp(fname, "max_items") == 0) {
+         def->has_max_items = anvil_numeric_read_size(fval, &def->max_items);
+         issues->bad_max_items = !def->has_max_items;
+      } else {
+         // not consumed by a type definition: reported as a warning once the type's name is known
+         if (!issues->unknown_keys) {
+            issues->unknown_keys = List.new(2, sizeof(char *));
+         }
+         List.append(issues->unknown_keys, fname); // the list owns it now
+         continue;
       }
       Allocator.dispose(fname);
    }
@@ -416,17 +449,15 @@ static void dispose_def_values(struct anvil_type_def_t *def) {
 
 // Records one diagnostic on reg. The message is formatted to its exact length - names and
 // paths have no fixed bound.
-static void add_diag(struct anvil_type_registry_t *reg, anvil_type_diag_code code,
-                     const char *name, const char *source, const char *fmt, ...) {
+static void add_entry(list target, anvil_type_diag_code code, const char *name,
+                      const char *source, const char *fmt, va_list ap) {
    struct anvil_type_diagnostic_t *d = Allocator.alloc(sizeof(struct anvil_type_diagnostic_t));
    if (!d) {
       return;
    }
-   va_list ap, ap2;
-   va_start(ap, fmt);
+   va_list ap2;
    va_copy(ap2, ap);
    int len = vsnprintf(NULL, 0, fmt, ap);
-   va_end(ap);
    d->category = code;
    d->name = anvil_text_dup(name);
    d->source = anvil_text_dup(source);
@@ -442,7 +473,57 @@ static void add_diag(struct anvil_type_registry_t *reg, anvil_type_diag_code cod
       Allocator.dispose(d);
       return;
    }
-   List.append(reg->diagnostics, d);
+   List.append(target, d);
+}
+
+static void add_diag(struct anvil_type_registry_t *reg, anvil_type_diag_code code,
+                     const char *name, const char *source, const char *fmt, ...) {
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(reg->diagnostics, code, name, source, fmt, ap);
+   va_end(ap);
+}
+
+// Records one warning: a notice that changes nothing enforced (the list is created on first use).
+static void add_warning(struct anvil_type_registry_t *reg, anvil_type_diag_code code, const char *name,
+                        const char *source, const char *fmt, ...) {
+   if (!reg->warnings) {
+      reg->warnings = List.new(2, sizeof(struct anvil_type_diagnostic_t *));
+   }
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(reg->warnings, code, name, source, fmt, ap);
+   va_end(ap);
+}
+
+// One warning per key a type definition does not consume. `required` gets its own wording, because it
+// is the one people expect to work: it is a field-level property.
+static void warn_unknown_keys(struct anvil_type_registry_t *reg, list keys, const char *name,
+                              const char *source) {
+   for (usize i = 0, n = List.size(keys); i < n; i++) {
+      char *key = NULL;
+      List.get(keys, i, (object *)&key);
+      if (strcmp(key, "required") == 0) {
+         add_warning(reg, ANVIL_TYPE_DIAG_UNKNOWN_KEY, name, source,
+                     "type '%s': 'required' belongs on the field rule, not on a type definition; "
+                     "not enforced", name);
+      } else {
+         add_warning(reg, ANVIL_TYPE_DIAG_UNKNOWN_KEY, name, source,
+                     "type '%s': unknown rule key '%s'; not enforced", name, key);
+      }
+   }
+}
+
+static void dispose_keys(list keys) {
+   if (!keys) {
+      return;
+   }
+   for (usize i = 0, n = List.size(keys); i < n; i++) {
+      char *key = NULL;
+      List.get(keys, i, (object *)&key);
+      Allocator.dispose(key);
+   }
+   List.dispose(keys);
 }
 
 // Walks one document's own top-level statements into reg, registering each well-formed type
@@ -548,9 +629,31 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
                   "type '%s': 'fields' must be an object of field rules; treated as not declared",
                   def->name);
       }
+      if (issues.bad_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'items' must be a field rule object; treated as not declared", def->name);
+      }
+      if (issues.bad_min_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'min_items' is not a non-negative integer; treated as not declared",
+                  def->name);
+      }
+      if (issues.bad_max_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT, def->name, src,
+                  "type '%s': 'max_items' is not a non-negative integer; treated as not declared",
+                  def->name);
+      }
+      if (def->has_min_items && def->has_max_items && def->min_items > def->max_items) {
+         add_diag(reg, ANVIL_TYPE_DIAG_CONFLICTING_CONSTRAINTS, def->name, src,
+                  "type '%s': 'min_items' is greater than 'max_items'; no value can satisfy it", def->name);
+      }
       if (issues.bad_values) {
          add_diag(reg, ANVIL_TYPE_DIAG_MALFORMED_ENUM_VALUES, def->name, src,
                   "type '%s': 'values' must be an array of labels", def->name);
+      }
+
+      if (issues.unknown_keys) {
+         warn_unknown_keys(reg, issues.unknown_keys, def->name, src);
       }
 
       addr prior = 0;
@@ -563,11 +666,13 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
       Map.set(reg->by_name, def->name, strlen(def->name), (addr)def); // last-write-wins on
                                                                        // a name collision
       List.append(reg->all_defs, def);
+      dispose_keys(issues.unknown_keys);
       Allocator.dispose(issues.type_text);
       Allocator.dispose(issues.bad_format_name);
       continue;
 
    discard:
+      dispose_keys(issues.unknown_keys);
       Allocator.dispose(issues.type_text);
       Allocator.dispose(issues.bad_format_name);
       Allocator.dispose(def->format);
@@ -575,6 +680,7 @@ static void collect_type_defs(anvil_document doc, struct anvil_type_registry_t *
       Allocator.dispose(def->name);
       Allocator.dispose(def->source);
       Allocator.dispose(def->fields_text);
+      Allocator.dispose(def->items_text);
       Allocator.dispose(def->tag);
       Allocator.dispose(def);
    }
@@ -590,6 +696,7 @@ static struct anvil_type_registry_t *new_empty_registry(void) {
    reg->by_name = Map.new(8);
    reg->all_defs = List.new(8, sizeof(struct anvil_type_def_t *));
    reg->diagnostics = List.new(4, sizeof(struct anvil_type_diagnostic_t *));
+   reg->warnings = NULL;
    return reg;
 }
 
@@ -709,6 +816,24 @@ anvil_type_registry anvil_type_registry_load_from_includes(anvil_document doc) {
    return (anvil_type_registry)reg;
 }
 
+// Frees a diagnostic or warning list and every entry in it (NULL is fine).
+static void dispose_entries(list entries) {
+   if (!entries) {
+      return;
+   }
+   for (usize i = 0, n = List.size(entries); i < n; i++) {
+      struct anvil_type_diagnostic_t *d = NULL;
+      List.get(entries, i, (object *)&d);
+      if (d) {
+         Allocator.dispose(d->name);
+         Allocator.dispose(d->source);
+         Allocator.dispose(d->message);
+      }
+      Allocator.dispose(d);
+   }
+   List.dispose(entries);
+}
+
 void anvil_type_registry_dispose(anvil_type_registry reg) {
    struct anvil_type_registry_t *r = (struct anvil_type_registry_t *)reg;
    if (!r) {
@@ -724,6 +849,7 @@ void anvil_type_registry_dispose(anvil_type_registry reg) {
             Allocator.dispose(def->name);
             Allocator.dispose(def->source);
             Allocator.dispose(def->fields_text);
+            Allocator.dispose(def->items_text);
             Allocator.dispose(def->tag);
             Allocator.dispose(def->format);
          }
@@ -734,20 +860,8 @@ void anvil_type_registry_dispose(anvil_type_registry reg) {
    if (r->by_name) {
       Map.dispose(r->by_name);
    }
-   if (r->diagnostics) {
-      usize n = List.size(r->diagnostics);
-      for (usize i = 0; i < n; i++) {
-         struct anvil_type_diagnostic_t *d = NULL;
-         List.get(r->diagnostics, i, (object *)&d);
-         if (d) {
-            Allocator.dispose(d->name);
-            Allocator.dispose(d->source);
-            Allocator.dispose(d->message);
-         }
-         Allocator.dispose(d);
-      }
-      List.dispose(r->diagnostics);
-   }
+   dispose_entries(r->diagnostics);
+   dispose_entries(r->warnings);
    Allocator.dispose(r);
 }
 
@@ -1079,4 +1193,52 @@ size_t anvil_type_def_get_format(anvil_type_def def, char *buf, size_t buflen) {
 const char *anvil_type_def_format(anvil_type_def def) {
    struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
    return d ? d->format : NULL;
+}
+
+const char *anvil_type_def_items_text(anvil_type_def def) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d ? d->items_text : NULL;
+}
+
+size_t anvil_type_def_items_length(anvil_type_def def) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d && d->items_text ? d->items_len : 0;
+}
+
+bool anvil_type_def_has_item_rules(anvil_type_def def) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   return d && (d->items_text || d->has_min_items || d->has_max_items);
+}
+
+bool anvil_type_def_get_min_items(anvil_type_def def, long long *out) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   if (!d || !out || !d->has_min_items) {
+      return false;
+   }
+   *out = d->min_items;
+   return true;
+}
+
+bool anvil_type_def_get_max_items(anvil_type_def def, long long *out) {
+   struct anvil_type_def_t *d = (struct anvil_type_def_t *)def;
+   if (!d || !out || !d->has_max_items) {
+      return false;
+   }
+   *out = d->max_items;
+   return true;
+}
+
+size_t anvil_type_registry_get_warning_count(anvil_type_registry reg) {
+   struct anvil_type_registry_t *r = (struct anvil_type_registry_t *)reg;
+   return r && r->warnings ? (size_t)List.size(r->warnings) : 0;
+}
+
+anvil_type_diagnostic anvil_type_registry_get_warning(anvil_type_registry reg, size_t index) {
+   struct anvil_type_registry_t *r = (struct anvil_type_registry_t *)reg;
+   if (!r || !r->warnings || index >= (size_t)List.size(r->warnings)) {
+      return NULL;
+   }
+   struct anvil_type_diagnostic_t *d = NULL;
+   List.get(r->warnings, index, (object *)&d);
+   return (anvil_type_diagnostic)d;
 }
