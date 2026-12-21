@@ -435,7 +435,7 @@ case(N, "values_by_numeric_value", [("s.anvl", SCHEMA + "angle := { type := Nume
      ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["90", "90.0", "270.0", "9e1", "0", "-0", "0.0", "-0.0", "91", "90.5", "-90", "1e999", '"90"', '"90.0"']],
      desc="values := [0, 90, 180, 270] on a Numeric rule: members compare by numeric value, so 90.0, -0, 0.0 and 9e1 are members and 91, 90.5, -90 are not")
 case(N, "values_member_spellings", [("s.anvl", SCHEMA + "angle := { type := Numeric; values := [1e2, 0.10, -0]; };\nbig := { type := Numeric; values := [9007199254740992]; };\n")],
-     ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["100", "100.0", "1e2", "0.1", "0", "0.2", "101"]] + [vv("s", "{ big := %s; }" % v) for v in ["9007199254740992", "9007199254740992.0", "9007199254740993"]],
+     ['schema s load "s.anvl"'] + [ANGLE(v) for v in ["100", "100.0", "1e2", "0.1", "0", "0.2", "101"]] + [vv("s", "{ big := %s; }" % v) for v in ["9007199254740992", "9007199254740992.0", "9007199254740993", "9007199254740993.0"]],
      desc="the members may be written any way: [1e2, 0.10, -0] accepts 100, 100.0, 0.1 and 0 and rejects 0.2; 2^53+1 is not 2^53 (exact, never rounded)")
 case(N, "values_non_numeric_member", [("s.anvl", SCHEMA + 'angle := { type := Numeric; values := [1, two, 3]; };\nquoted := { type := Numeric; values := [1, "2"]; };\n')],
      ['schema s load "s.anvl"', ANGLE("7"), ANGLE("1"), vv("s", "{ quoted := 2; }")],

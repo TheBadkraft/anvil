@@ -165,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The members are now read with the exact parse `min` and `max` use and compared with the data number exactly (no rounding). A non-numeric member of a Numeric
   rule or type (`values := [1, two]`, a quoted `"2"`) is a `MALFORMED_CONSTRAINT` diagnostic (no new code) and the list is treated as not declared; a Numeric type
   with such a list used to load with the labels (conformance case `registry/enum_in_numeric` changed). A rule inherits a Numeric type's numeric `values`.
-  Every other kind, and `enum`, keep the text comparison; the label getters still return the source text. No ABI change. Docs: `docs/schema/README.md`, `docs/types-reference.md`.
+  Every other kind, and `enum`, keep the text comparison; the label getters still return the source text. No ABI change.
+  Load speed: a `values` array's labels now share one allocation and the numbers are read only for a Numeric rule or type, so loading schemas and registries with `values` lists is not slower than before (measured against 85c9f14; see the ticket). A float spelling beyond 2^53 rounds on read like `min` and `max`. Docs: `docs/schema/README.md`, `docs/types-reference.md`.
 
 - **Writer and builder output reads back as written: integral doubles keep their kind, attribute values follow the reader (BR-2612-anvl-writer-001; changes written output).**
   The reader's grammar is the contract, so the producer changed. `anvil_writer_double` and `anvil_builder_double` now write an integral

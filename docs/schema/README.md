@@ -151,7 +151,7 @@ data document yourself and check `anvil_has_errors` before validating it.
 - **`values` on a Numeric rule compares by number.** The members of `values` are numbers, read exactly
   like `min` and `max`, and a data number is a member when it equals one by value, however either is
   written: with `values := [0, 90, 180, 270];`, `90`, `90.0`, `9e1` pass and `-0` and `0.0` match `0`;
-  `91` and `90.5` fail with `VALUES`. Nothing rounds (2^53 + 1 is not 2^53). A member that is not a number
+  `91` and `90.5` fail with `VALUES`. Integer spellings are exact (2^53 + 1 is not 2^53); a float spelling beyond 2^53 rounds on read like `min` and `max`, so `9007199254740993.0` is 2^53. A member that is not a number
   (`values := [1, two]`, or a quoted `"2"`) is a `MALFORMED_CONSTRAINT` diagnostic and the whole list is
   treated as not declared. The same holds for a Numeric type's `values`, which a rule inherits. Every
   other kind keeps comparing the text of its `values`, and `enum` labels stay text. The labels read back
