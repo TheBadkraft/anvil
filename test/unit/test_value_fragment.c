@@ -475,6 +475,41 @@ static void test_vf21_second_or_late_shebang_rejected_as_in_a_document(void) {
    EXPECT_FRAG("/*c*/ #!aml\n1", ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS, 1, 7);
 }
 
+/* VF22..VF23 - BR-2612-anvl-parser-003: the public category is per pipeline phase. A fragment's
+ * shebang checks are the header phase, as in a document: HEADER; every other fragment error stays
+ * SYNTAX. */
+static void expect_fragment_category(const char *text, size_t length, anvil_err_code category,
+                                     const char *label) {
+   anvil_document doc = anvil_parse_value_fragment(text, length);
+   TestBit.is_not_null(doc, label);
+   if (!doc) {
+      return;
+   }
+   TestBit.is_true(anvil_has_errors(doc), label);
+   TestBit.is_equal_int((int)category, (int)anvil_get_error(doc), label);
+   anvil_dispose(doc);
+}
+
+#define EXPECT_FRAG_CATEGORY(text, cat) \
+   expect_fragment_category((text), sizeof(text) - 1, (cat), "VF category: " text)
+
+static void test_vf22_shebang_errors_are_category_header(void) {
+   EXPECT_FRAG_CATEGORY("#!xyz[1]", ANVIL_ERR_HEADER);
+   EXPECT_FRAG_CATEGORY("#!am", ANVIL_ERR_HEADER);
+   EXPECT_FRAG_CATEGORY("#!aml\n#!aml\n1", ANVIL_ERR_HEADER);
+   EXPECT_FRAG_CATEGORY("/*c*/ #!aml\n1", ANVIL_ERR_HEADER);
+#if !WITH_ASL
+   EXPECT_FRAG_CATEGORY("#!asl\n[1]", ANVIL_ERR_HEADER);
+#endif
+}
+
+static void test_vf23_other_fragment_errors_stay_category_syntax(void) {
+   EXPECT_FRAG_CATEGORY("[1,", ANVIL_ERR_SYNTAX);
+   EXPECT_FRAG_CATEGORY("1 /*", ANVIL_ERR_SYNTAX);
+   EXPECT_FRAG_CATEGORY("#!amp\n{a:=1;}", ANVIL_ERR_SYNTAX);
+   EXPECT_FRAG_CATEGORY("1 2", ANVIL_ERR_SYNTAX);
+}
+
 int main(void) {
    TestBit.run_ex("VFP01_bare_numeric_scalar", NULL, test_vfp01_bare_numeric_scalar, th);
    TestBit.run_ex("VFP02_trailing_semicolon_tolerated", NULL,
@@ -513,6 +548,10 @@ int main(void) {
                   test_vf20_invalid_shebang_rejected_as_in_a_document, th);
    TestBit.run_ex("VF21_second_or_late_shebang_rejected_as_in_a_document", NULL,
                   test_vf21_second_or_late_shebang_rejected_as_in_a_document, th);
+   TestBit.run_ex("VF22_shebang_errors_are_category_header", NULL,
+                  test_vf22_shebang_errors_are_category_header, th);
+   TestBit.run_ex("VF23_other_fragment_errors_stay_category_syntax", NULL,
+                  test_vf23_other_fragment_errors_stay_category_syntax, th);
 
    return TestBit.report();
 }
