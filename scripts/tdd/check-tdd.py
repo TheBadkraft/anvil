@@ -1000,6 +1000,10 @@ def judge(kind, parent, cur, facts, state, opts):
     if corr["names"] and kind != "RED":
         reasons.append("[corrects: ...] is only for a RED commit (a %s may not correct a pending test)" % kind)
 
+    enab = facts.get("enabling") or {"declared": False, "reason": ""}
+    if enab["declared"] and kind != "GREEN":
+        reasons.append("[enabling] is only for a GREEN commit (a %s may not be enabling)" % kind)
+
     if kind == "RED":
         # A declared correction (`[corrects: a, b]` and a `Reason:` line): the named pending tests of open REDs may pass, change,
         # be renamed or be removed. Every name must match a pending test; any other pending test still may not weaken.
@@ -1093,10 +1097,26 @@ def judge(kind, parent, cur, facts, state, opts):
             data["flipped_beyond_named"] = len(extra)
             if extra:
                 reasons.append("batch: %d test(s) flipped beyond the named: %s" % (len(extra), summarize(extra)))
-        if len(flipped) > opts.batch_limit:  # naming a whole test file does not escape the batch rule
-            reasons.append("batch: %d tests flipped at once (limit %d)" % (len(flipped), opts.batch_limit))
-        if facts["product_lines"] > opts.max_green_lines:
-            reasons.append("batch: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_green_lines, len(flipped)))
+        if enab["declared"]:
+            # The enabling shape: more than batch_limit tests may flip when the product diff is small (max_enabling_lines) and a reason is
+            # given. Every flipped test must have been pending in an open RED (none was added here), and no test file changes.
+            pending = {t for r in state["open_reds"] for t in r["pending"]}
+            stray = flipped - pending
+            if not enab["reason"]:
+                reasons.append("[enabling] needs a Reason: line in the commit body")
+            if facts["test_files"]:
+                reasons.append("an enabling GREEN changes no test file: %s" % ", ".join(sorted(facts["test_files"])[:4]))
+            if stray:
+                reasons.append("enabling: %d flipped test(s) were not pending in an open RED: %s" % (len(stray), summarize(stray)))
+            if facts["product_lines"] > opts.max_enabling_lines:
+                reasons.append("enabling: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_enabling_lines, len(flipped)))
+            data["enabling"] = {"flipped": len(flipped), "product_lines": facts["product_lines"], "reason": enab["reason"]}
+            notes.append("GREEN is enabling: %d test(s) flipped, product diff %d lines (limit %d); reason: %s" % (len(flipped), facts["product_lines"], opts.max_enabling_lines, enab["reason"] or "(none)"))
+        else:
+            if len(flipped) > opts.batch_limit:  # naming a whole test file does not escape the batch rule
+                reasons.append("batch: %d tests flipped at once (limit %d)" % (len(flipped), opts.batch_limit))
+            if facts["product_lines"] > opts.max_green_lines:
+                reasons.append("batch: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_green_lines, len(flipped)))
         notes.append("flipped %d, product diff %d lines" % (len(flipped), facts["product_lines"]))
 
     elif kind == "PERF":
@@ -1351,7 +1371,7 @@ def main(argv=None):
     ap.add_argument("--lenient-tests", action="store_true", help="a GREEN without [tests: ...] is a note, not a FAIL (for history that predates the syntax)")
     ap.add_argument("--batch-limit", type=int, default=10, help="GREEN with no [tests:] fails when more than this many tests flip")
     ap.add_argument("--max-green-lines", type=int, default=150, help="a GREEN whose product diff is larger than this is a batch")
-    ap.add_argument("--max-enabling-lines", type=int, default=30, help="stub")
+    ap.add_argument("--max-enabling-lines", type=int, default=30, help="an enabling GREEN (declared [enabling], with a Reason:) whose product diff is larger than this is a batch")
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
     ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")
