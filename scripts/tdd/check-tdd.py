@@ -16,6 +16,9 @@ each commit and at its parent, classifies each commit by its subject tag and che
                        (same names as [tests: ...]) and a `Reason: ...` line in the body. The named pending tests may then pass,
                        change, be renamed or be removed, and the RED needs no newly failing test; a pending test not named still
                        weakens (FAIL). Every name must be a pending test; no reason, or a stray name, is a FAIL. Only a RED.
+                       One name, one test (a file or class name that covers several pending tests is refused). No collateral: a test that
+                       passed at the parent must still pass, and only the test files of the corrected tests change (new files may be added).
+                       The tag and the Reason line are read only from the subject and the trailer paragraphs, never from earlier prose.
                        The notes and the pass record (`corrections`) list each corrected test and the reason.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
@@ -56,6 +59,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TAG = re.compile(r"^(?P<ticket>[A-Za-z0-9._/-]+(?:,\s*[A-Za-z0-9._/-]+)*): (?P<kind>RED|GREEN|PERF|REFACTOR)\.")
 GATE_TAG = re.compile(r"\[gate:\s*([^\]\s]+)\s*\]")
+ATTRIBUTION_LINE = re.compile(r"^\s*(Co-Authored-By|Signed-off-by):", re.I)
 REASON_LINE = re.compile(r"^[ \t]*reason:[ \t]*(\S.*?)\s*$", re.I | re.M)
 
 
@@ -568,8 +572,23 @@ def parse_tests_tag(msg):
 def parse_correction(msg):
     """A RED's declared correction of pending tests: `[corrects: a, b]` (same syntax as `[tests: ...]`) and the
     reason, the text of every `Reason: ...` line of the message. {"names": [...], "reason": "..."}."""
-    reasons = REASON_LINE.findall(msg)
-    return {"names": parse_tag(msg, "corrects"), "reason": " ".join(reasons)}
+    region = trailer_region(msg)
+    return {"names": parse_tag(region, "corrects"), "reason": " ".join(REASON_LINE.findall(region))}
+
+
+def trailer_region(msg):
+    """The text a correction is read from: the subject line and the final paragraph, plus the paragraph before it when the
+    final one is only attribution lines (Co-Authored-By, Signed-off-by). Earlier prose never declares a correction, so an
+    example of the syntax written in the body is only an example. ([tests: ...] is still read anywhere in the message.)"""
+    paras = [p for p in re.split(r"\n[ \t]*\n", msg.strip("\n")) if p.strip()]
+    if not paras:
+        return ""
+    region = [paras[0].splitlines()[0]]
+    if len(paras) > 1:
+        region.append(paras[-1])
+        if all(ATTRIBUTION_LINE.match(ln) for ln in paras[-1].splitlines()) and len(paras) > 2:
+            region.append(paras[-2])
+    return "\n".join(region)
 
 
 def has_pytest(py):
@@ -716,11 +735,24 @@ def judge(kind, parent, cur, facts, state, opts):
             pend = {t for r in state["open_reds"] for t in r["pending"]}
             names = join_names(corr["names"], pend)
             stray = [n for n in names if not any(name_matches(n, t) for t in pend)]
+            for n in names:  # one name, one test: a file or class name would correct a whole set at once
+                many = [t for t in pend if name_matches(n, t)]
+                if len(many) > 1:
+                    reasons.append("[corrects: ...] %s names %d pending tests: name each test" % (n, len(many)))
             if stray:
                 reasons.append("[corrects: ...] names a test that is not a pending test of an open RED: %s" % ", ".join(stray))
             if not corr["reason"]:
                 reasons.append("[corrects: ...] needs a Reason: line in the commit body")
             corrected = {t for t in pend if any(name_matches(n, t) for n in names)}
+            # No collateral: a test that passed at the parent must still exist and pass, and only the test files of the corrected
+            # tests may change (a new test file may be added). The checker sees outcomes, so a passing test weakened inside a
+            # corrected test's own file is for the reviewer: the notes name the files.
+            if regress:
+                reasons.append("a correcting RED may not remove or fail a passing test: %d of them: %s" % (len(regress), summarize(regress)))
+            allowed = {f for r in state["open_reds"] if r["pending"] & corrected for f in r["files"]} | set(facts.get("added_files", ()))
+            other = sorted(f for f in facts["test_files"] if f not in allowed)
+            if other:
+                reasons.append("a correcting RED may change only the test files of the pending tests it corrects (and add new ones): %s" % ", ".join(other[:4]))
             if corrected:
                 data.update(corrected=sorted(corrected), correction_reason=corr["reason"])
                 notes.append("RED corrects %d pending test(s) of an open RED: %s; reason: %s" % (len(corrected), summarize(corrected, 20), corr["reason"] or "(none)"))
@@ -1099,6 +1131,7 @@ def main(argv=None):
             parent = parents[0] if parents else None
             facts = commit_facts(repo, adapter, sha, parent)
             facts["correction"] = parse_correction(msg)
+            facts["added_files"] = set(git(repo, "diff", "--name-only", "--diff-filter=A", "--no-renames", parent, sha).split()) if parent else set()
             if len(parents) > 1:
                 rec.update(status="PASS", kind="MERGE", reasons=[], notes=["merge commit, not classified"])
                 records.append(rec)
