@@ -1,0 +1,11 @@
+anvil-schema-script 1
+# A non-numeric member of a Numeric rule's values is a MALFORMED_CONSTRAINT diagnostic; the list is then treated as not declared (7 passes). A quoted number is text, not a number.
+file "s.anvl"
+|#!aml
+|@[schema]
+|angle := { type := Numeric; values := [1, two, 3]; };
+|quoted := { type := Numeric; values := [1, "2"]; };
+schema s load "s.anvl"
+validate_value s "{ angle := 7; }"
+validate_value s "{ angle := 1; }"
+validate_value s "{ quoted := 2; }"

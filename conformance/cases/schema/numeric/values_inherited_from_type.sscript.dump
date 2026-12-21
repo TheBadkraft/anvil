@@ -1,0 +1,20 @@
+anvil-schema-run 1
+schema line=13 name=s file="s.anvl" doc=ok result=ok diagnostics=0 fields=2
+  field name="angle" kind=ANVIL_TYPE_NUMERIC type="types.Rotation" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=4 nested=0 items=0 extras=0
+    label index=0 text="0"
+    label index=1 text="90"
+    label index=2 text="180"
+    label index=3 text="270"
+  field name="own" kind=ANVIL_TYPE_NUMERIC type="types.Rotation" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=2 nested=0 items=0 extras=0
+    label index=0 text="1"
+    label index=1 text="2"
+validate_value line=14 schema=s doc=ok opts=default result=pass count=0
+validate_value line=15 schema=s doc=ok opts=default result=pass count=0
+validate_value line=16 schema=s doc=ok opts=default result=pass count=0
+validate_value line=17 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=5 name=ANVIL_SCHEMA_ERR_VALIDATION_VALUES field="angle" message="field value is not one of the declared values"
+validate_value line=18 schema=s doc=ok opts=default result=pass count=0
+validate_value line=19 schema=s doc=ok opts=default result=fail count=1
+  violation index=0 code=5 name=ANVIL_SCHEMA_ERR_VALIDATION_VALUES field="own" message="field value is not one of the declared values"
+steps 9
+status ok

@@ -1,0 +1,14 @@
+anvil-schema-script 1
+# Every other kind keeps the text comparison: a String member "90" is the text 90, not the number; an enum label 2 is text.
+file "s.anvl"
+|#!aml
+|@[schema]
+|angle := { type := String; values := [abc, "90"]; };
+|level := { type := enum; values := [one, 2]; };
+schema s load "s.anvl"
+validate_value s "{ angle := \"90\"; }"
+validate_value s "{ angle := \"90.0\"; }"
+validate_value s "{ angle := abc; }"
+validate_value s "{ level := 2; }"
+validate_value s "{ level := 2.0; }"
+validate_value s "{ level := \"2\"; }"

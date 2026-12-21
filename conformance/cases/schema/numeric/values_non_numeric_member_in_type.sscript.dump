@@ -1,0 +1,8 @@
+anvil-schema-run 1
+schema line=12 name=s file="s.anvl" doc=ok result=ok diagnostics=1 fields=1
+  diag index=0 code=7 name=ANVIL_SCHEMA_DIAG_TYPE_REGISTRY type_code=3 type_name=ANVIL_TYPE_DIAG_MALFORMED_CONSTRAINT field="Bad" message="type 'Bad': 'values' of a Numeric type must all be numbers; treated as not declared"
+  field name="angle" kind=ANVIL_TYPE_NUMERIC type="types.Bad" required=0 nullable=0 integer=0 size=none min=none max=none min_items=none max_items=none format=none tag=none values=0 nested=0 items=0 extras=0
+validate_value line=13 schema=s doc=ok opts=default result=pass count=0
+validate_value line=14 schema=s doc=ok opts=default result=pass count=0
+steps 5
+status ok

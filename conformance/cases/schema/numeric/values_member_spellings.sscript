@@ -1,0 +1,18 @@
+anvil-schema-script 1
+# The members may be written any way: [1e2, 0.10, -0] accepts 100, 100.0, 0.1, 0 and rejects 0.2 and 2^53+1 is not 2^53 (exact, never rounded).
+file "s.anvl"
+|#!aml
+|@[schema]
+|angle := { type := Numeric; values := [1e2, 0.10, -0]; };
+|big := { type := Numeric; values := [9007199254740992]; };
+schema s load "s.anvl"
+validate_value s "{ angle := 100; }"
+validate_value s "{ angle := 100.0; }"
+validate_value s "{ angle := 1e2; }"
+validate_value s "{ angle := 0.1; }"
+validate_value s "{ angle := 0; }"
+validate_value s "{ angle := 0.2; }"
+validate_value s "{ angle := 101; }"
+validate_value s "{ big := 9007199254740992; }"
+validate_value s "{ big := 9007199254740992.0; }"
+validate_value s "{ big := 9007199254740993; }"

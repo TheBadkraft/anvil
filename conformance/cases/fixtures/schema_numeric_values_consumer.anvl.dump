@@ -1,0 +1,32 @@
+anvil-dump 2
+mode document
+input-bytes 153
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=153
+  attr key="schema" key-span=52-58 raw="" raw-span=none flag=1
+  include decl-span=6-48 decl="include \"schema_numeric_values_types.anvl\"" path-span=14-48 path="\"schema_numeric_values_types.anvl\"" resolved=1
+  stmt kind=ASSIGN name="angle" name-span=61-66 base="" base-span=none attrs=0
+    value type=OBJECT span=70-97 text="{ type := types.Rotation; }" count=1
+      stmt kind=ASSIGN name="type" name-span=72-76 base="" base-span=none attrs=0
+        value type=BARE span=80-94 text="types.Rotation"
+  stmt kind=ASSIGN name="own" name-span=99-102 base="" base-span=none attrs=0
+    value type=OBJECT span=106-151 text="{ type := types.Rotation; values := [1, 2]; }" count=2
+      stmt kind=ASSIGN name="type" name-span=108-112 base="" base-span=none attrs=0
+        value type=BARE span=116-130 text="types.Rotation"
+      stmt kind=ASSIGN name="values" name-span=132-138 base="" base-span=none attrs=0
+        value type=ARRAY span=142-148 text="[1, 2]" count=2
+          value type=NUMERIC span=143-144 text="1" kind=integer overflow=0 i64=1
+          value type=NUMERIC span=146-147 text="2" kind=integer overflow=0 i64=2
+doc 1 path="schema_numeric_values_types.anvl" dialect=AML bytes=85
+  attr key="types" key-span=8-13 raw="" raw-span=none flag=1
+  stmt kind=ASSIGN name="Rotation" name-span=16-24 base="" base-span=none attrs=0
+    value type=OBJECT span=28-83 text="{\n   type := Numeric;\n   values := [0, 90, 180, 270];\n}" count=2
+      stmt kind=ASSIGN name="type" name-span=33-37 base="" base-span=none attrs=0
+        value type=BARE span=41-48 text="Numeric"
+      stmt kind=ASSIGN name="values" name-span=53-59 base="" base-span=none attrs=0
+        value type=ARRAY span=63-80 text="[0, 90, 180, 270]" count=4
+          value type=NUMERIC span=64-65 text="0" kind=integer overflow=0 i64=0
+          value type=NUMERIC span=67-69 text="90" kind=integer overflow=0 i64=90
+          value type=NUMERIC span=71-74 text="180" kind=integer overflow=0 i64=180
+          value type=NUMERIC span=76-79 text="270" kind=integer overflow=0 i64=270

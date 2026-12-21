@@ -1,0 +1,14 @@
+anvil-schema-script 1
+# A Numeric type with a non-numeric member is a type diagnostic (MALFORMED_CONSTRAINT) and its values are treated as not declared: any number passes.
+file "t.anvl"
+|#!aml
+|@[types]
+|Bad := { type := Numeric; values := [1, two]; };
+file "s.anvl"
+|#!aml
+|include "t.anvl";
+|@[schema]
+|angle := { type := types.Bad; };
+schema s load "s.anvl"
+validate_value s "{ angle := 7; }"
+validate_value s "{ angle := 1; }"

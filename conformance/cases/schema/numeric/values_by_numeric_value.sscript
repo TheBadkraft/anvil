@@ -1,0 +1,21 @@
+anvil-schema-script 1
+# values := [0, 90, 180, 270] on a Numeric rule: members compare by numeric value, so 90.0, -0, 0.0 and 9e1 are members and 91, 90.5, -90 are not.
+file "s.anvl"
+|#!aml
+|@[schema]
+|angle := { type := Numeric; values := [0, 90, 180, 270]; };
+schema s load "s.anvl"
+validate_value s "{ angle := 90; }"
+validate_value s "{ angle := 90.0; }"
+validate_value s "{ angle := 270.0; }"
+validate_value s "{ angle := 9e1; }"
+validate_value s "{ angle := 0; }"
+validate_value s "{ angle := -0; }"
+validate_value s "{ angle := 0.0; }"
+validate_value s "{ angle := -0.0; }"
+validate_value s "{ angle := 91; }"
+validate_value s "{ angle := 90.5; }"
+validate_value s "{ angle := -90; }"
+validate_value s "{ angle := 1e999; }"
+validate_value s "{ angle := \"90\"; }"
+validate_value s "{ angle := \"90.0\"; }"
