@@ -1021,11 +1021,17 @@ length, NUL bytes included). `kind` is `ANVIL_TYPE_UNKNOWN`, `_NUMERIC`, `_STRIN
 **`schema`**
 
 ```
-schema line=L name=S file="F" doc=D result=ok|null diagnostics=N fields=M
+schema line=L name=S file="F" doc=D result=ok|null diagnostics=N [warnings=W] fields=M
   load_error code=C name=ANVIL_SCHEMA_ERR_X message="M"                                        (only when result=null)
   diag index=I code=C name=ANVIL_SCHEMA_DIAG_X type_code=C2 type_name=ANVIL_TYPE_DIAG_Y field="F" message="M"      (N lines)
+  warn index=I code=C name=ANVIL_SCHEMA_DIAG_X field="F" message="M"                           (W lines, only when W > 0)
   <rule>                                                                                       (M top-level rules)
 ```
+
+The `warnings=W` attribute and the `warn` lines appear only when the schema has at least one warning (a run without any is
+unchanged). The `warn` lines are `anvil_schema_get_warning(S, I)` in order, printed after the `diag` lines; `code` is
+`anvil_schema_diagnostic_get_category` (today only `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY`, 8), `field` and `message` are
+`anvil_schema_diagnostic_get_field` and `_get_message`. A warning is not a diagnostic: `diagnostics=N` never counts it.
 
 `result=null` when `anvil_schema_load` returned `NULL` (a document without `@[schema]`, or no document); then
 `diagnostics=0 fields=0`, and a `load_error` line follows, from `anvil_schema_load_ex` (`anvil_schema_err_code` 11

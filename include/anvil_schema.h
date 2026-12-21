@@ -230,12 +230,18 @@ size_t anvil_schema_violation_get_message(anvil_schema_violation v, char *buf, s
 typedef struct anvil_schema_diagnostic_t *anvil_schema_diagnostic;
 
 /**
- * @brief Stable diagnostic categories - this API's own set, appended-only. A schema with
- * diagnostics still loads and still validates (the weakened rule simply checks less); the
- * caller decides whether any diagnostic is fatal. An unknown rule key (a typo, an unsupported
- * `pattern`/`default`/`anyOf`, or a consumer's own extension such as FlyWire's `pooled`) is
- * ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a warning, since the key stays readable as an extra and
- * validation is unchanged. A consumer that uses extras on purpose filters that code.
+ * @brief Stable diagnostic categories - this API's own set, appended-only. Two channels share
+ * these codes:
+ *   - Diagnostics (anvil_schema_get_diagnostic): a problem that makes a constraint not enforced.
+ *     A schema with diagnostics still loads and still validates (the weakened rule simply checks
+ *     less); the caller decides whether any diagnostic is fatal. A schema with
+ *     anvil_schema_get_diagnostic_count() == 0 is fine.
+ *   - Warnings (anvil_schema_get_warning): something a strict user may want to see, which leaves
+ *     the schema enforced exactly as written. Today that is ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY: a
+ *     rule key the schema does not consume (a typo, an unsupported `pattern`/`default`/`anyOf`, or a
+ *     consumer's own extension such as FlyWire's `pooled`). The key stays readable as an extra. A
+ *     consumer that annotates rules on purpose just ignores warnings; a CI gate that wants
+ *     strictness checks both counts.
  */
 typedef enum {
    ANVIL_SCHEMA_DIAG_NONE = 0,
@@ -251,8 +257,8 @@ typedef enum {
    ANVIL_SCHEMA_DIAG_TYPE_REGISTRY,           // passed through from the type registry the schema
                                               // built from its includes; see
                                               // anvil_schema_diagnostic_get_type_category
-   ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,        // a rule key the schema doesn't consume (a typo, or
-                                              // pattern/default/anyOf); kept as an extra
+   ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY,        // WARNING only (never a diagnostic): a rule key the
+                                              // schema doesn't consume; kept as an extra
 } anvil_schema_diag_code;
 
 /**

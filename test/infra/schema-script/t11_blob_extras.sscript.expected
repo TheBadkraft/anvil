@@ -1,7 +1,7 @@
 anvil-schema-run 1
-schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=2 fields=2
-  diag index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="img" message="field 'img': unknown rule key 'hint'; kept as an extra, not enforced"
-  diag index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY type_code=0 type_name=ANVIL_TYPE_DIAG_NONE field="img" message="field 'img': unknown rule key 'meta'; kept as an extra, not enforced"
+schema line=7 name=s file="s.anvl" doc=ok result=ok diagnostics=0 warnings=2 fields=2
+  warn index=0 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="img" message="field 'img': unknown rule key 'hint'; kept as an extra, not enforced"
+  warn index=1 code=8 name=ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY field="img" message="field 'img': unknown rule key 'meta'; kept as an extra, not enforced"
   field name="img" kind=ANVIL_TYPE_BLOB type="Blob" required=0 nullable=0 integer=0 size=4 min=none max=none min_items=none max_items=none format=none tag="png" values=0 nested=0 items=0 extras=2
     extra index=0 name="hint"
       value type=ARRAY count=4

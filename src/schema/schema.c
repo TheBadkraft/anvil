@@ -118,21 +118,20 @@ struct anvil_schema_t {
    map by_name;      // field->name -> struct anvil_schema_field_t* (presence/lookup)
    list violations;  // struct anvil_schema_violation_t* — from the most recent validate() call
    list diagnostics; // struct anvil_schema_diagnostic_t* — what anvil_schema_load noticed
+   list warnings;    // struct anvil_schema_diagnostic_t* — notices that change nothing enforced
 };
 
-// Records one load diagnostic. The message is formatted to its exact length: field names and
-// type names have no fixed bound.
-static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
-                     anvil_type_diag_code type_code, const char *field, const char *fmt, ...) {
+// Appends one entry (a diagnostic or a warning) to `target`. The message is formatted to its
+// exact length: field names and type names have no fixed bound.
+static void add_entry(list target, anvil_schema_diag_code code, anvil_type_diag_code type_code,
+                      const char *field, const char *fmt, va_list ap) {
    struct anvil_schema_diagnostic_t *d = Allocator.alloc(sizeof(struct anvil_schema_diagnostic_t));
    if (!d) {
       return;
    }
-   va_list ap, ap2;
-   va_start(ap, fmt);
+   va_list ap2;
    va_copy(ap2, ap);
    int len = vsnprintf(NULL, 0, fmt, ap);
-   va_end(ap);
    d->category = code;
    d->type_category = type_code;
    d->field = anvil_text_dup(field);
@@ -147,7 +146,25 @@ static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
       Allocator.dispose(d);
       return;
    }
-   List.append(schema->diagnostics, d);
+   List.append(target, d);
+}
+
+// Records one load diagnostic: something that makes a constraint not enforced.
+static void add_diag(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                     anvil_type_diag_code type_code, const char *field, const char *fmt, ...) {
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(schema->diagnostics, code, type_code, field, fmt, ap);
+   va_end(ap);
+}
+
+// Records one load warning: a notice that leaves the schema enforced exactly as written.
+static void add_warning(struct anvil_schema_t *schema, anvil_schema_diag_code code,
+                        const char *field, const char *fmt, ...) {
+   va_list ap;
+   va_start(ap, fmt);
+   add_entry(schema->warnings, code, ANVIL_TYPE_DIAG_NONE, field, fmt, ap);
+   va_end(ap);
 }
 
 // Type definitions being expanded into nested rules right now, innermost first: a type whose
@@ -257,13 +274,13 @@ static void add_extra(struct anvil_schema_field_t *field, const char *name, anvi
    List.append(field->extras, e);
 }
 
-// An unknown key (one the loader doesn't consume) is kept for the consumer and reported once, by
+// An unknown key (one the loader doesn't consume) is kept for the consumer and warned about once, by
 // the code of the construct it sits in. Shared by every place that reads keys: rules today, type
 // definitions next. `what` is "field" or "type"; `owner` is the rule's path or the type's name.
 static void note_unknown_key(struct anvil_schema_t *schema, anvil_schema_diag_code code,
                              const char *what, const char *owner, const char *key) {
-   add_diag(schema, code, ANVIL_TYPE_DIAG_NONE, owner,
-            "%s '%s': unknown rule key '%s'; kept as an extra, not enforced", what, owner, key);
+   add_warning(schema, code, owner,
+               "%s '%s': unknown rule key '%s'; kept as an extra, not enforced", what, owner, key);
 }
 
 static struct anvil_schema_field_t *new_field(char *name) {
@@ -706,6 +723,7 @@ anvil_schema anvil_schema_load_ex(anvil_document doc, anvil_schema_err_code *out
    schema->by_name = Map.new(8);
    schema->violations = NULL;
    schema->diagnostics = List.new(4, sizeof(struct anvil_schema_diagnostic_t *));
+   schema->warnings = List.new(2, sizeof(struct anvil_schema_diagnostic_t *));
 
    // types. access comes purely from doc's own includes — @[schema] never implies it, matching
    // how any other document would resolve types.X. Only needed for the duration of the load
@@ -803,6 +821,18 @@ void anvil_schema_dispose(anvil_schema schema) {
          Allocator.dispose(d);
       }
       List.dispose(s->diagnostics);
+   }
+   if (s->warnings) {
+      for (usize i = 0, n = List.size(s->warnings); i < n; i++) {
+         struct anvil_schema_diagnostic_t *d = NULL;
+         List.get(s->warnings, i, (object *)&d);
+         if (d) {
+            Allocator.dispose(d->field);
+            Allocator.dispose(d->message);
+         }
+         Allocator.dispose(d);
+      }
+      List.dispose(s->warnings);
    }
    if (s->fields) {
       usize n = List.size(s->fields);
@@ -1261,14 +1291,18 @@ anvil_schema_diagnostic anvil_schema_get_diagnostic(anvil_schema schema, size_t 
 }
 
 size_t anvil_schema_get_warning_count(anvil_schema schema) {
-   (void)schema;
-   return 0;
+   struct anvil_schema_t *s = (struct anvil_schema_t *)schema;
+   return s && s->warnings ? (size_t)List.size(s->warnings) : 0;
 }
 
 anvil_schema_diagnostic anvil_schema_get_warning(anvil_schema schema, size_t index) {
-   (void)schema;
-   (void)index;
-   return NULL;
+   struct anvil_schema_t *s = (struct anvil_schema_t *)schema;
+   if (!s || !s->warnings || index >= (size_t)List.size(s->warnings)) {
+      return NULL;
+   }
+   struct anvil_schema_diagnostic_t *d = NULL;
+   List.get(s->warnings, index, (object *)&d);
+   return (anvil_schema_diagnostic)d;
 }
 
 anvil_schema_diag_code anvil_schema_diagnostic_get_category(anvil_schema_diagnostic diag) {
