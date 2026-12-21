@@ -1,0 +1,5 @@
+#!aml
+include "schema_tuple_items_types.anvl";
+@[schema]
+
+ids := { type := Tuple; items := { type := types.Id; }; };
