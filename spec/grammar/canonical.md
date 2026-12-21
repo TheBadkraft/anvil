@@ -234,6 +234,7 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H24 | `x:={a:b:={c:=1;};};` | error **4022** at 1:7 | Only a top-level statement may have a base |
 | H25 | `x:=1.;`, `x:=1e;` | error **5009**, error **5008** at 1:4 | Malformed numbers are errors, not bare words (C18) |
 | H26 | `include:=1;` | error **3100** at 1:8 | `include` as a name before any statement is read by the header scanner (O7); `true:=1;` is **4003** |
+| H27 | `// c\n#!aml\nx:=1;` | error **2005** at 2:1 | The shebang comes first (owner ruling, O16, C03): only whitespace may precede it. Put header comments after it (`#!aml\n// c\nx:=1;` is ok); a document with no shebang may start with comments |
 
 ## 5. Choosing the most efficient spelling
 

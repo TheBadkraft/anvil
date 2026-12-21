@@ -180,7 +180,9 @@ document          ::= ws* shebang? header body EOF
    followed by the statement "x:=1;". One immediately following LF, if
    present, is consumed (cosmetic, source.c:482); a CR is not. Leading ws is
    skipped only as ws: a COMMENT before the shebang makes it a "#!" in the
-   wrong place (C03, 2005). The shebang selects the dialect (C01, C04). *)
+   wrong place (C03, 2005). That is an owner ruling, not only reader
+   behaviour: the shebang comes first (C03, README.md O16). The shebang
+   selects the dialect (C01, C04). *)
 shebang           ::= "#!" ( "aml" | "amp" | "asl" ) #x0A?
 
 (* ======================================================================== *)
@@ -440,6 +442,11 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       A "#!" with no opening shebang (including one after a comment, or
       after the first statement): 2005 ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS.
       Category HEADER, except a 2005 after the first statement: SYNTAX.
+      OWNER RULING (2026-12-21, README.md O16): the shebang comes first.
+      Only whitespace may precede it; header comments go after it, and a
+      document without a shebang may start with comments. So a comment
+      before "#!" is 2005 by design ("// c\n#!amp\nx := 1;" is 2005 at 2:1,
+      message "Shebang must come first; put comments after it").
       (document.c:500-507; parser.c:609-626.) A "#!" inside an object body is
       not a shebang check: it is 4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT.
  C04  Dialect = shebang if present; else the hint from the file path; a
