@@ -83,7 +83,7 @@ displays the text sees the change.
 |---|---|
 | Quoted string <-> bare word: `x:="abc";` / `x:=abc;` | `type=STRING` vs `type=BARE`. **Convention (owner): prefer bare; quote only when required (section 5).** The kind is what the API reports (`anvil_value_get_type`, `ValueType` in the bindings) |
 | `"1"` <-> `1`, `"true"` <-> `true`, `"null"` <-> `null` | STRING vs NUMERIC, BOOL, NULL |
-| Block form <-> assign form: `a{x:=1;};` / `a:={x:=1;};` | `stmt kind=OBJECT_BLOCK` vs `kind=ASSIGN`. The block form is read-only and **cannot be a base**: `a{x:=1;};b:a:={y:=2;};` is **4052** `ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS`, while `a:={x:=1;};b:a:={y:=2;};` is ok. A `$a` reference to a block-form statement still resolves (`a{x:=1;};c:=$a;` is ok, `public=OBJECT`). A block-form statement may itself have a base (`a:={x:=1;};b:a{y:=2;};` is ok) |
+| Block form <-> assign form: `a{x:=1;};` / `a:={x:=1;};` | `stmt kind=OBJECT_BLOCK` vs `kind=ASSIGN`. The block form is read-only and **cannot be a base**: `a{x:=1;};b:a:={y:=2;};` is **4052** `ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS`, while `a:={x:=1;};b:a:={y:=2;};` is ok. A `$a` reference to a block-form statement still resolves (`a{x:=1;};c:=$a;` is ok, `public=OBJECT`). A block-form statement may itself have a base (`a:={x:=1;};b:a{y:=2;};` is ok). Owner ruling (O18): a block-form statement is anonymous and read-only, and inheriting implies its properties may be overridden, so it cannot be a base; `c:=$a;` is assignment, not inheritance, and makes `c` a read-only reference to `a` |
 | Array <-> tuple: `[1,2]` / `(1,2)` | `type=ARRAY` vs `type=TUPLE`. Counts also differ at the edges: `[1]` is ok, `(1)` is 3013 |
 | Attribute flag <-> `k=true`: `x@[k]:=1;` / `x@[k=true]:=1;` | `attr key="k" raw="" flag=1` vs `raw="true" flag=0` with a BOOL value. `x@[k=]:=1;` is also a flag; `x@[k="true"]:=1;` is a STRING |
 | `null` <-> absent: `x:=null;y:=1;` / `y:=1;` | `x` is a statement with `type=NULL`; in the other document it does not exist. **Convention (owner): write an optional property as `name := null;`; never drop it. An explicit null tells the reader the property exists (section 5).** |
@@ -238,6 +238,10 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H25 | `x:=1.;`, `x:=1e;` | error **5009**, error **5008** at 1:4 | Malformed numbers are errors, not bare words (C18) |
 | H26 | `include:=1;` | error **3100** at 1:8 | `include` as a name before any statement is read by the header scanner (O7); `true:=1;` is **4003** |
 | H27 | `// c\n#!aml\nx:=1;` | error **2005** at 2:1 | The shebang comes first (owner ruling, O16, C03): only whitespace may precede it. Put header comments after it (`#!aml\n// c\nx:=1;` is ok); a document with no shebang may start with comments |
+| H28 | `x:=.5;` | ok, but **BARE** `".5"`, not a number | A missing digit is never filled in (owner ruling O18). Write `0.5`; `-.5` is **2003** and `5.` is **5009** |
+| H29 | `x:=True;`, `x:=Null;` | ok, but **BARE** `"True"`, `"Null"` | Reserved literals are lower-case only; case-sensitive by design (owner ruling O18) |
+| H30 | `x:=1_000;` | ok, but **BARE** `"1_000"`, not a number | No digit separators (owner ruling O18). Write `1000` |
+| H31 | `x@[a]@[b]:=1;` | error **4011** at 1:6 | One attribute block per statement (owner ruling O18). Write `x@[a,b]:=1;`, one key per line if needed; a module header may have several blocks |
 
 ## 5. Choosing the most efficient spelling
 
