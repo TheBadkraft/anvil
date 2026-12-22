@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **check-tdd: a test name in `[tests: ...]` or `[corrects: ...]` may hold commas and any whitespace, such as a dotnet theory row `Locator { NameHint = , Key = k }` (BR-2612-anvl-002; tooling only).**
+  The tag was split at commas, stripped and re-joined with `", "`, so `NameHint = , Key` became `NameHint =, Key` and matched no real id. The pieces are now re-joined from the tag's own text, whitespace as written, longest first, and a name matches only a real id with equal text (so ids that differ only in whitespace stay two tests); a hand-spaced tag still joins with `", "` when no exact join exists. `agents/STANDARDS.md` section 3 item 8 and the `check-tdd.py` header say what a name may contain.
+
 ### Added
 
 - **check-tdd: a declared "enabling" GREEN may flip more than 10 pending tests when it changes at most 30 lines, every changed non-test line counting (FR-2612-anvl-tooling-004; tooling only, owner-approved 2026-12-21).**
