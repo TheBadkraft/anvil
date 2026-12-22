@@ -1447,6 +1447,14 @@ static void test_w29_reference_cycle_code_and_message(void) {
    TestBit.is_true(m && strcmp(m, "unknown error") != 0 && strstr(m, "reference") != NULL, "W29: the message says reference");
 }
 
+static void test_w41_blob_too_large_code_and_message(void) {
+   TestBit.is_equal_int(25, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W41: BLOB_TOO_LARGE is numbered 25, appended");
+   const char *m = anvil_writer_error_message(ANVIL_WRITER_ERR_BLOB_TOO_LARGE);
+   TestBit.is_equal_str("a counted blob is longer than 2147483647 bytes", m ? m : "", "W41: the message");
+   // a bad tag keeps the code anvil_writer_blob uses
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_BLOB, ANVIL_WRITER_ERR_INVALID_BLOB, "W41: INVALID_BLOB unchanged");
+}
+
 /* ---------------------------------------------------------------------- *
  * W30 - an attribute value never starts with a comment (BR-2612-anvl-writer-001 W1)
  * ---------------------------------------------------------------------- *
@@ -1598,8 +1606,8 @@ static void test_w40_counted_blob(void) {
    expect_error(ANVIL_WRITER_AML, cblob_long_tag, ANVIL_WRITER_ERR_INVALID_BLOB, "W40: 33-char tag");
    expect_error(ANVIL_WRITER_AML, cblob_null_data, ANVIL_WRITER_ERR_INVALID_ARGUMENT, "W40: NULL data with a length");
 #if SIZE_MAX > 2147483647u
-   expect_error(ANVIL_WRITER_AML, cblob_too_long, ANVIL_WRITER_ERR_INVALID_BLOB, "W40: length 2147483648");
-   expect_error(ANVIL_WRITER_AML, cblob_way_too_long, ANVIL_WRITER_ERR_INVALID_BLOB, "W40: length 2^48");
+   expect_error(ANVIL_WRITER_AML, cblob_too_long, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W40: length 2147483648");
+   expect_error(ANVIL_WRITER_AML, cblob_way_too_long, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W40: length 2^48");
 #endif
    expect_error(ANVIL_WRITER_AML, cblob_in_attribute, ANVIL_WRITER_ERR_STATE, "W40: a blob before any statement");
    // valid in AMP
@@ -1650,6 +1658,7 @@ int main(void) {
    TestBit.run_ex("W26_block_form_names_and_attributes", NULL, test_w26_block_form_names_and_attributes, th);
    TestBit.run_ex("W27_block_form_error_messages", NULL, test_w27_block_form_error_messages, th);
    TestBit.run_ex("W40_counted_blob", NULL, test_w40_counted_blob, th);
+   TestBit.run_ex("W41_blob_too_large_code_and_message", NULL, test_w41_blob_too_large_code_and_message, th);
    TestBit.run_ex("W30_attribute_value_leading_comment", NULL, test_w30_attribute_value_leading_comment, th);
    TestBit.run_ex("W31_attribute_string_escapes", NULL, test_w31_attribute_string_escapes, th);
    TestBit.run_ex("W32_attribute_string_trailing_backslashes", NULL, test_w32_attribute_string_trailing_backslashes, th);
