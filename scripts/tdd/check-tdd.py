@@ -1117,10 +1117,16 @@ def judge(kind, parent, cur, facts, state, opts):
                 reasons.append("an enabling GREEN changes no test file: %s" % ", ".join(sorted(facts["test_files"])[:4]))
             if stray:
                 reasons.append("enabling: %d flipped test(s) were not pending in an open RED: %s" % (len(stray), summarize(stray)))
-            if facts["product_lines"] > opts.max_enabling_lines:
-                reasons.append("enabling: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_enabling_lines, len(flipped)))
-            data["enabling"] = {"flipped": len(flipped), "product_lines": facts["product_lines"], "reason": enab["reason"]}
-            notes.append("GREEN is enabling: %d test(s) flipped, product diff %d lines (limit %d); reason: %s" % (len(flipped), facts["product_lines"], opts.max_enabling_lines, enab["reason"] or "(none)"))
+            changed = facts.get("enabling_lines", facts["product_lines"])
+            rule = "limit %d; every non-test file counts, long lines count per 120 chars" % opts.max_enabling_lines
+            if facts.get("binary_files"):
+                reasons.append("enabling: a binary change is refused in an enabling GREEN: %s" % ", ".join(facts["binary_files"][:4]))
+            if facts.get("gitlinks"):
+                reasons.append("enabling: a gitlink (submodule pin) change is refused in an enabling GREEN: %s (a pin bump is an ordinary GREEN)" % ", ".join(facts["gitlinks"][:4]))
+            if changed > opts.max_enabling_lines:
+                reasons.append("enabling: changed lines %d (%s) for %d flipped test(s)" % (changed, rule, len(flipped)))
+            data["enabling"] = {"flipped": len(flipped), "changed_lines": changed, "reason": enab["reason"]}
+            notes.append("GREEN is enabling: %d test(s) flipped, changed lines %d (%s); reason: %s" % (len(flipped), changed, rule, enab["reason"] or "(none)"))
         else:
             if len(flipped) > opts.batch_limit:  # naming a whole test file does not escape the batch rule
                 reasons.append("batch: %d tests flipped at once (limit %d)" % (len(flipped), opts.batch_limit))
