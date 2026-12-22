@@ -3596,5 +3596,79 @@ class XunitV3Reports(unittest.TestCase):
         self.assertEqual({k: v["k"] for k, v in t.items()}, {"Fx.T::Eq": "assertion", "Fx.T::Str": "assertion", "Fx.T::Boom": "error"})
 
 
+LOC = "Fx.RoundTripTests::RoundTrip_EveryComponent_SurvivesSaveLoadEqual(component: Locator { NameHint = , Key = locator })"
+LOC_SP = "Fx.RoundTripTests::RoundTrip_EveryComponent_SurvivesSaveLoadEqual(component:   Locator { NameHint =  ,  Key = x }  )"
+LOC_SEQ = "Fx.RoundTripTests::RoundTrip_EveryComponent_SurvivesSaveLoadEqual(component: Locator { A = , , B = , })"
+LOC_NEST = "Fx.RoundTripTests::RoundTrip_EveryComponent_SurvivesSaveLoadEqual(component: Outer { In = Locator { NameHint = , Key = k }, Tag = , })"
+LOC_PLAIN = "Fx.RoundTripTests::RoundTrip_EveryComponent_SurvivesSaveLoadEqual(component: Locator { NameHint = n, Key = locator })"
+
+
+class WhitespaceFaithfulNames(unittest.TestCase):
+    """BR-2612-anvl-002: a dotnet theory row whose display name holds a record's ToString with empty members (`NameHint = , Key`)
+    must be nameable in [tests: ...] and [corrects: ...]: the tag keeps the text between separators exactly."""
+    OPTS = type("O", (), {"lenient_tests": False, "batch_limit": 10, "max_green_lines": 150, "max_enabling_lines": 30})
+
+    def green(self, rows, flipping, msg):
+        parent = {"ran": True, "tests": {t: {"s": "fail", "k": "assertion"} for t in rows}}
+        cur = {"ran": True, "tests": {t: ({"s": "pass"} if t in flipping else {"s": "fail", "k": "assertion"}) for t in rows}}
+        facts = {"sha": "b" * 40, "test_files": [], "input_files": [], "product_files": ["src/a.cs"], "product_lines": 5, "adapter": "dotnet",
+                 "named": ct.parse_tests_tag(msg), "added_files": set(), "strict_green": False, "gate": {"path": None, "exists": False, "verdict": None},
+                 "correction": {"names": [], "reason": ""}, "enabling": {"declared": False, "reason": ""}}
+        state = {"open_reds": [{"sha": "a" * 40, "files": {"test/R.cs"}, "pending": set(rows)}]}
+        return ct.judge("GREEN", parent, cur, facts, state, self.OPTS)[0]
+
+    def test_the_exact_row_id_of_the_bws_commit_is_named_by_its_full_text(self):
+        for tid in (LOC, LOC_SP, LOC_SEQ, LOC_NEST):
+            full = tid.split("::")[1]
+            self.assertEqual(self.green([tid], {tid}, "T-1: GREEN. x [tests: RoundTripTests.%s]" % full), [], tid)
+            self.assertEqual(self.green([tid], {tid}, "T-1: GREEN. x [tests: %s]" % full), [], tid)
+
+    def test_the_names_are_joined_back_to_the_exact_text_not_a_normalised_one(self):
+        rows = {LOC, LOC_SP, LOC_SEQ, LOC_NEST, LOC_PLAIN}
+        for tid in rows:
+            full = tid.split("::")[1]
+            parts = ct.parse_tests_tag("[tests: %s]" % full)
+            self.assertEqual(ct.join_names(parts, rows, dotnet=True), [full], tid)
+
+    def test_only_some_rows_flip_and_each_flipped_row_is_named(self):
+        rows = [LOC, LOC_SP, LOC_SEQ, LOC_NEST, LOC_PLAIN]
+        flip = {LOC, LOC_SEQ, LOC_PLAIN}
+        named = ", ".join(t.split("::")[1] for t in (LOC, LOC_SEQ, LOC_PLAIN))
+        self.assertEqual(self.green(rows, flip, "T-1: GREEN. x [tests: %s]" % named), [])
+        left_out = ", ".join(t.split("::")[1] for t in (LOC, LOC_SEQ))
+        self.assertIn("batch", " ".join(self.green(rows, flip, "T-1: GREEN. x [tests: %s]" % left_out)))
+        wrong = ", ".join(t.split("::")[1] for t in (LOC, LOC_SEQ, LOC_PLAIN, LOC_NEST))
+        self.assertIn("did not flip", " ".join(self.green(rows, flip, "T-1: GREEN. x [tests: %s]" % wrong)))
+
+    def test_two_ids_that_differ_only_in_whitespace_are_two_tests(self):
+        a, b, c = "Fx.T::M(x: 1, y: )", "Fx.T::M(x: 1,  y: )", "Fx.T::M(x: 1 , y: )"
+        rows = [a, b, c]
+        self.assertEqual(self.green(rows, {b}, "T-1: GREEN. x [tests: M(x: 1,  y: )]"), [])
+        self.assertEqual(self.green(rows, {c}, "T-1: GREEN. x [tests: M(x: 1 , y: )]"), [])
+        self.assertIn("did not flip", " ".join(self.green(rows, {a}, "T-1: GREEN. x [tests: M(x: 1,  y: )]")))
+        self.assertIn("batch", " ".join(self.green(rows, {a, b}, "T-1: GREEN. x [tests: M(x: 1,  y: )]")))
+
+    def test_a_list_still_splits_and_the_old_spacing_still_joins(self):
+        rows = {"Fx.T::A", "Fx.T::B", "Fx.U::M(a: 1, b: 2)"}
+        parts = ct.parse_tests_tag("[tests:A,  B ,M(a: 1, b: 2)]")
+        self.assertEqual(parts, ["A", "B", "M(a: 1", "b: 2)"])
+        self.assertEqual(ct.join_names(parts, rows, dotnet=True), ["A", "B", "M(a: 1, b: 2)"])
+        self.assertEqual(ct.join_names(ct.parse_tests_tag("[tests: M(a: 1,b: 2)]"), rows, dotnet=True), ["M(a: 1, b: 2)"])
+
+    def red(self, names, rows, passing):
+        parent = {"ran": True, "tests": {t: {"s": "fail", "k": "assertion"} for t in rows}}
+        cur = {"ran": True, "tests": {t: ({"s": "pass"} if t in passing else {"s": "fail", "k": "assertion"}) for t in rows}}
+        corr = ct.parse_correction("T-1: RED. fix [corrects: %s]\n\nReason: owner ruled\n" % names)
+        facts = {"sha": "b" * 40, "test_files": ["test/R.cs"], "input_files": [], "product_files": [], "product_lines": 0, "adapter": "dotnet",
+                 "correction": corr, "added_files": set(), "named": []}
+        state = {"open_reds": [{"sha": "a" * 40, "files": {"test/R.cs"}, "pending": set(rows)}]}
+        return ct.judge("RED", parent, cur, facts, state, self.OPTS)[0]
+
+    def test_a_correction_names_a_row_with_empty_members(self):
+        rows = [LOC, LOC_SP, LOC_NEST]
+        names = ", ".join(t.split("::")[1] for t in (LOC, LOC_NEST))
+        self.assertEqual(self.red(names, rows, {LOC, LOC_NEST}), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
