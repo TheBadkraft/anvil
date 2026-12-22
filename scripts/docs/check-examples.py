@@ -521,7 +521,7 @@ NET_PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
     <AssemblyName>sample</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Anvil.Net"><HintPath>%s</HintPath></Reference>
+    <Reference Include="%s"><HintPath>%s</HintPath></Reference>
   </ItemGroup>
 </Project>
 """
@@ -533,12 +533,16 @@ def check_net(s, text, files, ctx, expected):
     dotnet = shutil.which("dotnet")
     if dotnet is None:
         return skipped("no dotnet SDK on this machine", needs=True)
+    # The package is Anvil.Net.Interop since FR-2612-anvl-net-007; a published 0.14.x package still carries Anvil.Net.dll.
     dll = None
-    for dp, dn, fn in os.walk(ctx.net):
-        if "Anvil.Net.dll" in fn:
-            dll = os.path.join(dp, "Anvil.Net.dll")
+    for dll_name in ("Anvil.Net.Interop.dll", "Anvil.Net.dll"):
+        for dp, dn, fn in os.walk(ctx.net):
+            if dll_name in fn:
+                dll = os.path.join(dp, dll_name)
+        if dll is not None:
+            break
     if dll is None:
-        return failed("the anvil.net package has no Anvil.Net.dll")
+        return failed("the anvil.net package has no Anvil.Net.Interop.dll (or Anvil.Net.dll of a package before the rename)")
     env = dict(ctx.env)
     home = env["HOME"]
     env.update({"DOTNET_CLI_HOME": home, "NUGET_PACKAGES": os.path.join(home, ".nuget"), "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
@@ -548,7 +552,7 @@ def check_net(s, text, files, ctx, expected):
         return failed("dotnet --version failed: " + tail_text(err or ver))
     directory = ctx.sample_dir()
     write_files(directory, files)
-    write_files(directory, {"sample.csproj": NET_PROJECT % (ver.strip().split(".")[0], dll), "Program.cs": text})
+    write_files(directory, {"sample.csproj": NET_PROJECT % (ver.strip().split(".")[0], os.path.basename(dll)[:-4], dll), "Program.cs": text})
     rc, out, err = run_cmd([dotnet, "build", "-c", "Release", "-o", "out", "--nologo", "-v", "q", "-nodeReuse:false",
                             "-p:UseSharedCompilation=false"], directory, env, timeout=300)
     if rc != 0:

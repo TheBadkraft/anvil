@@ -5,8 +5,15 @@
     <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup>
+  <!-- The assembly is Anvil.Net.Interop.dll since FR-2612-anvl-net-007; a published 0.14.x package still carries Anvil.Net.dll
+       (audit-published.sh), so the probe takes whichever one the package has. -->
+  <ItemGroup Condition="Exists('$(AnvilNetLib)/Anvil.Net.Interop.dll')">
+    <Reference Include="Anvil.Net.Interop"><HintPath>$(AnvilNetLib)/Anvil.Net.Interop.dll</HintPath></Reference>
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(AnvilNetLib)/Anvil.Net.Interop.dll')">
     <Reference Include="Anvil.Net"><HintPath>$(AnvilNetLib)/Anvil.Net.dll</HintPath></Reference>
+  </ItemGroup>
+  <ItemGroup>
     <None Include="$(AnvilNetLib)/libanvil.so" CopyToOutputDirectory="PreserveNewest" Link="libanvil.so" />
   </ItemGroup>
 </Project>
