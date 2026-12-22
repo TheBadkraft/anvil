@@ -23,7 +23,7 @@ each commit and at its parent, classifies each commit by its subject tag and che
                        The notes and the pass record (`corrections`) list each corrected test and the reason.
                        A GREEN may be ENABLING: it declares `[enabling]` and carries a `Reason: ...` line (both read only from the subject
                        and the trailer paragraphs, as `[corrects: ...]` is). It may then flip more than --batch-limit tests, provided its
-                       changed lines are at most --max-enabling-lines (default 30; the 150-line limit does not apply to it; every changed line of every non-test file counts, whatever the adapter calls product, a line counts max(1, ceil(characters / 120)), a rename is an add plus a delete; a binary change or a gitlink (submodule pin) change is refused), every flipped
+                       changed lines are at most --max-enabling-lines (default 30; the 150-line limit does not apply to it; every changed line of every non-test file counts, whatever the adapter calls product, a line counts max(1, ceil(characters / 120)), a rename is an add plus a delete, a bare CR is a line break; a binary change or a gitlink (submodule pin) change is refused), every flipped
                        test was pending (failing) in an open RED, no test that passed at the parent changes outcome, and it changes no
                        test file (any adapter). `[tests: ...]` must still cover every flipped test; under [enabling] only, one name may
                        cover several tests (node `file`, python `file`, gradle/JUnit `Class`, dotnet `Class`; a `Class.Method`, `file > name`

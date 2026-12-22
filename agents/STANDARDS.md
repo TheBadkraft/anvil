@@ -112,7 +112,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      - Only a GREEN may be enabling. `[enabling]` on a RED, REFACTOR or PERF is a FAIL, and so is a missing `Reason:`.
      - The changed lines are at most 30 (`--max-enabling-lines`, default 30). The ordinary 150-line limit does not apply to it. Every
        changed line of every non-test file counts, whatever the adapter calls product (config, build and docs files too), and a
-       changed line counts max(1, ceil(characters / 120)); a rename is an add plus a delete. A binary change or a gitlink (submodule
+       changed line counts max(1, ceil(characters / 120)); a rename is an add plus a delete, and a bare CR counts as a line break (CRLF is one). A binary change or a gitlink (submodule
        pin) change is refused: a pin bump is an ordinary GREEN. The message names the rule, for example
        `enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars)`, and the notes repeat it.
        The merge guard refuses a pass record made with a larger value, as it does for `batch_limit` and `max_green_lines`.
