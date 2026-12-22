@@ -276,6 +276,42 @@ convention on 2026-12-22 (README.md O17). The same `null` is also how to write a
 `{}`, which are errors until FR-2612-anvl-grammar-003 (parked until after the .NET port) allows them. A tuple always has at
 least two elements.
 
+**House convention: constant objects use the block form** (owner, 2026-12-22): "if an object is expected to be constant - that
+is, none of its values edited - then it should be an anonymous block." A block-form statement is anonymous and read-only (README.md
+O18): nothing may inherit from it and override its properties. So a review asks, of every assign-form object, whether it is
+ever modified or inherited. If neither, suggest the block form:
+
+```anvl
+#!aml
+
+error := {
+   kind := usage;
+   message := "--resolution <file|-> is required";
+};
+```
+
+should be questioned; if `error` is never a base, it is
+
+```anvl
+#!aml
+
+error {
+   kind := usage;
+   message := "--resolution <file|-> is required";
+};
+```
+
+What the parser does (main `f5cf01d1`):
+- Both parse. The statement's kind differs: `stmt kind=OBJECT_BLOCK` for the block form, `kind=ASSIGN` for the assign form. So the
+  change is L3 (section 1): a question for the author, never an automatic rewrite (item 3 below).
+- A base that names a block-form statement is **4052** `ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS`:
+  `error{kind:=usage;};fatal:error:={code:=2;};`. Before converting, check every document that includes this one. One that
+  inherits from the statement stops parsing.
+- A reference still works: `error{kind:=usage;};last:=$error;` is ok, and `last` is a read-only reference to `error` (O18).
+- Blocks nest: `limits{http{max:=10;};};` is ok.
+- AML only. AMP has no objects, so it has no block form (`#!amp` then `error{kind:=usage;};` is 3100).
+- The block form also leaves out the `:=`, so the read-only form is the shorter one.
+
 Decide in this order:
 
 1. **Always keep L1.** Remove whitespace, comments, trailing commas, the shebang's LF and spacing inside `include`. Do it with
@@ -283,7 +319,8 @@ Decide in this order:
    a one-line document unless it is last.
 2. **Take L2 only if the consumer does not read the text.** `1.50` -> `1.5`, `007` -> `7` and escape normalisation change the
    text the API returns. Keep the numeric kind: `1e3` -> `1000` and `1.0` -> `1` are not L2.
-3. **Never take L3 without the author's intent.** That includes block form -> assign form (or the reverse), array <-> tuple,
+3. **Never take L3 without the author's intent.** That includes block form -> assign form (or the reverse; the constant-object
+   convention above is a question to ask, not a rewrite), array <-> tuple,
    flag <-> `k=true`, `null` <-> absent, and quoted string <-> bare word. An optional property stays as `name := null;`, even
    when shortening. For text, the house convention above applies: bare is the default spelling for new text, and quotes are used
    only when required. Converting an existing quoted value is still a kind change (STRING -> BARE), observable as described
