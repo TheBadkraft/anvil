@@ -1460,6 +1460,14 @@ static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const cha
       parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK);
       return false;
    }
+   // The payload and its closing backtick must both fit: a pure length check, before any payload byte is read.
+   usize open_line = Source.line(src);
+   usize open_col = Source.column(src);
+   usize after_open = Source.length(src) - (Source.position(src) + 1);
+   if ((uint64_t)after_open < count + 1u) {
+      parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_PAST_END, open_line, open_col);
+      return false;
+   }
    (void)out_value;
    (void)tag_start;
    (void)tag_end;
