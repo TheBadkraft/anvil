@@ -506,6 +506,9 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       "@" not followed by "[" where an attribute block is expected after a
         statement name/base: 4011 ANVL_ERR_PARSER_INVALID_ATTRIBUTE_BLOCK;
       second block on one statement ("x@[a]@[b]:=1;"): 4011 at the second "@";
+        OWNER RULING (2026-12-22, README.md O18): by design. A module header
+        may carry many configurations, so its blocks merge; a statement
+        takes one block, its keys on as many lines as needed;
       a "@[" block where a top-level statement should start, after the first
         statement ("x:=1;@[a]y:=1;"): 3015
         ANVL_ERR_PARSER_UNEXPECTED_MODULE_ATTRIBUTES;
@@ -568,7 +571,11 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       "x : b { };" is allowed. RESOLVER codes (step 5, category 5): base
       target missing 4051 ANVL_ERR_RESOLVER_MISSING_BASE, cycle 4050
       ANVL_ERR_RESOLVER_CYCLE_DETECTED, anonymous (block-form) target 4052
-      ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS: these three print line 0 and
+      ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS (OWNER RULING 2026-12-22,
+      README.md O18: a block-form statement is anonymous and read-only, and
+      a base implies its properties may be overridden; "c := $a" is plain
+      assignment, not inheritance: c is a read-only reference to a; message
+      wording BR-2612-anvl-parser-005): these three print line 0 and
       column 0 (FORMAT.md; the root is the source). Target that is not an
       object: 4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT again, but
       category 5 (RESOLVE), at the base name (a := 1; b : a := {c := 1;}; is
@@ -638,6 +645,10 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       EXPECTED_VALUE (and for "-a"/"-1a" too: '-' is not a bare-start).
       ".5" is NOT an error: "." is a bare-start, so it reads as the BARE
       word ".5" (corpus grammar/num_013___5.anvl is the "-.5" case, 2003).
+      OWNER RULING (2026-12-22, README.md O18): a missing digit is never
+      filled in (".5" is not 0.5, "5." is 5009), so a typo is not
+      propagated as a number; ".5" stays BARE (making it an error would
+      break documents that parse today).
       (b), (c) The shapes of malformed-number, in the grammar above, are
       rejected with a code and a position at the number's first byte (the
       "-" if any): 5009 ANVL_ERR_PARSER_INVALID_NUMBER for a "." not followed
@@ -649,9 +660,13 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       value-boundary; if not ("1_000" "0x10" "12abc" "1-2" "1e5.5"
       "09-02-2026" "1/*c*/" "1//c") the whole run is a bare word. Overflow of
       the numeric value is NOT a parse error (a NUMERIC with overflow=1).
+      OWNER RULING (2026-12-22, README.md O18): "1_000" stays BARE. Digit
+      separators are not part of ANVL numbers, and the writer writes 1000.
  C19  reserved: "true" "false" "null" are bool/null only as a whole word
       (next byte not a bare-part); "true-", "null.x", "nullable" are bare.
       "$true" is a varref (no keyword check).
+      OWNER RULING (2026-12-22, README.md O18): case-sensitive by design
+      (ANVL is a language): "True", "FALSE", "Null" are BARE words.
  C20  Bare word: first byte non-bare-start ('-', '+', '*', '#', '!', '=',
       non-ASCII bytes...) in value position: 2003 EXPECTED_VALUE. A stop byte
       after a bare word that is not ';' ',' ']' ')' '}' or SL/ws ("a=b" "a*b"

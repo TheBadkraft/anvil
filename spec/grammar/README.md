@@ -212,9 +212,9 @@ For every ticket that touches the grammar (bug fix, enhancement or feature):
 4. Update the cited parser line numbers (`pf:`, `sf:`, `df:` and the `file:line` citations in `anvl.ebnf`) when they move.
 5. The ports (anvil.js, anvil.py, anvil.java) inherit every new case through the shared conformance corpus.
 
-## 9. Owner decisions (2026-12-20; O16 2026-12-21; O17 2026-12-22)
+## 9. Owner decisions (2026-12-20; O16 2026-12-21; O17 and O18 2026-12-22)
 
-The owner ruled on all fifteen items of the first review (O1-O15), on O16 a day later, and on O17 the day after, through the Engineer, under "we provide the primitives, not the policy": ANVL is not
+The owner ruled on all fifteen items of the first review (O1-O15), on O16 a day later, and on O17 and O18 the day after, through the Engineer, under "we provide the primitives, not the policy": ANVL is not
 fragile, and garbage in gives garbage out. The grammar encodes what the parser does; where a decision changes the parser, the
 grammar changes in the same branch as the fix (section 8).
 
@@ -237,3 +237,4 @@ grammar changes in the same branch as the fix (section 8).
 | O15 | A value fragment never ran the header scan (`#!asl` accepted, a bad shebang 2003) | **Done** (c481bec): 2011, 2012, 2004, 2005 as in a document (C35) |
 | O16 | A comment before the shebang is 2005 (2026-12-21) | Kept as an owner ruling: the shebang comes first; header comments go after it, and a document without a shebang may start with comments (C03). BR-2612-anvl-parser-004 closed as won't-fix; the 2005 message now says "Shebang must come first; put comments after it" (FR-2612-anvl-parser-001, 05f8ac0) |
 | O17 | Empty collections are errors (`[]` 4009, `{}` 3010, `()` 3012, `(n)` 3013), intent audit item 3 (2026-12-22) | Owner ruling: a tuple has at least two elements, so `()` and `(n)` stay errors by design (C16), and an optional property is written `name := null;`, never dropped. Allowing `[]` and `{}` was delegated to the Grammarian and the Engineer, who approved it for after the .NET port: FR-2612-anvl-grammar-003, parked, depends on FR-2612-anvl-net-007. Until then the grammar keeps 4009 and 3010 (C15, C16) |
+| O18 | Intent audit items 5, 6, 7, 12 and 13 (2026-12-22) | Kept as owner rulings, no code change: a missing digit is never filled in, so `.5` stays BARE and `5.` stays 5009, and a typo is not propagated as a number (C18); reserved literals are case-sensitive by design, `True` and `Null` are BARE (C19); `1_000` stays BARE, with no digit separators (C18); one attribute block per statement, while a module header may have several (C07); a block-form statement is anonymous and read-only, so it cannot be a base, and `c := $a` is a read-only reference, not inheritance (C12; the 4052 message is BR-2612-anvl-parser-005). The audit's enhancements are tickets after the .NET port: FR-2612-anvl-grammar-004 to -009, FR-2612-anvl-writer-001, BR-2612-anvl-writer-003 |
