@@ -110,7 +110,11 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      need throwaway gating scaffolding. A GREEN may declare `[enabling]` and a `Reason: <why>` line in the body (same
      reading rule as `[corrects: ...]`: the subject line and the trailer paragraphs only, never earlier prose). Rules:
      - Only a GREEN may be enabling. `[enabling]` on a RED, REFACTOR or PERF is a FAIL, and so is a missing `Reason:`.
-     - The product diff is at most 30 lines (`--max-enabling-lines`, default 30). The ordinary 150-line limit does not apply to it.
+     - The changed lines are at most 30 (`--max-enabling-lines`, default 30). The ordinary 150-line limit does not apply to it. Every
+       changed line of every non-test file counts, whatever the adapter calls product (config, build and docs files too), and a
+       changed line counts max(1, ceil(characters / 120)); a rename is an add plus a delete. A binary change or a gitlink (submodule
+       pin) change is refused: a pin bump is an ordinary GREEN. The message names the rule, for example
+       `enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars)`, and the notes repeat it.
        The merge guard refuses a pass record made with a larger value, as it does for `batch_limit` and `max_green_lines`.
      - Every flipped test was pending (failing) in an open RED. A test that failed at the parent but is in no open RED, or
        that was added by the GREEN, is a FAIL. No test that passed at the parent may fail, be skipped or disappear.
@@ -119,7 +123,7 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
        class name may cover more than 10 tests: node `test/x.test.js`, python `scripts/x/test_y.py`, gradle/JUnit `RowsTest` or
        `com.acme.RowsTest`, dotnet `RowsTests` or `Fx.RowsTests`. A `file > name`, `file::name` or dotnet `Class.Method` still names
        one test. Ordinary GREENs keep the 10-test batch limit, the 150-line limit and their names unchanged.
-     - The notes and the pass record (`enabling`: commit, flip count, product lines, reason; and `options.max_enabling_lines`) list
+     - The notes and the pass record (`enabling`: commit, flip count, changed lines, reason; and `options.max_enabling_lines`) list
        every enabling GREEN, so the reviewer reads each reason. Treat it as a ruling to check: the reason must say why the flips
        cannot be split, never "the batch is big".
      Example:
