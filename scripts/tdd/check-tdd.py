@@ -1300,6 +1300,7 @@ def commit_facts(repo, adapter, sha, parent):
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
+            "enabling_lines": 0, "binary_files": [], "gitlinks": [],  # STUB (RED)
             "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "adapter": adapter.name, "subject": msg.splitlines()[0] if msg else ""}
 
 

@@ -53,7 +53,7 @@ class Fixture:
                 os.remove(full)
                 continue
             os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w") as f:
+            with open(full, "wb" if isinstance(content, bytes) else "w") as f:
                 f.write(content)
         self.run("add", "-A")
         self.run("commit", "-q", "--allow-empty", "-m", subject + ("\n\n" + body if body else ""))
@@ -2400,7 +2400,7 @@ def enabling_ids(adapter, n, status):
 
 
 def enabling_judge(kind="GREEN", adapter="node", flips=12, lines=20, declared=True, reason=ENABLING_REASON, named=None,
-                   test_files=(), regress=False, pending_all=True, opts=EnablingOpts):
+                   test_files=(), regress=False, pending_all=True, opts=EnablingOpts, extra=None):
     """judge() on synthetic ids: `flips` pending tests of an open RED go fail -> pass, one other test stays green."""
     failing = {"s": "fail", "k": "assertion"}
     rows = enabling_ids(adapter, flips, failing)
@@ -2415,6 +2415,7 @@ def enabling_judge(kind="GREEN", adapter="node", flips=12, lines=20, declared=Tr
     facts = {"sha": "b" * 40, "test_files": list(test_files), "input_files": [], "product_files": ["src/lib.js"], "product_lines": lines,
              "adapter": adapter, "named": [cover] if named is None else named, "added_files": set(), "strict_green": False,
              "gate": {"path": None, "exists": False, "verdict": None}, "correction": {"names": [], "reason": ""}, "enabling": {"declared": declared, "reason": reason}}
+    facts.update(extra or {})
     return ct.judge(kind, parent, cur, facts, state, opts)
 
 
@@ -2423,7 +2424,7 @@ class EnablingJudge(unittest.TestCase):
         reasons, notes, data = enabling_judge()
         self.assertEqual(reasons, [])
         self.assertEqual(data["flipped"], 12)
-        self.assertEqual(data.get("enabling"), {"flipped": 12, "product_lines": 20, "reason": ENABLING_REASON})
+        self.assertEqual(data.get("enabling"), {"flipped": 12, "changed_lines": 20, "reason": ENABLING_REASON})
         text = " ".join(notes)
         self.assertIn("enabling", text)
         self.assertIn("12", text)
@@ -2450,7 +2451,7 @@ class EnablingJudge(unittest.TestCase):
         reasons, _, _ = enabling_judge(lines=30)
         self.assertEqual(reasons, [])
         reasons, _, _ = enabling_judge(lines=31)
-        self.assertIn("enabling: product diff of 31 lines (limit 30) for 12 flipped test(s)", " ".join(reasons))
+        self.assertIn("enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars) for 12 flipped test(s)", " ".join(reasons))
         reasons, _, _ = enabling_judge(lines=100)
         self.assertIn("limit 30", " ".join(reasons))  # the 150 of an ordinary GREEN is not the enabling limit
         looser = type("O", (EnablingOpts,), {"max_enabling_lines": 50})
@@ -2530,7 +2531,7 @@ class EnablingGreen(Base):
         b = self.rows_red()
         self.enable(product=INFLATE_REAL + "".join("// pad %d\n" % i for i in range(5)))
         self.assertPasses(b)
-        self.assertFails(b, "enabling: product diff of", "--max-enabling-lines", "4")
+        self.assertFails(b, "enabling: changed lines", "--max-enabling-lines", "4")
 
     def test_the_pass_record_lists_the_enabling_commits(self):
         b = self.rows_red()
@@ -2554,6 +2555,105 @@ class EnablingGreen(Base):
         common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
             self.assertEqual(json.load(f).get("enabling"), [])
+
+
+class EnablingCounting(Base):
+    """commit_facts(): what an enabling GREEN's size is made of. Every non-test file counts, whatever the adapter calls product."""
+    ENABLING = "T-1: GREEN. switch on [enabling] [tests: x]"
+
+    def facts(self, adapter, subject, files, body=ENABLE_BODY):
+        base = self.fx.base()
+        sha = self.fx.commit(subject, files, body)
+        return ct.commit_facts(self.fx.dir, ct.ADAPTERS[adapter](), sha, base)
+
+    def test_a_file_outside_the_product_paths_counts_on_node(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "".join("exports.f%d = %d;\n" % (i, i) for i in range(400))})
+        self.assertEqual(f["product_lines"], 0)  # the ordinary count is unchanged
+        self.assertEqual(f["enabling_lines"], 400)
+
+    def test_a_file_outside_the_product_paths_counts_on_python(self):
+        f = self.facts("python", self.ENABLING, {"tools2/impl.py": "".join("f%d = %d\n" % (i, i) for i in range(400))})
+        self.assertEqual(f["product_lines"], 0)
+        self.assertEqual(f["enabling_lines"], 400)
+
+    def test_config_build_and_doc_files_count(self):
+        f = self.facts("node", self.ENABLING, {"docs/guide.md": "a\nb\nc\n", "build/app.csproj": "<x/>\n", "build.gradle": "x\ny\n",
+                                               "package.json": json.dumps({"name": "fx", "scripts": {"test": "node --test test/*.test.js"}, "version": "2"})})
+        self.assertEqual(f["enabling_lines"], 3 + 1 + 2 + 2)  # package.json: one line replaced by one line (an add plus a delete)
+
+    def test_test_files_do_not_count_here(self):
+        f = self.facts("node", self.ENABLING, {"test/new.test.js": TESTJS + ROW_ASSERTS, "src/lib.js": "exports.add = (a, b) => a + b;\n// x\n"})
+        self.assertEqual(f["enabling_lines"], 1)
+
+    def test_a_long_line_counts_per_120_characters(self):
+        f = self.facts("node", self.ENABLING, {"src/lib.js": "exports.add = (a, b) => a + b;\n" + "0;" * 40000 + "\n"})
+        self.assertEqual(f["enabling_lines"], 667)  # 80000 characters: ceil(80000 / 120)
+
+    def test_the_long_line_boundary_is_120_characters(self):
+        f = self.facts("node", self.ENABLING, {"lib/a.txt": "x" * 120 + "\n" + "y" * 121 + "\n" + "\n"})
+        self.assertEqual(f["enabling_lines"], 1 + 2 + 1)  # 120 characters is one line, 121 is two, an empty line is one
+
+    def test_a_binary_change_is_listed(self):
+        f = self.facts("node", self.ENABLING, {"src/blob.bin": b"\0\1\2" * 700000})
+        self.assertEqual(f["binary_files"], ["src/blob.bin"])
+        self.assertEqual(f["gitlinks"], [])
+
+    def test_a_gitlink_change_is_listed(self):
+        base = self.fx.base()
+        with open(os.path.join(self.fx.dir, "src", "lib.js"), "a") as fh:
+            fh.write("// n\n")
+        self.fx.run("add", "src/lib.js")
+        self.fx.run("update-index", "--add", "--cacheinfo", "160000,%s,vendor/anvil" % base)
+        self.fx.run("commit", "-q", "-m", self.ENABLING + "\n\n" + ENABLE_BODY)
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), self.fx.run("rev-parse", "HEAD").strip(), base)
+        self.assertEqual(f["gitlinks"], ["vendor/anvil"])
+        self.assertEqual(f["binary_files"], [])
+
+    def test_a_rename_counts_as_an_add_and_a_delete(self):
+        base = self.fx.commit("seed", {"lib/a.js": "a\nb\nc\nd\ne\n"})
+        self.fx.run("mv", "lib/a.js", "lib/b.js")
+        self.fx.run("commit", "-q", "-m", self.ENABLING + "\n\n" + ENABLE_BODY)
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), self.fx.run("rev-parse", "HEAD").strip(), base)
+        self.assertEqual(f["enabling_lines"], 10)
+
+    def test_an_undeclared_commit_does_not_pay_for_the_count(self):
+        f = self.facts("node", "T-1: GREEN. plain [tests: x]", {"lib/impl.js": "a\n" * 400}, body="")
+        self.assertEqual((f["enabling_lines"], f["binary_files"], f["gitlinks"]), (0, [], []))
+
+
+class EnablingCountingJudge(unittest.TestCase):
+    def test_the_message_names_the_rule_that_fired(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 31})
+        self.assertIn("enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars) for 12 flipped test(s)", " ".join(reasons))
+
+    def test_the_limit_is_on_changed_lines_and_the_note_states_the_rule(self):
+        reasons, notes, data = enabling_judge(lines=500, extra={"enabling_lines": 30})
+        self.assertEqual(reasons, [])
+        self.assertEqual(data["enabling"], {"flipped": 12, "changed_lines": 30, "reason": ENABLING_REASON})
+        self.assertIn("changed lines 30 (limit 30; every non-test file counts, long lines count per 120 chars)", " ".join(notes))
+
+    def test_a_binary_change_is_refused(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 1, "binary_files": ["src/blob.bin", "img/a.png"]})
+        self.assertIn("enabling: a binary change is refused in an enabling GREEN: src/blob.bin, img/a.png", " ".join(reasons))
+
+    def test_a_gitlink_change_is_refused(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 2, "gitlinks": ["vendor/anvil"]})
+        self.assertIn("enabling: a gitlink (submodule pin) change is refused in an enabling GREEN: vendor/anvil (a pin bump is an ordinary GREEN)", " ".join(reasons))
+
+    def test_an_ordinary_green_may_change_binaries_and_pins(self):
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=20, extra={"binary_files": ["src/blob.bin"], "gitlinks": ["vendor/anvil"], "enabling_lines": 500})
+        self.assertEqual(reasons, [])
+
+
+class EnablingAttacks(Base):
+    def test_a_400_line_change_outside_the_product_paths_is_not_free(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": "exports.add = (a, b) => a + b;\nexports.inflate = (n) => require('../lib/impl.js').inflate(n);\n",
+                                                  "lib/impl.js": "exports.inflate = () => 0;\n", ROWS: TESTJS + ROW_ASSERTS})
+        self.fx.commit("T-1: GREEN. switch inflate on [enabling] [tests: test/rows.test.js]",
+                       {"lib/impl.js": "exports.inflate = (n) => n * 2;\n" + "".join("// pad %d\n" % i for i in range(400))}, ENABLE_BODY)
+        rec = self.assertFails(b, "enabling: changed lines 402 (limit 30; every non-test file counts, long lines count per 120 chars)")
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
 
 
 # ---------------------------------------------------------------------------------------------
