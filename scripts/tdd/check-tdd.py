@@ -1300,7 +1300,11 @@ def enabling_size(repo, adapter, base, sha):
         if a == "-" and d == "-" and path not in gitlinks:
             binary.append(path)
     lines, in_header, skip, old = 0, False, True, ""
-    for ln in git(repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha).split("\n"):
+    # Read as bytes and split on \n only: universal newlines would turn a bare CR inside a content line into a line break, and the
+    # pieces would carry no +/- prefix (hiding lines, or forging a header). Here every content line has its prefix.
+    patch = subprocess.run(["git", "-C", repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha], capture_output=True, check=True).stdout
+    for raw in patch.split(b"\n"):
+        ln = raw.decode("utf-8", "replace")
         if ln.startswith("diff --git "):
             in_header, skip, old = True, True, ""
         elif in_header:  # the header ends at the first hunk; content lines of a hunk may start with --- or +++
@@ -1313,7 +1317,10 @@ def enabling_size(repo, adapter, base, sha):
             elif ln.startswith("@@"):
                 in_header = False
         elif ln.startswith(("+", "-")) and not skip:
-            lines += max(1, -(-(len(ln) - 1) // 120))
+            pieces = ln[1:].split("\r")  # a bare CR is a line break too; a CRLF ends one line, not two
+            if len(pieces) > 1 and pieces[-1] == "":
+                pieces.pop()
+            lines += sum(max(1, -(-len(p) // 120)) for p in pieces)
     return lines, binary, gitlinks
 
 
