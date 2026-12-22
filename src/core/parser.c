@@ -1427,6 +1427,45 @@ static bool parse_string_literal(anvl_source src, anvl_value *out_value) {
 
    return true; // Successfully parsed string literal
 }
+// The largest counted-blob length, 2^31-1: every variant's byte arrays top out near it, so one ceiling
+// everywhere (FR-2612-anvl-grammar-010). Checked while the digits are read, in a 64-bit accumulator that
+// can never overflow before the check fires (the check runs after each digit, on a value <= 2^31-1 times 10 + 9).
+#define COUNTED_BLOB_MAX 2147483647u
+
+// A counted blob, `@tag#N`<N bytes>`` or `@#N`<N bytes>``. The cursor is on the '#', right after the '@' and the tag
+// (tag_start == tag_end == NULL for the untagged form). The payload is one zero-copy slice of the input: it is
+// skipped by its count, never scanned, and may hold any byte. Positions after it count its LFs, as a plain blob's do.
+static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const char *tag_start, const char *tag_end) {
+   Source.consume(src, 1); // '#'
+   usize digits_line = Source.line(src);
+   usize digits_col = Source.column(src);
+   char c = Source.peek(src);
+   // no digit, or a leading zero (`#0` alone is the empty blob): at the byte after '#'
+   if (!Source.is_digit(c) || (c == '0' && Source.is_digit(Source.peek_offset(src, 1)))) {
+      parser_set_error_at(src, ANVL_ERR_PARSER_INVALID_BLOB_COUNT, digits_line, digits_col);
+      return false;
+   }
+   uint64_t count = 0;
+   do {
+      count = count * 10u + (uint64_t)(c - '0');
+      if (count > COUNTED_BLOB_MAX) {
+         parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE, digits_line, digits_col);
+         return false;
+      }
+      Source.consume(src, 1);
+      c = Source.peek(src);
+   } while (Source.is_digit(c));
+
+   if (c != ANVL_TOK_BACKTICK || Source.is_eof(src)) {
+      parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK);
+      return false;
+   }
+   (void)out_value;
+   (void)tag_start;
+   (void)tag_end;
+   parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK); // placeholder until the payload is read
+   return false;
+}
 // Parse a blob literal (tagged content in text span)
 static bool parse_blob_literal(anvl_source src, anvl_value *out_value) {
    const char *tag_start = NULL;
@@ -1444,9 +1483,12 @@ static bool parse_blob_literal(anvl_source src, anvl_value *out_value) {
             Source.consume(src, 1);
          }
          tag_end = Source.at(src);
-      } else {
-         // invalid tag, set an error
+      } else if (Source.peek(src) != '#') {
+         // invalid tag, set an error (`@#N` is the untagged counted blob, not an invalid tag)
          parser_set_error(src, ANVL_ERR_PARSER_INVALID_BLOB_TAG);
+      }
+      if (Source.peek(src) == '#') {
+         return parse_counted_blob(src, out_value, tag_start, tag_end);
       }
    }
 
