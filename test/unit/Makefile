@@ -153,7 +153,8 @@ all: $(BIN)/test_version \
 	$(BIN)/test_writer \
 	$(BIN)/test_writer_roundtrip \
 	$(BIN)/test_builder \
-	$(BIN)/test_builder_roundtrip
+	$(BIN)/test_builder_roundtrip \
+	$(BIN)/test_counted_blob
 # test_writer links the writer and testbit only - no reader code at all.
 $(BIN)/test_writer: test_writer.c $(WRITER_SRCS) $(TESTBIT_SRC)
 	@mkdir -p $(BIN)
@@ -191,6 +192,16 @@ build_test_builder_roundtrip: $(BIN)/test_builder_roundtrip
 
 test_builder_roundtrip: $(BIN)/test_builder_roundtrip
 	$(call run_test_bin,test_builder_roundtrip)
+
+# test_counted_blob (FR-2612-anvl-grammar-010) goes through the reader, the writer, the builder and the schema.
+$(BIN)/test_counted_blob: test_counted_blob.c $(WRITER_SRCS) $(SCHEMA_LIB) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -o $@
+
+build_test_counted_blob: $(BIN)/test_counted_blob
+
+test_counted_blob: $(BIN)/test_counted_blob
+	$(call run_test_bin,test_counted_blob)
 
 # test_types links src/anvil_types.c (TYPES_LIB) instead of plain ANVIL_SRCS
 # — the one binary in this suite that needs the opt-in type registry.

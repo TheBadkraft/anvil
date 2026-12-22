@@ -583,6 +583,14 @@ bool anvil_writer_blob(anvil_writer w, const char *tag, const char *data, size_t
           put_char(w, ANVL_TOK_BACKTICK) && value_complete(w, owns);
 }
 
+bool anvil_writer_blob_counted(anvil_writer w, const char *tag, const char *data, size_t length) {
+   (void)w;
+   (void)tag;
+   (void)data;
+   (void)length;
+   return false; // stub (RED)
+}
+
 bool anvil_writer_varref(anvil_writer w, const char *name) {
    if (!w || w->err != ANVIL_WRITER_OK) {
       return false;

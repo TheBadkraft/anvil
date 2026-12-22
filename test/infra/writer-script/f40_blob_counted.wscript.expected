@@ -1,0 +1,4 @@
+anvil-writer-run 1
+steps 8
+status ok
+output bytes=53 text="#!aml\n\na := @png#3`a`b`;\nb := @#3`x\x00y`;\nc := @t#0``;\n"
