@@ -1468,11 +1468,24 @@ static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const cha
       parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_PAST_END, open_line, open_col);
       return false;
    }
-   (void)out_value;
-   (void)tag_start;
-   (void)tag_end;
-   parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK); // placeholder until the payload is read
-   return false;
+   Source.consume(src, 1); // the opening backtick
+   const char *start = Source.at(src);
+   Source.consume(src, (usize)count);
+   if (Source.peek(src) != ANVL_TOK_BACKTICK) {
+      parser_set_error(src, ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH);
+      return false;
+   }
+   const char *end = Source.at(src);
+   Source.consume(src, 1); // the closing backtick
+
+   (*out_value)->type = ANVL_VALUE_BLOB;
+   Source.init_slice(src, &(*out_value)->text);
+   (*out_value)->text.start = start;
+   (*out_value)->text.end = end;
+   Source.init_slice(src, &(*out_value)->blob.tag);
+   (*out_value)->blob.tag.start = tag_start;
+   (*out_value)->blob.tag.end = tag_end;
+   return true;
 }
 // Parse a blob literal (tagged content in text span)
 static bool parse_blob_literal(anvl_source src, anvl_value *out_value) {
