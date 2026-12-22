@@ -41,6 +41,7 @@
 // ----------------
 #include <sigma/list.h>
 #include <sigma/time.h>
+#include <string.h>
 
 // Parser state structure. Per-thread (see `parser` below): the only thing it carries is the last
 // error code. It used to also hold a process-wide list of in-flight parse contexts, appended and
@@ -142,6 +143,13 @@ static bool parse_reserved_literal(anvl_source, anvl_value *);
 static bool parse_numeric_literal(anvl_source, anvl_value *, bool *malformed);
 static bool parse_string_literal(anvl_source, anvl_value *);
 static bool parse_blob_literal(anvl_source, anvl_value *);
+// A counted blob is rare: it lives at the end of this file and out of line, so the hot parsing functions keep their layout.
+#if defined(__GNUC__) || defined(__clang__)
+#define COUNTED_BLOB_NOINLINE __attribute__((noinline))
+#else
+#define COUNTED_BLOB_NOINLINE
+#endif
+COUNTED_BLOB_NOINLINE static bool parse_counted_blob(anvl_source, anvl_value *, const char *, const char *);
 static bool parse_bare_literal(anvl_source, anvl_value *);
 static bool parse_collection(anvl_source, anvl_value *, const collection_spec_t *);
 static bool parse_collection_body(anvl_source, anvl_value *, const collection_spec_t *);
@@ -1427,63 +1435,6 @@ static bool parse_string_literal(anvl_source src, anvl_value *out_value) {
 
    return true; // Successfully parsed string literal
 }
-// A counted blob (FR-2612-anvl-grammar-010), `@tag#N`<N bytes>`` or `@#N`<N bytes>``. The cursor is on the '#', right after the '@' and the tag
-// (tag_start == tag_end == NULL for the untagged form). The payload is one zero-copy slice of the input: it is
-// skipped by its count, never scanned, and may hold any byte. Positions after it count its LFs, as a plain blob's do.
-static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const char *tag_start, const char *tag_end) {
-   Source.consume(src, 1); // '#'
-   usize digits_line = Source.line(src);
-   usize digits_col = Source.column(src);
-   char c = Source.peek(src);
-   // no digit, or a leading zero (`#0` alone is the empty blob): at the byte after '#'
-   if (!Source.is_digit(c) || (c == '0' && Source.is_digit(Source.peek_offset(src, 1)))) {
-      parser_set_error_at(src, ANVL_ERR_PARSER_INVALID_BLOB_COUNT, digits_line, digits_col);
-      return false;
-   }
-   // The count is checked against ANVL_COUNTED_BLOB_MAX after every digit, so the 64-bit accumulator never holds
-   // more than 21474836479: no overflow whatever the number of digits.
-   uint64_t count = 0;
-   do {
-      count = count * 10u + (uint64_t)(c - '0');
-      if (count > ANVL_COUNTED_BLOB_MAX) {
-         parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE, digits_line, digits_col);
-         return false;
-      }
-      Source.consume(src, 1);
-      c = Source.peek(src);
-   } while (Source.is_digit(c));
-
-   if (c != ANVL_TOK_BACKTICK || Source.is_eof(src)) {
-      parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK);
-      return false;
-   }
-   // The payload and its closing backtick must both fit: a pure length check, before any payload byte is read.
-   usize open_line = Source.line(src);
-   usize open_col = Source.column(src);
-   usize after_open = Source.length(src) - (Source.position(src) + 1);
-   if ((uint64_t)after_open < count + 1u) {
-      parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_PAST_END, open_line, open_col);
-      return false;
-   }
-   Source.consume(src, 1); // the opening backtick
-   const char *start = Source.at(src);
-   Source.consume(src, (usize)count);
-   if (Source.peek(src) != ANVL_TOK_BACKTICK) {
-      parser_set_error(src, ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH);
-      return false;
-   }
-   const char *end = Source.at(src);
-   Source.consume(src, 1); // the closing backtick
-
-   (*out_value)->type = ANVL_VALUE_BLOB;
-   Source.init_slice(src, &(*out_value)->text);
-   (*out_value)->text.start = start;
-   (*out_value)->text.end = end;
-   Source.init_slice(src, &(*out_value)->blob.tag);
-   (*out_value)->blob.tag.start = tag_start;
-   (*out_value)->blob.tag.end = tag_end;
-   return true;
-}
 // Parse a blob literal (tagged content in text span)
 static bool parse_blob_literal(anvl_source src, anvl_value *out_value) {
    const char *tag_start = NULL;
@@ -1849,4 +1800,85 @@ static void parser_set_error_at(anvl_source src, anvl_err_code code, usize line,
    // effect on *every* call, first or not, so the first-recorded value has to be put back
    // explicitly, not merely left alone.
    parser.err_code = already_recorded ? prior : code;
+}
+
+/* ----------------------------------------------------------------- *
+ * Counted blobs (FR-2612-anvl-grammar-010)
+ * ----------------------------------------------------------------- */
+// Skips `n` bytes (the caller has checked that they exist) in one pass: the line breaks are found with memchr, not by
+// testing every byte, and the cursor is set once. Same position, line and column as `n` single-byte consumes.
+static void skip_counted_payload(anvl_source src, usize n) {
+   const char *start = Source.at(src);
+   usize line = Source.line(src);
+   usize col = Source.column(src);
+   const char *last_nl = NULL;
+   usize scanned = 0;
+   while (scanned < n) {
+      const void *nl = memchr(start + scanned, '\n', n - scanned);
+      if (!nl) {
+         break;
+      }
+      line++;
+      last_nl = (const char *)nl;
+      scanned = (usize)(last_nl - start) + 1;
+   }
+   col = last_nl ? (usize)((start + n) - last_nl) : col + n;
+   Source.set_position(src, Source.position(src) + n, line, col);
+}
+// A counted blob (FR-2612-anvl-grammar-010),`@tag#N`<N bytes>`` or `@#N`<N bytes>``. The cursor is on the '#', right after the '@' and the tag
+// (tag_start == tag_end == NULL for the untagged form). The payload is one zero-copy slice of the input: it is
+// skipped by its count, never scanned, and may hold any byte. Positions after it count its LFs, as a plain blob's do.
+COUNTED_BLOB_NOINLINE static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const char *tag_start, const char *tag_end) {
+   Source.consume(src, 1); // '#'
+   usize digits_line = Source.line(src);
+   usize digits_col = Source.column(src);
+   char c = Source.peek(src);
+   // no digit, or a leading zero (`#0` alone is the empty blob): at the byte after '#'
+   if (!Source.is_digit(c) || (c == '0' && Source.is_digit(Source.peek_offset(src, 1)))) {
+      parser_set_error_at(src, ANVL_ERR_PARSER_INVALID_BLOB_COUNT, digits_line, digits_col);
+      return false;
+   }
+   // The count is checked against ANVL_COUNTED_BLOB_MAX after every digit, so the 64-bit accumulator never holds
+   // more than 21474836479: no overflow whatever the number of digits.
+   uint64_t count = 0;
+   do {
+      count = count * 10u + (uint64_t)(c - '0');
+      if (count > ANVL_COUNTED_BLOB_MAX) {
+         parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE, digits_line, digits_col);
+         return false;
+      }
+      Source.consume(src, 1);
+      c = Source.peek(src);
+   } while (Source.is_digit(c));
+
+   if (c != ANVL_TOK_BACKTICK || Source.is_eof(src)) {
+      parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_BACKTICK);
+      return false;
+   }
+   // The payload and its closing backtick must both fit: a pure length check, before any payload byte is read.
+   usize open_line = Source.line(src);
+   usize open_col = Source.column(src);
+   usize after_open = Source.length(src) - (Source.position(src) + 1);
+   if ((uint64_t)after_open < count + 1u) {
+      parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_PAST_END, open_line, open_col);
+      return false;
+   }
+   Source.consume(src, 1); // the opening backtick
+   const char *start = Source.at(src);
+   skip_counted_payload(src, (usize)count);
+   if (Source.peek(src) != ANVL_TOK_BACKTICK) {
+      parser_set_error(src, ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH);
+      return false;
+   }
+   const char *end = Source.at(src);
+   Source.consume(src, 1); // the closing backtick
+
+   (*out_value)->type = ANVL_VALUE_BLOB;
+   Source.init_slice(src, &(*out_value)->text);
+   (*out_value)->text.start = start;
+   (*out_value)->text.end = end;
+   Source.init_slice(src, &(*out_value)->blob.tag);
+   (*out_value)->blob.tag.start = tag_start;
+   (*out_value)->blob.tag.end = tag_end;
+   return true;
 }
