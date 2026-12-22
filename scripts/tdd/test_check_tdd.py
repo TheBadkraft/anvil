@@ -2620,6 +2620,19 @@ class EnablingCounting(Base):
         f = self.facts("node", "T-1: GREEN. plain [tests: x]", {"lib/impl.js": "a\n" * 400}, body="")
         self.assertEqual((f["enabling_lines"], f["binary_files"], f["gitlinks"]), (0, [], []))
 
+    def test_a_bare_cr_is_a_line_break_and_each_piece_counts(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "\r".join(["exports.f = 1;"] + ["0;"] * 400) + "\n"})
+        self.assertEqual(f["enabling_lines"], 401)
+
+    def test_crlf_lines_count_once_each(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "a;\r\nb;\r\nc;\r\n"})
+        self.assertEqual(f["enabling_lines"], 3)
+
+    def test_a_forged_header_after_a_cr_does_not_switch_the_count_off(self):
+        pieces = ["exports.f = 1;", "diff --git a/test/x b/test/x", "--- a/test/x", "+++ b/test/x", "@@ -1 +1 @@"] + ["0;"] * 400
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "\r".join(pieces) + "\n"})
+        self.assertEqual(f["enabling_lines"], 405)
+
 
 class EnablingCountingJudge(unittest.TestCase):
     def test_the_message_names_the_rule_that_fired(self):
@@ -2652,6 +2665,15 @@ class EnablingAttacks(Base):
                                                   "lib/impl.js": "exports.inflate = () => 0;\n", ROWS: TESTJS + ROW_ASSERTS})
         self.fx.commit("T-1: GREEN. switch inflate on [enabling] [tests: test/rows.test.js]",
                        {"lib/impl.js": "exports.inflate = (n) => n * 2;\n" + "".join("// pad %d\n" % i for i in range(400))}, ENABLE_BODY)
+        rec = self.assertFails(b, "enabling: changed lines 402 (limit 30; every non-test file counts, long lines count per 120 chars)")
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
+
+    def test_a_400_statement_change_separated_by_bare_crs_is_not_free(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": "exports.add = (a, b) => a + b;\nexports.inflate = (n) => require('../lib/impl.js').inflate(n);\n",
+                                                  "lib/impl.js": "exports.inflate = () => 0;\n", ROWS: TESTJS + ROW_ASSERTS})
+        self.fx.commit("T-1: GREEN. switch inflate on [enabling] [tests: test/rows.test.js]",
+                       {"lib/impl.js": "\r".join(["exports.inflate = (n) => n * 2;"] + ["0;"] * 400) + "\n"}, ENABLE_BODY)
         rec = self.assertFails(b, "enabling: changed lines 402 (limit 30; every non-test file counts, long lines count per 120 chars)")
         self.assertEqual(rec["data"]["flipped"], ROWS_N)
 
