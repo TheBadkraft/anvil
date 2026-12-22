@@ -70,7 +70,10 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      taskset -c <your cores> python3 scripts/tdd/check-tdd.py <worktree> <base>..HEAD`
      (it picks the adapter, native, python, node, pypackage, gradle or dotnet, from the repo). Report its verdict line.
    - Commit shape: a RED commit adds failing tests (stubs only); the GREEN that follows names the tests
-     it flips in `[tests: name, name]` and flips at most 10. Test names contain no commas. Other
+     it flips in `[tests: name, name]` and flips at most 10. A test name may contain commas and any whitespace (a theory row's arguments, a
+     record's `Locator { NameHint = , Key = k }`): write the id exactly as the runner prints it, and the checker
+     joins the comma-separated pieces back to the exact text of a real test id (the longest id first; ids that
+     differ only in whitespace stay different tests). Brackets nest, so `@[x]` is safe. Other
      commits touch no tests (an untagged commit that touches tests FAILs, and so does a REFACTOR).
    - **Correcting a wrong pending test (since 2026-12-21, FR-2612-anvl-tooling-001).** A RED's test can turn out
      wrong, and the corrected expectation may already pass against the code. Without a declared shape that RED

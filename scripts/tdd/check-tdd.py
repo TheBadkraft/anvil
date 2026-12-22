@@ -55,6 +55,13 @@ the checkout and not under src/, harness/ or vendor/anvil; no frame with a path,
 a pass. A GREEN changes no test file. Name tests as Class.Method, Class::Method, method, or the class (a theory's rows included); only the dotnet adapter's
 ids get these dotnet aliases.)
 
+What a name in [tests: ...] / [corrects: ...] may contain: the list splits at every comma outside `[...]`, then neighbouring pieces
+are joined back, the longest join first, into the exact text of a real test id (or of one of its aliases above): the text between the
+commas is kept as written, spaces included, so a dotnet row `M(component: Locator { NameHint = , Key = k })`, one with ",  " runs
+or spaces inside the parentheses, or a nested record, is named by writing it as the runner prints it. Only the whitespace around a whole
+name is stripped. Two ids that differ only in whitespace are two tests, and a name matches only an id whose text is equal to it. A
+hand-written tag that spaces its commas differently (`M(a: 1,b: 2)` for `M(a: 1, b: 2)`) still joins, but only when no exact join exists.
+
 Run it under the memory cap, on your own cores (STANDARDS section 8):
   systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 -p RuntimeMaxSec=900 -- \
       taskset -c 6-7 python3 scripts/tdd/check-tdd.py ~/Projects/repos/anvil.js 8d484da..022aa4c
@@ -822,8 +829,19 @@ def parse_tag(msg, label):
             else:
                 cur.append(c)
         parts.append("".join(cur))
-        names += [x.strip() for x in parts if x.strip()]
+        for k, x in enumerate(parts):
+            if x.strip():
+                names.append(Frag(x.strip(), parts, k))
     return names
+
+
+class Frag(str):
+    """One name of a tag, stripped as ever, that remembers the exact text of the tag it came from (`group`, every comma-separated
+    fragment unstripped, and its place `pos`): join_names re-joins neighbours from that text, whitespace included."""
+    def __new__(cls, text, group, pos):
+        o = str.__new__(cls, text)
+        o.group, o.pos = group, pos
+        return o
 
 
 def parse_tests_tag(msg):
@@ -958,14 +976,24 @@ def test_names(tid, dotnet=False):
 
 
 def join_names(parts, tests, dotnet=False):
-    """`[tests: a, b]` splits on commas, but a test name may hold ', ': join neighbouring parts while the joined text
-    is the name of a test (the longest join first)."""
+    """`[tests: a, b]` splits on commas, but a test name may hold commas (a theory row's arguments, a record's ToString with
+    empty members: `Locator { NameHint = , Key = k }`). Join neighbouring parts while the joined text is the name of a test, the
+    longest join first. The join is tried on the tag's own text first (whitespace around every comma exactly as written, so two ids
+    that differ only in whitespace stay two names), then, for a hand-written tag, with ', ' between the stripped parts."""
     known = set()
     for t in tests:
         known |= test_names(t, dotnet)
     out, i = [], 0
     while i < len(parts):
         for j in range(len(parts), i, -1):
+            exact = None
+            a, b = parts[i], parts[j - 1]
+            if isinstance(a, Frag) and isinstance(b, Frag) and a.group is b.group and a.pos <= b.pos:
+                exact = ",".join(a.group[a.pos:b.pos + 1]).strip()
+            if exact is not None and exact in known:
+                out.append(exact)
+                i = j
+                break
             if ", ".join(parts[i:j]) in known:
                 out.append(", ".join(parts[i:j]))
                 i = j
