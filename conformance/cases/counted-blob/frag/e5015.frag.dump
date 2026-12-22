@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 10
+status error
+error code=5015 name=ANVL_ERR_PARSER_BLOB_COUNT_PAST_END category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=7 source="" message="Blob count runs past the end of the input"

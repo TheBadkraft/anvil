@@ -1,0 +1,4 @@
+anvil-writer-run 1
+steps 4
+status ok
+output bytes=28 text="#!aml\n\na := @bin#6`a\x00b\n\r\xff`;\n"

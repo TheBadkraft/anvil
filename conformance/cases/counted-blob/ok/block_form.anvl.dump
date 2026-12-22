@@ -1,0 +1,10 @@
+anvil-dump 2
+mode document
+input-bytes 24
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=24
+  stmt kind=OBJECT_BLOCK name="x" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=2-22 text="{ a := @png#2`]``; }" count=1
+      stmt kind=ASSIGN name="a" name-span=4-5 base="" base-span=none attrs=0
+        value type=BLOB span=16-18 text="]`" tag="png" tag-span=10-13 bytes=5d60

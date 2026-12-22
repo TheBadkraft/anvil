@@ -1,0 +1,10 @@
+anvil-dump 2
+mode document
+input-bytes 22
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=22
+  stmt kind=ASSIGN name="x" name-span=0-1 base="" base-span=none attrs=0
+    value type=TUPLE span=5-20 text="(@png#2`,)`, 7)" count=2
+      value type=BLOB span=13-15 text=",)" tag="png" tag-span=7-10 bytes=2c29
+      value type=NUMERIC span=18-19 text="7" kind=integer overflow=0 i64=7

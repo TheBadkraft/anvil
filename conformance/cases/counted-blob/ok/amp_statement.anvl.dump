@@ -1,0 +1,10 @@
+anvil-dump 2
+mode document
+input-bytes 39
+status ok
+dialect AMP
+doc 0 path="<root>" dialect=AMP bytes=39
+  stmt kind=ASSIGN name="x" name-span=6-7 base="" base-span=none attrs=0
+    value type=BLOB span=18-23 text="ab`cd" tag="png" tag-span=12-15 bytes=6162606364
+  stmt kind=ASSIGN name="y" name-span=26-27 base="" base-span=none attrs=0
+    value type=BLOB span=35-36 text=";" tag="" tag-span=none bytes=3b

@@ -1,0 +1,10 @@
+anvil-dump 2
+mode document
+input-bytes 24
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=24
+  stmt kind=ASSIGN name="x" name-span=0-1 base="" base-span=none attrs=0
+    value type=BLOB span=10-12 text="$a" tag="t" tag-span=6-7 bytes=2461
+  stmt kind=ASSIGN name="y" name-span=15-16 base="" base-span=none attrs=0
+    value type=VARREF span=20-22 text="$x" target="x" public=BLOB resolved=1 resolved-doc=0 resolved-span=10-12

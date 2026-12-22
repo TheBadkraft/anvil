@@ -1,0 +1,6 @@
+anvil-dump 2
+mode document
+input-bytes 26
+status error
+dialect AML
+error code=5014 name=ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=11 source="" message="Blob count is too large: the maximum is 2147483647"

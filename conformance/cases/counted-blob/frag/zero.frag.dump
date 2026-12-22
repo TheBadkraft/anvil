@@ -1,0 +1,5 @@
+anvil-dump 2
+mode fragment
+input-bytes 8
+status ok
+value type=BLOB span=7-7 text="" tag="png" tag-span=1-4 bytes=

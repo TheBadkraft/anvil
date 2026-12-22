@@ -432,6 +432,41 @@ err(O, "bad_tag_before_state", "AML", ["blob \"1\" \"x\""], E("INVALID_BLOB"))
 doc(O, "in_array", "AML", [S1("a", Arr(Blob("t", "x"), Blob(None, "y"), Blob("u", "")))])
 doc(O, "in_tuple", "AMP", [S1("a", Tup(Blob("t", "x"), Int(1)))])
 
+
+# ================================================================ counted blobs (FR-2612-anvl-grammar-010)
+C = "counted"
+def CBlob(tag, data):
+    """anvil_writer_blob_counted: always the counted form, any content."""
+    if isinstance(data, str): data = data.encode("utf-8")
+    return Sc("blob_counted %s %s" % (A(tag), q(data)), b"@" + (tag.encode() if tag else b"") + b"#%d`" % len(data) + data + b"`")
+def cdoc(name, tag, data, d="AML", desc=None): doc(C, name, d, [S1("a", CBlob(tag, data))], desc=desc)
+cdoc("tagged_with_backtick", "png", "a`b")
+cdoc("untagged_with_backtick", None, "a`b")
+cdoc("empty_tag_means_untagged", "", "a`b", desc="an empty tag is untagged")
+cdoc("zero_length_tagged", "t", "")
+cdoc("zero_length_untagged", None, "")
+cdoc("no_backtick_content", "t", "plain", desc="the counted form is written even when the plain one would do")
+cdoc("nul_lf_cr", "bin", b"a\x00b\n\r\xff")
+cdoc("all_bytes", "all", bytes(range(256)), desc="every byte value, backtick and NUL included")
+cdoc("only_backticks", "t", "```")
+cdoc("tag_31_chars", "a" * 31, "a`")
+cdoc("long_10000", "t", "z`" * 5000)
+cdoc("amp_statement", "t", "a`b", "AMP")
+doc(C, "in_array", "AML", [S1("a", Arr(CBlob("p", "`"), Blob("q", "plain"), CBlob(None, "`;`")))])
+doc(C, "in_tuple", "AML", [S1("a", Tup(CBlob("p", "`"), Int(1)))])
+doc(C, "in_object", "AML", [S1("a", Obj(S1("f", CBlob("z", "}`")), S1("g", CBlob(None, "]"))))])
+doc(C, "amp_array", "AMP", [S1("a", Arr(CBlob("t", "`"), CBlob(None, "")))])
+doc(C, "plain_and_counted_side_by_side", "AML", [S1("a", Blob("t", "plain")), S1("b", CBlob("t", "plain"))], desc="anvil_writer_blob stays plain")
+raw(C, "prefix_length", "AML", ["statement \"a\" NULL", "blob_counted \"t\" \"abcdef\" 3", "finish"], lambda n: ([], 4, 0, HDR["AML"] + b"a := @t#3`abc`;\n"), desc="a length shorter than the text counts only the prefix")
+err(C, "plain_blob_still_refuses_backtick", "AML", ["statement \"a\" NULL", "blob \"t\" \"a`b\""], E("INVALID_BLOB"))
+for nm, tag in (("digit", "1x"), ("32", "a" * 32), ("colon", "a:b"), ("space", "a b"), ("at", "@a")):
+    err(C, "bad_tag_" + nm, "AML", ["statement \"a\" NULL", "blob_counted %s \"x\"" % q(tag)], E("INVALID_BLOB"), desc="tag %s" % dq(tag)[:40])
+err(C, "data_null_len3", "AML", ["statement \"a\" NULL", "blob_counted \"t\" NULL 3"], E("INVALID_ARGUMENT"))
+raw(C, "data_null_len0", "AML", ["statement \"a\" NULL", "blob_counted \"t\" NULL", "finish"], lambda n: ([], 4, 0, HDR["AML"] + b"a := @t#0``;\n"))
+err(C, "state", "AML", ["blob_counted \"t\" \"x\""], E("STATE"))
+err(C, "twice_in_a_statement", "AML", ["statement \"a\" NULL", "blob_counted \"t\" \"x\"", "blob_counted \"t\" \"y\""], E("STATE"))
+err(C, "base_requires_object", "AML", ["statement \"a\" \"b\"", "blob_counted \"t\" \"x\""], E("INHERITANCE_REQUIRES_OBJECT"))
+err(C, "block_requires_object", "AML", ["statement_block \"a\" NULL", "blob_counted \"t\" \"x\""], E("BLOCK_REQUIRES_OBJECT"))
 # ================================================================ collections
 C = "collections"
 doc(C, "array_one", "AML", [S1("a", Arr(Int(1)))])

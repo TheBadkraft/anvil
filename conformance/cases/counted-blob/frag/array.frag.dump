@@ -1,0 +1,9 @@
+anvil-dump 2
+mode fragment
+input-bytes 23
+status ok
+value type=ARRAY span=0-23 text="[@#2`a``, (@t#1`]`, 1)]" count=2
+  value type=BLOB span=5-7 text="a`" tag="" tag-span=none bytes=6160
+  value type=TUPLE span=10-22 text="(@t#1`]`, 1)" count=2
+    value type=BLOB span=16-17 text="]" tag="t" tag-span=12-13 bytes=5d
+    value type=NUMERIC span=20-21 text="1" kind=integer overflow=0 i64=1

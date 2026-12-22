@@ -1,0 +1,7 @@
+anvil-dump 2
+mode fragment
+input-bytes 18
+status ok
+value type=OBJECT span=0-18 text="{k := @png#2`a``;}" count=1
+  stmt kind=ASSIGN name="k" name-span=1-2 base="" base-span=none attrs=0
+    value type=BLOB span=13-15 text="a`" tag="png" tag-span=7-10 bytes=6160
