@@ -1427,12 +1427,7 @@ static bool parse_string_literal(anvl_source src, anvl_value *out_value) {
 
    return true; // Successfully parsed string literal
 }
-// The largest counted-blob length, 2^31-1: every variant's byte arrays top out near it, so one ceiling
-// everywhere (FR-2612-anvl-grammar-010). Checked while the digits are read, in a 64-bit accumulator that
-// can never overflow before the check fires (the check runs after each digit, on a value <= 2^31-1 times 10 + 9).
-#define COUNTED_BLOB_MAX 2147483647u
-
-// A counted blob, `@tag#N`<N bytes>`` or `@#N`<N bytes>``. The cursor is on the '#', right after the '@' and the tag
+// A counted blob (FR-2612-anvl-grammar-010), `@tag#N`<N bytes>`` or `@#N`<N bytes>``. The cursor is on the '#', right after the '@' and the tag
 // (tag_start == tag_end == NULL for the untagged form). The payload is one zero-copy slice of the input: it is
 // skipped by its count, never scanned, and may hold any byte. Positions after it count its LFs, as a plain blob's do.
 static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const char *tag_start, const char *tag_end) {
@@ -1445,10 +1440,12 @@ static bool parse_counted_blob(anvl_source src, anvl_value *out_value, const cha
       parser_set_error_at(src, ANVL_ERR_PARSER_INVALID_BLOB_COUNT, digits_line, digits_col);
       return false;
    }
+   // The count is checked against ANVL_COUNTED_BLOB_MAX after every digit, so the 64-bit accumulator never holds
+   // more than 21474836479: no overflow whatever the number of digits.
    uint64_t count = 0;
    do {
       count = count * 10u + (uint64_t)(c - '0');
-      if (count > COUNTED_BLOB_MAX) {
+      if (count > ANVL_COUNTED_BLOB_MAX) {
          parser_set_error_at(src, ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE, digits_line, digits_col);
          return false;
       }
@@ -1504,11 +1501,11 @@ static bool parse_blob_literal(anvl_source src, anvl_value *out_value) {
             Source.consume(src, 1);
          }
          tag_end = Source.at(src);
-      } else if (Source.peek(src) != '#') {
+      } else if (Source.peek(src) != ANVL_TOK_BLOB_COUNT) {
          // invalid tag, set an error (`@#N` is the untagged counted blob, not an invalid tag)
          parser_set_error(src, ANVL_ERR_PARSER_INVALID_BLOB_TAG);
       }
-      if (Source.peek(src) == '#') {
+      if (Source.peek(src) == ANVL_TOK_BLOB_COUNT) {
          return parse_counted_blob(src, out_value, tag_start, tag_end);
       }
    }

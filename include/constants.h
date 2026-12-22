@@ -78,6 +78,9 @@
 #define ANVL_TOK_QUOTE '"'
 #define ANVL_TOK_BACKTICK '`'
 #define ANVL_TOK_ATTRIB '@'
+#define ANVL_TOK_BLOB_COUNT '#' // `@tag#N`<N bytes>``: the count of a counted blob (FR-2612-anvl-grammar-010)
+// The largest counted-blob length, 2^31-1: every variant's byte arrays top out near it, so one ceiling everywhere.
+#define ANVL_COUNTED_BLOB_MAX 2147483647u
 // Left/right delimiters for structured values (object, array/attributes, tuple, blob)
 #define ANVL_TOK_LBRACE '{'
 #define ANVL_TOK_RBRACE '}'

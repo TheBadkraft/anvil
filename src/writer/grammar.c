@@ -8,6 +8,7 @@
 #include "grammar.h"
 #include "constants.h"
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -245,6 +246,18 @@ anvil_writer_err_code wg_check_blob(const char *tag, const char *data, size_t le
    bool tagged = tag && *tag;
    if ((tagged && !valid_identifier(tag, BLOB_TAG_MAX)) ||
        (length > 0 && memchr(data, ANVL_TOK_BACKTICK, length))) {
+      return ANVIL_WRITER_ERR_INVALID_BLOB;
+   }
+   return ANVIL_WRITER_OK;
+}
+
+anvil_writer_err_code wg_check_blob_counted(const char *tag, const char *data, size_t length) {
+   if (!data && length > 0) {
+      return ANVIL_WRITER_ERR_INVALID_ARGUMENT;
+   }
+   bool tagged = tag && *tag;
+   // the cast keeps the comparison meaningful where size_t is 32 bits
+   if ((tagged && !valid_identifier(tag, BLOB_TAG_MAX)) || (uint64_t)length > ANVL_COUNTED_BLOB_MAX) {
       return ANVIL_WRITER_ERR_INVALID_BLOB;
    }
    return ANVIL_WRITER_OK;

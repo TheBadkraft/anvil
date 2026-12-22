@@ -29,6 +29,8 @@ anvil_writer_err_code wg_check_numeric(const char *text);
 anvil_writer_err_code wg_check_bare(const char *text);
 /** @brief Blob tag (NULL/empty for none) and content. */
 anvil_writer_err_code wg_check_blob(const char *tag, const char *data, size_t length);
+// A counted blob: any content, but at most ANVL_COUNTED_BLOB_MAX bytes; the tag as for wg_check_blob.
+anvil_writer_err_code wg_check_blob_counted(const char *tag, const char *data, size_t length);
 anvil_writer_err_code wg_check_string(const char *text, size_t length);
 
 /** @brief Shortest text that reads back as `value`. False for a non-finite value. */

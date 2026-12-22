@@ -584,11 +584,25 @@ bool anvil_writer_blob(anvil_writer w, const char *tag, const char *data, size_t
 }
 
 bool anvil_writer_blob_counted(anvil_writer w, const char *tag, const char *data, size_t length) {
-   (void)w;
-   (void)tag;
-   (void)data;
-   (void)length;
-   return false; // stub (RED)
+   if (!w || w->err != ANVIL_WRITER_OK) {
+      return false;
+   }
+   if (!check(w, wg_check_blob_counted(tag, data, length))) {
+      return false;
+   }
+   bool tagged = tag && *tag;
+   bool owns = false;
+   if (!value_prelude(w, false, false, &owns)) {
+      return false;
+   }
+   // '@' [tag] '#' count '`' bytes '`': the count has at most 10 digits (length <= 2147483647)
+   char count[16];
+   int digits = snprintf(count, sizeof count, "%c%u%c", ANVL_TOK_BLOB_COUNT, (unsigned)length, ANVL_TOK_BACKTICK);
+   if (!put_char(w, ANVL_TOK_ATTRIB) || (tagged && !puts_(w, tag)) || digits <= 0 ||
+       !put(w, count, (size_t)digits) || !put(w, data, length) || !put_char(w, ANVL_TOK_BACKTICK)) {
+      return false;
+   }
+   return value_complete(w, owns);
 }
 
 bool anvil_writer_varref(anvil_writer w, const char *name) {
