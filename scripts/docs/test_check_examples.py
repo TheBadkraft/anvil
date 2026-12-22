@@ -557,6 +557,37 @@ class OtherLanguageTests(unittest.TestCase):
         self.assertEqual(st[0], "SKIP", r.out)
         self.assertIn("--net", st[2])
 
+    def net_package(self, *dll_names):
+        package = tempfile.mkdtemp(prefix="net-", dir=TMP)
+        for name in dll_names:
+            with open(os.path.join(package, name), "wb") as f:
+                f.write(b"not an assembly")
+        return package
+
+    @unittest.skipUnless(shutil.which("dotnet"), "no dotnet SDK")
+    def test_csharp_finds_the_renamed_assembly_Anvil_Net_Interop_dll(self):
+        d = Doc()
+        n = d.block("csharp", "Console.WriteLine(1);")
+        r = run_check(d, net=self.net_package("Anvil.Net.Interop.dll"))
+        self.assertNotIn("has no", r.at(n)[2], r.out)
+
+    @unittest.skipUnless(shutil.which("dotnet"), "no dotnet SDK")
+    def test_csharp_still_finds_the_old_assembly_Anvil_Net_dll_of_a_published_package(self):
+        d = Doc()
+        n = d.block("csharp", "Console.WriteLine(1);")
+        r = run_check(d, net=self.net_package("Anvil.Net.dll"))
+        self.assertNotIn("has no", r.at(n)[2], r.out)
+
+    @unittest.skipUnless(shutil.which("dotnet"), "no dotnet SDK")
+    def test_csharp_package_with_neither_assembly_fails_naming_both(self):
+        d = Doc()
+        n = d.block("csharp", "Console.WriteLine(1);")
+        r = run_check(d, net=self.net_package("other.dll"))
+        st = r.at(n)
+        self.assertEqual(st[0], "FAIL", r.out)
+        self.assertIn("Anvil.Net.Interop.dll", st[2])
+        self.assertIn("Anvil.Net.dll", st[2])
+
     def test_shell_sample_is_skipped_as_not_executable(self):
         d = Doc()
         n = d.block("sh", "npm install ./x.tgz")
