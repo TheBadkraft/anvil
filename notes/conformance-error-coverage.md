@@ -117,6 +117,10 @@ record what native does today, and a port must match it.
 | 5010 | `ANVL_ERR_VARS_INVALID_VARREF` | yes (12 dumps) | `coverage/errors/braced_ref_unterminated.anvl` |
 | 5011 | `ANVL_ERR_VARS_UNTERMINATED_INTERP` | no | Reserved, out of scope for BR-2610-anvl-parser-005 (backlogged as FR-2610-anvl-errors-001); declared and named in `errors.c`, but nothing in `src/` ever records it; native reports the mistake under another code or accepts it. See the cases named in the section below. |
 | 5012 | `ANVL_ERR_VARS_UNTERMINATED_BRACED_VARREF` | no | Reserved, out of scope for BR-2610-anvl-parser-005 (backlogged as FR-2610-anvl-errors-001); declared and named in `errors.c`, but nothing in `src/` ever records it; native reports the mistake under another code or accepts it. See the cases named in the section below. |
+| 5013 | `ANVL_ERR_PARSER_INVALID_BLOB_COUNT` | yes (17 dumps) | `counted-blob/errors/e5013_no_digit.anvl` (FR-2612-anvl-grammar-010) |
+| 5014 | `ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE` | yes (10 dumps) | `counted-blob/errors/e5014_2147483648.anvl` |
+| 5015 | `ANVL_ERR_PARSER_BLOB_COUNT_PAST_END` | yes (12 dumps) | `counted-blob/errors/e5015_short.anvl` |
+| 5016 | `ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH` | yes (13 dumps) | `counted-blob/errors/e5016_one_over.anvl` |
 | 5101 | `ANVL_ERR_ASL_PARSE_ERROR` | no | AnvilScript runtime error: declared and named, but nothing in `src/` records it; the runtime is a separate build. |
 | 5102 | `ANVL_ERR_ASL_RUNTIME_ERROR` | no | AnvilScript runtime error: declared and named, but nothing in `src/` records it; the runtime is a separate build. |
 | 5103 | `ANVL_ERR_ASL_CALL_DEPTH_EXCEEDED` | no | AnvilScript runtime error: declared and named, but nothing in `src/` records it; the runtime is a separate build. |

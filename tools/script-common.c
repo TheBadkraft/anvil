@@ -34,6 +34,7 @@ static const char *const err_names[] = {
    "ANVIL_WRITER_ERR_BASE_IS_BLOCK_FORM",
    "ANVIL_WRITER_ERR_NESTED_BASE",
    "ANVIL_WRITER_ERR_REFERENCE_CYCLE",
+   "ANVIL_WRITER_ERR_BLOB_TOO_LARGE",
 };
 #define ERR_NAME_COUNT (sizeof err_names / sizeof err_names[0])
 

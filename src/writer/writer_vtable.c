@@ -41,4 +41,5 @@ const anvil_writer_i Writer = {
    .finish = anvil_writer_finish,
    .data = anvil_writer_data,
    .statement_block = anvil_writer_statement_block,
+   .blob_counted = anvil_writer_blob_counted,
 };

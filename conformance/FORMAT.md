@@ -481,6 +481,13 @@ conformance/
 - `cases/failed-document/` inputs are run with `--failed-document` ("A failed document"), and with `--max-expanded N` too when named `*.limit-<N>.*`.
 - `cases/expansion-budget/` inputs named `*.limit-<N>.*` are run with `--max-expanded N` ("The expansion budget").
 - `cases/value-identity/` is the identity corpus: every input there is run with `--identity` (see "Identity mode").
+- `cases/counted-blob/` (FR-2612-anvl-grammar-010; `seed/gen_counted_blob.py`) holds the counted-blob inputs `@tag#N` + backtick + N bytes +
+  backtick: `ok/` valid forms, `errors/` one input per error code (5013 to 5016, and 5005 where it is reused) with its exact
+  position, `frag/` the same as value fragments (`.frag`, run with `--fragment`). **Some inputs are binary**: they hold NUL, bytes
+  over `0x7f`, CR, LF and backticks inside the counted payload. A runner reads every input as bytes, never as text in any
+  encoding, and never normalises line endings. The dump of a counted blob is the dump of a plain blob (`value type=BLOB`,
+  `text`, `tag`, `bytes` as hex): the tree is the same, so there is no new record. `cases/writer/counted/` holds the writer
+  scripts for `blob_counted`.
 - Groups: `handmade` (written before the tool, TDD), `fixtures` (a verbatim copy of `test/fixtures`; the check
   fails if the two differ), `unit` (the inline inputs of the unit tests, extracted), `grammar` (generated
   from tables: numbers, strings and escapes, blobs, attributes, empty and one-element rules, statement
@@ -560,6 +567,7 @@ An **argument** is a *word* or a *quoted string*:
 | `string` | *text* [, *len*] | `anvil_writer_string` |
 | `bare` | *text* | `anvil_writer_bare` |
 | `blob` | *tag*, *data* [, *len*] | `anvil_writer_blob` |
+| `blob_counted` | *tag*, *data* [, *len*] | `anvil_writer_blob_counted` (always the counted form `@tag#N` + backtick + N bytes + backtick; a `NULL` or empty *tag* gives `@#N`) |
 | `varref` | *name* | `anvil_writer_varref` |
 | `begin_array`, `end_array`, `begin_tuple`, `end_tuple`, `begin_object`, `end_object` | | the function of that name |
 | `finish` | | `anvil_writer_finish` |

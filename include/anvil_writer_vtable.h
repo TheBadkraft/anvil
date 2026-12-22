@@ -58,6 +58,7 @@ typedef struct anvil_writer_i {
    bool (*finish)(anvil_writer w);
    const char *(*data)(anvil_writer w, size_t *length);
    bool (*statement_block)(anvil_writer w, const char *name, const char *base);
+   bool (*blob_counted)(anvil_writer w, const char *tag, const char *data, size_t length); // appended
 } anvil_writer_i;
 extern const anvil_writer_i Writer;
 

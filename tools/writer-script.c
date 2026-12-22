@@ -31,7 +31,7 @@ typedef struct {
 
 enum { V_DIALECT, V_OPTION, V_GET_ERROR, V_ERROR_MESSAGE, V_ATTRIBUTE, V_ATTRIBUTE_STRING, V_INCLUDE, V_STATEMENT, V_STATEMENT_BLOCK,
        V_NULL, V_BOOL, V_NUMERIC, V_INT, V_DOUBLE, V_STRING, V_BARE, V_BLOB, V_VARREF, V_BEGIN_ARRAY, V_END_ARRAY,
-       V_BEGIN_TUPLE, V_END_TUPLE, V_BEGIN_OBJECT, V_END_OBJECT, V_FINISH, V_DATA, V_COUNT };
+       V_BEGIN_TUPLE, V_END_TUPLE, V_BEGIN_OBJECT, V_END_OBJECT, V_FINISH, V_DATA, V_BLOB_COUNTED, V_COUNT };
 
 // Parameter kinds: P pointer or NULL; S bytes or NULL plus an optional length; I int64; B bool; D double; E dialect
 // (AML, AMP or an integer); O option name and value.
@@ -66,6 +66,7 @@ static const struct {
    [V_END_OBJECT] = {"end_object", "", 0},
    [V_FINISH] = {"finish", "", 0},
    [V_DATA] = {"data", "", 0},
+   [V_BLOB_COUNTED] = {"blob_counted", "PSI", 2},
 };
 
 static const char *g_path;
@@ -372,6 +373,7 @@ int writer_script_run(const char *path, bool output_only) {
       case V_STRING: ok = anvil_writer_string(w, ptr_of(st, 0), len_of(st, 0, 1)); break;
       case V_BARE: ok = anvil_writer_bare(w, ptr_of(st, 0)); break;
       case V_BLOB: ok = anvil_writer_blob(w, ptr_of(st, 0), ptr_of(st, 1), len_of(st, 1, 2)); break;
+      case V_BLOB_COUNTED: ok = anvil_writer_blob_counted(w, ptr_of(st, 0), ptr_of(st, 1), len_of(st, 1, 2)); break;
       case V_VARREF: ok = anvil_writer_varref(w, ptr_of(st, 0)); break;
       case V_BEGIN_ARRAY: ok = anvil_writer_begin_array(w); break;
       case V_END_ARRAY: ok = anvil_writer_end_array(w); break;

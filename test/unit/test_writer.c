@@ -17,6 +17,7 @@
 #include "anvil_writer_vtable.h"
 #include "testbit.h"
 #include "../../src/writer/grammar.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1446,6 +1447,14 @@ static void test_w29_reference_cycle_code_and_message(void) {
    TestBit.is_true(m && strcmp(m, "unknown error") != 0 && strstr(m, "reference") != NULL, "W29: the message says reference");
 }
 
+static void test_w41_blob_too_large_code_and_message(void) {
+   TestBit.is_equal_int(25, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W41: BLOB_TOO_LARGE is numbered 25, appended");
+   const char *m = anvil_writer_error_message(ANVIL_WRITER_ERR_BLOB_TOO_LARGE);
+   TestBit.is_equal_str("a counted blob is longer than 2147483647 bytes", m ? m : "", "W41: the message");
+   // a bad tag keeps the code anvil_writer_blob uses
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_BLOB, ANVIL_WRITER_ERR_INVALID_BLOB, "W41: INVALID_BLOB unchanged");
+}
+
 /* ---------------------------------------------------------------------- *
  * W30 - an attribute value never starts with a comment (BR-2612-anvl-writer-001 W1)
  * ---------------------------------------------------------------------- *
@@ -1547,6 +1556,74 @@ static void test_w32_attribute_string_trailing_backslashes(void) {
    }
 }
 
+/* ---------------------------------------------------------------------- *
+ * W40 - counted blobs (FR-2612-anvl-grammar-010): an explicit call, always
+ * the counted form; anvil_writer_blob is unchanged
+ * ---------------------------------------------------------------------- */
+VALUE_STEP(cblob_bad_tag, anvil_writer_blob_counted(w, "1x", "x", 1))
+VALUE_STEP(cblob_long_tag, anvil_writer_blob_counted(w, "abcdefghijklmnopqrstuvwxyz0123456", "x", 1))
+VALUE_STEP(cblob_null_data, anvil_writer_blob_counted(w, "t", NULL, 3))
+#if SIZE_MAX > 2147483647u
+// The data pointer is never read: the length is refused first.
+VALUE_STEP(cblob_too_long, anvil_writer_blob_counted(w, "t", "x", (size_t)2147483648u))
+VALUE_STEP(cblob_way_too_long, anvil_writer_blob_counted(w, NULL, "x", (size_t)0xFFFFFFFFFFFFull))
+#endif
+static bool cblob_in_attribute(anvil_writer w) { return anvil_writer_blob_counted(w, "t", "x", 1); }
+static bool cblob_amp_array(anvil_writer w) {
+   return anvil_writer_statement(w, "a", NULL) && anvil_writer_begin_array(w) &&
+          anvil_writer_blob_counted(w, "t", "`", 1) && anvil_writer_blob_counted(w, NULL, "", 0) &&
+          anvil_writer_end_array(w);
+}
+
+static void test_w40_counted_blob(void) {
+   anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
+   anvil_writer_statement(w, "a", NULL);
+   anvil_writer_blob_counted(w, "png", "a`b", 3);
+   anvil_writer_statement(w, "b", NULL);
+   anvil_writer_blob_counted(w, NULL, "a`b", 3);
+   anvil_writer_statement(w, "c", NULL);
+   anvil_writer_blob_counted(w, "t", "", 0);
+   anvil_writer_statement(w, "d", NULL);
+   anvil_writer_blob_counted(w, "", "", 0);
+   anvil_writer_statement(w, "e", NULL);
+   anvil_writer_blob_counted(w, "t", "plain", 5);
+   anvil_writer_statement(w, "f", NULL);
+   anvil_writer_blob_counted(w, "bin", "a\tb\n\r", 5);
+   anvil_writer_statement(w, "g", NULL);
+   anvil_writer_blob(w, "t", "plain", 5);
+   expect_text(w,
+               "#!aml\n\n"
+               "a := @png#3`a`b`;\n"
+               "b := @#3`a`b`;\n"
+               "c := @t#0``;\n"
+               "d := @#0``;\n"
+               "e := @t#5`plain`;\n"
+               "f := @bin#5`a\tb\n\r`;\n"
+               "g := @t`plain`;\n",
+               "W40: counted blobs, canonical text");
+   TestBit.is_true(anvil_writer_blob_counted(NULL, "t", "x", 1) == false, "W40: NULL writer fails");
+   expect_error(ANVIL_WRITER_AML, cblob_bad_tag, ANVIL_WRITER_ERR_INVALID_BLOB, "W40: bad tag");
+   expect_error(ANVIL_WRITER_AML, cblob_long_tag, ANVIL_WRITER_ERR_INVALID_BLOB, "W40: 33-char tag");
+   expect_error(ANVIL_WRITER_AML, cblob_null_data, ANVIL_WRITER_ERR_INVALID_ARGUMENT, "W40: NULL data with a length");
+#if SIZE_MAX > 2147483647u
+   expect_error(ANVIL_WRITER_AML, cblob_too_long, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W40: length 2147483648");
+   expect_error(ANVIL_WRITER_AML, cblob_way_too_long, ANVIL_WRITER_ERR_BLOB_TOO_LARGE, "W40: length 2^48");
+#endif
+   expect_error(ANVIL_WRITER_AML, cblob_in_attribute, ANVIL_WRITER_ERR_STATE, "W40: a blob before any statement");
+   // valid in AMP
+   w = anvil_writer_new(ANVIL_WRITER_AMP);
+   TestBit.is_true(cblob_amp_array(w), "W40: AMP array of counted blobs");
+   expect_text(w, "#!amp\n\na := [@t#1```, @#0``];\n", "W40: AMP text");
+   // anvil_writer_blob still refuses a backtick, and says so
+   w = anvil_writer_new(ANVIL_WRITER_AML);
+   anvil_writer_statement(w, "a", NULL);
+   TestBit.is_false(anvil_writer_blob(w, "t", "a`b", 3), "W40: the plain blob call still refuses a backtick");
+   TestBit.is_equal_int(ANVIL_WRITER_ERR_INVALID_BLOB, anvil_writer_get_error(w), "W40: with INVALID_BLOB");
+   anvil_writer_dispose(w);
+   // the vtable carries the new call
+   TestBit.is_true(Writer.blob_counted == anvil_writer_blob_counted, "W40: Writer.blob_counted is anvil_writer_blob_counted");
+}
+
 int main(void) {
    TestBit.run_ex("W01_lifecycle", NULL, test_w01_lifecycle, th);
    TestBit.run_ex("W02_scalars", NULL, test_w02_scalars, th);
@@ -1580,6 +1657,8 @@ int main(void) {
    TestBit.run_ex("W25_a_block_form_statement_cannot_be_a_base", NULL, test_w25_a_block_form_statement_cannot_be_a_base, th);
    TestBit.run_ex("W26_block_form_names_and_attributes", NULL, test_w26_block_form_names_and_attributes, th);
    TestBit.run_ex("W27_block_form_error_messages", NULL, test_w27_block_form_error_messages, th);
+   TestBit.run_ex("W40_counted_blob", NULL, test_w40_counted_blob, th);
+   TestBit.run_ex("W41_blob_too_large_code_and_message", NULL, test_w41_blob_too_large_code_and_message, th);
    TestBit.run_ex("W30_attribute_value_leading_comment", NULL, test_w30_attribute_value_leading_comment, th);
    TestBit.run_ex("W31_attribute_string_escapes", NULL, test_w31_attribute_string_escapes, th);
    TestBit.run_ex("W32_attribute_string_trailing_backslashes", NULL, test_w32_attribute_string_trailing_backslashes, th);

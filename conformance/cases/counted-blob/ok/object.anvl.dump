@@ -1,0 +1,14 @@
+anvil-dump 2
+mode document
+input-bytes 48
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=48
+  stmt kind=ASSIGN name="x" name-span=0-1 base="" base-span=none attrs=0
+    value type=OBJECT span=5-46 text="{ a := @png#2`};`; b := @#1`}`; c := 3; }" count=3
+      stmt kind=ASSIGN name="a" name-span=7-8 base="" base-span=none attrs=0
+        value type=BLOB span=19-21 text="};" tag="png" tag-span=13-16 bytes=7d3b
+      stmt kind=ASSIGN name="b" name-span=24-25 base="" base-span=none attrs=0
+        value type=BLOB span=33-34 text="}" tag="" tag-span=none bytes=7d
+      stmt kind=ASSIGN name="c" name-span=37-38 base="" base-span=none attrs=0
+        value type=NUMERIC span=42-43 text="3" kind=integer overflow=0 i64=3

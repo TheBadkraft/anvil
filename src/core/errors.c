@@ -117,6 +117,12 @@ static const char *error_messages[] = {
       "Unterminated interpolated string: missing closing quote or '}'",
    [ANVL_ERR_VARS_UNTERMINATED_BRACED_VARREF] =
       "Unterminated braced VarRef: '${' missing closing '}'",
+   [ANVL_ERR_PARSER_INVALID_BLOB_COUNT] =
+      "Invalid blob count: '#' must be followed by a decimal count without leading zeros",
+   [ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE] = "Blob count is too large: the maximum is 2147483647",
+   [ANVL_ERR_PARSER_BLOB_COUNT_PAST_END] = "Blob count runs past the end of the input",
+   [ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH] =
+      "Blob count does not match: a closing backtick must follow the counted bytes",
 
    [ANVL_ERR_INCLUDE_NOT_FIRST] = "include declarations must precede statements",
    [ANVL_ERR_INCLUDE_AMP_FORBIDDEN] = "include is not allowed in AMP dialect",
@@ -252,6 +258,10 @@ static const char *error_names[] = {
    [ANVL_ERR_VARS_KEY_NOT_FOUND] = "ANVL_ERR_VARS_KEY_NOT_FOUND",
    [ANVL_ERR_VARS_UNTERMINATED_INTERP] = "ANVL_ERR_VARS_UNTERMINATED_INTERP",
    [ANVL_ERR_VARS_UNTERMINATED_BRACED_VARREF] = "ANVL_ERR_VARS_UNTERMINATED_BRACED_VARREF",
+   [ANVL_ERR_PARSER_INVALID_BLOB_COUNT] = "ANVL_ERR_PARSER_INVALID_BLOB_COUNT",
+   [ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE] = "ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE",
+   [ANVL_ERR_PARSER_BLOB_COUNT_PAST_END] = "ANVL_ERR_PARSER_BLOB_COUNT_PAST_END",
+   [ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH] = "ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH",
 
    [ANVL_ERR_INCLUDE_NOT_FIRST] = "ANVL_ERR_INCLUDE_NOT_FIRST",
    [ANVL_ERR_INCLUDE_AMP_FORBIDDEN] = "ANVL_ERR_INCLUDE_AMP_FORBIDDEN",

@@ -1,0 +1,6 @@
+anvil-dump 2
+mode document
+input-bytes 17
+status error
+dialect AML
+error code=5016 name=ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH category=4 category-name=ANVIL_ERR_SYNTAX line=2 column=1 source="" message="Blob count does not match: a closing backtick must follow the counted bytes"

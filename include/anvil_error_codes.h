@@ -178,6 +178,11 @@ typedef enum {
    ANVL_ERR_VARS_INVALID_VARREF = 5010,
    ANVL_ERR_VARS_UNTERMINATED_INTERP = 5011,        // $"…{ref" missing closing '}'
    ANVL_ERR_VARS_UNTERMINATED_BRACED_VARREF = 5012, // '${' missing closing '}'
+   // Counted blobs, `@tag#N\`<N bytes>\`` (FR-2612-anvl-grammar-010). 5005 is reused for "no backtick after the digits".
+   ANVL_ERR_PARSER_INVALID_BLOB_COUNT = 5013,  // '#' with no digit after it, or a count with a leading zero (at the byte after '#')
+   ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE = 5014, // count over 2147483647 (at the first digit)
+   ANVL_ERR_PARSER_BLOB_COUNT_PAST_END = 5015,  // fewer than N+1 bytes follow the opening backtick (at that backtick)
+   ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH = 5016,  // the byte after the N payload bytes is not a backtick (at that byte)
 
    // ASL Errors (51xx)
    ANVL_ERR_ASL_PARSE_ERROR = 5101,           // ASL script parse failure

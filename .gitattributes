@@ -1,2 +1,8 @@
 # the conformance corpus is byte-exact: no line-ending or text normalization
 conformance/cases/** -text
+# counted-blob inputs hold NUL, high bytes, CR and LF in their payloads: binary, never text (FR-2612-anvl-grammar-010)
+conformance/cases/counted-blob/ok/all_256_bytes.anvl binary
+conformance/cases/counted-blob/ok/all_bytes_x16.anvl binary
+conformance/cases/counted-blob/ok/nul_and_high_bytes.anvl binary
+conformance/cases/counted-blob/ok/lf_and_crlf.anvl binary
+conformance/cases/counted-blob/errors/e5016_crlf_inside.anvl binary

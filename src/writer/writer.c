@@ -126,6 +126,8 @@ const char *anvil_writer_error_message(anvil_writer_err_code code) {
       return "only a top-level statement can have a base";
    case ANVIL_WRITER_ERR_REFERENCE_CYCLE:
       return "reference cycle: a '$' reference leads back to a value that contains it";
+   case ANVIL_WRITER_ERR_BLOB_TOO_LARGE:
+      return "a counted blob is longer than 2147483647 bytes";
    }
    return "unknown error";
 }
@@ -581,6 +583,28 @@ bool anvil_writer_blob(anvil_writer w, const char *tag, const char *data, size_t
    }
    return put_char(w, ANVL_TOK_BACKTICK) && put(w, data, length) &&
           put_char(w, ANVL_TOK_BACKTICK) && value_complete(w, owns);
+}
+
+bool anvil_writer_blob_counted(anvil_writer w, const char *tag, const char *data, size_t length) {
+   if (!w || w->err != ANVIL_WRITER_OK) {
+      return false;
+   }
+   if (!check(w, wg_check_blob_counted(tag, data, length))) {
+      return false;
+   }
+   bool tagged = tag && *tag;
+   bool owns = false;
+   if (!value_prelude(w, false, false, &owns)) {
+      return false;
+   }
+   // '@' [tag] '#' count '`' bytes '`': the count has at most 10 digits (length <= 2147483647)
+   char count[16];
+   int digits = snprintf(count, sizeof count, "%c%u%c", ANVL_TOK_BLOB_COUNT, (unsigned)length, ANVL_TOK_BACKTICK);
+   if (!put_char(w, ANVL_TOK_ATTRIB) || (tagged && !puts_(w, tag)) || digits <= 0 ||
+       !put(w, count, (size_t)digits) || !put(w, data, length) || !put_char(w, ANVL_TOK_BACKTICK)) {
+      return false;
+   }
+   return value_complete(w, owns);
 }
 
 bool anvil_writer_varref(anvil_writer w, const char *name) {

@@ -1,0 +1,6 @@
+anvil-dump 2
+mode document
+input-bytes 14
+status error
+dialect AML
+error code=5013 name=ANVL_ERR_PARSER_INVALID_BLOB_COUNT category=4 category-name=ANVIL_ERR_SYNTAX line=1 column=12 source="" message="Invalid blob count: '#' must be followed by a decimal count without leading zeros"

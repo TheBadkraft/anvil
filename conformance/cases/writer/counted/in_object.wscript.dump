@@ -1,0 +1,4 @@
+anvil-writer-run 1
+steps 9
+status ok
+output bytes=51 text="#!aml\n\na := {\n   f := @z#2`}``;\n   g := @#1`]`;\n};\n"

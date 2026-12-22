@@ -983,6 +983,39 @@ static void test_src44_consume_until_tracks_newlines(void) {
    Source.dispose(src);
 }
 /* ---------------------------------------------------------------------- *
+ * SRC44b - consume(src, N) for a large N lands where N single-byte consumes
+ * land, in position, line and column (a counted blob skips its payload with
+ * one call, FR-2612-anvl-grammar-010); a count past the end stops at EOF
+ * ---------------------------------------------------------------------- */
+static void test_src44b_consume_many_matches_single_steps(void) {
+   enum { LEN = 20000 };
+   static char buffer[LEN];
+   for (int i = 0; i < LEN; i++) {
+      buffer[i] = (i % 7 == 6 || (i > 15000 && i % 3 == 0)) ? '\n' : (char)('a' + i % 26);
+   }
+   buffer[LEN - 1] = 'z'; // no newline at the very end: the column counts from the last one
+   static const usize counts[] = {0, 1, 63, 64, 65, 100, 4097, 14999, 19999, 20000, 25000};
+   for (size_t k = 0; k < sizeof counts / sizeof counts[0]; k++) {
+      anvl_source a = NULL, b = NULL;
+      anvl_err_code err_code = ANVL_ERR_NONE;
+      Source.create(&a, &err_code);
+      Source.from_buffer(&a, buffer, LEN, &err_code);
+      Source.create(&b, &err_code);
+      Source.from_buffer(&b, buffer, LEN, &err_code);
+      usize got = Source.consume(a, counts[k]);
+      usize steps = 0;
+      while (steps < counts[k] && Source.consume(b, 1) == 1) {
+         steps++;
+      }
+      TestBit.is_equal_int((long long)steps, (long long)got, "SRC44b: the same number of bytes consumed");
+      TestBit.is_equal_int((long long)Source.position(b), (long long)Source.position(a), "SRC44b: same position");
+      TestBit.is_equal_int((long long)Source.line(b), (long long)Source.line(a), "SRC44b: same line");
+      TestBit.is_equal_int((long long)Source.column(b), (long long)Source.column(a), "SRC44b: same column");
+      Source.dispose(a);
+      Source.dispose(b);
+   }
+}
+/* ---------------------------------------------------------------------- *
  * SRC45 - NULL safety
  * ---------------------------------------------------------------------- */
 static void test_src45_consume_until_null_safety(void) {
@@ -1138,6 +1171,7 @@ int main(void) {
                   test_src43_consume_until_no_match_reaches_eof, ts);
    TestBit.run_ex("SRC44_consume_until_tracks_newlines", NULL,
                   test_src44_consume_until_tracks_newlines, ts);
+   TestBit.run_ex("SRC44b_consume_many_matches_single_steps", NULL, test_src44b_consume_many_matches_single_steps, ts);
    TestBit.run_ex("SRC45_consume_until_null_safety", NULL, test_src45_consume_until_null_safety, ts);
    TestBit.run_ex("SRC46_consume_until_zero_length", NULL, test_src46_consume_until_zero_length, ts);
    TestBit.run_ex("SRC47_hash_distinguishes_within_a_word", NULL,
