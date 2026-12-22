@@ -21,6 +21,15 @@ each commit and at its parent, classifies each commit by its subject tag and che
                        still pass, and only the test files that contain the corrected tests change (new files may be added).
                        The tag and the Reason line are read only from the subject and the trailer paragraphs, never from earlier prose.
                        The notes and the pass record (`corrections`) list each corrected test and the reason.
+                       A GREEN may be ENABLING: it declares `[enabling]` and carries a `Reason: ...` line (both read only from the subject
+                       and the trailer paragraphs, as `[corrects: ...]` is). It may then flip more than --batch-limit tests, provided its
+                       changed lines are at most --max-enabling-lines (default 30; the 150-line limit does not apply to it; every changed line of every non-test file counts, whatever the adapter calls product, a line counts max(1, ceil(characters / 120)), a rename is an add plus a delete, a bare CR is a line break; a binary change or a gitlink (submodule pin) change is refused), every flipped
+                       test was pending (failing) in an open RED, no test that passed at the parent changes outcome, and it changes no
+                       test file (any adapter). `[tests: ...]` must still cover every flipped test; under [enabling] only, one name may
+                       cover several tests (node `file`, python `file`, gradle/JUnit `Class`, dotnet `Class`; a `Class.Method`, `file > name`
+                       or `file::name` still names one test). Only a GREEN may be enabling; a stray [enabling] or no reason is a FAIL.
+                       The notes and the pass record (`enabling`: commit, flip count, changed lines, reason) list each enabling GREEN.
+                       An ordinary GREEN keeps the --batch-limit (10) and --max-green-lines (150) limits unchanged.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
@@ -828,6 +837,13 @@ def parse_correction(msg):
     return {"names": parse_tag(region, "corrects"), "reason": " ".join(REASON_LINE.findall(region))}
 
 
+def parse_enabling(msg):
+    """A GREEN's declared enabling shape: `[enabling]` and the reason, the text of every `Reason: ...` line. Both are read only from
+    the subject line and the trailer paragraphs, as `[corrects: ...]` is. {"declared": bool, "reason": "..."}."""
+    region = trailer_region(msg)
+    return {"declared": "[enabling]" in region, "reason": " ".join(REASON_LINE.findall(region))}
+
+
 def trailer_region(msg):
     """The text a correction is read from: the subject line and the final paragraph, plus the paragraph before it when the
     final one is only attribution lines (Co-Authored-By, Signed-off-by). Earlier prose never declares a correction, so an
@@ -993,6 +1009,10 @@ def judge(kind, parent, cur, facts, state, opts):
     if corr["names"] and kind != "RED":
         reasons.append("[corrects: ...] is only for a RED commit (a %s may not correct a pending test)" % kind)
 
+    enab = facts.get("enabling") or {"declared": False, "reason": ""}
+    if enab["declared"] and kind != "GREEN":
+        reasons.append("[enabling] is only for a GREEN commit (a %s may not be enabling)" % kind)
+
     if kind == "RED":
         # A declared correction (`[corrects: a, b]` and a `Reason:` line): the named pending tests of open REDs may pass, change,
         # be renamed or be removed. Every name must match a pending test; any other pending test still may not weaken.
@@ -1086,10 +1106,32 @@ def judge(kind, parent, cur, facts, state, opts):
             data["flipped_beyond_named"] = len(extra)
             if extra:
                 reasons.append("batch: %d test(s) flipped beyond the named: %s" % (len(extra), summarize(extra)))
-        if len(flipped) > opts.batch_limit:  # naming a whole test file does not escape the batch rule
-            reasons.append("batch: %d tests flipped at once (limit %d)" % (len(flipped), opts.batch_limit))
-        if facts["product_lines"] > opts.max_green_lines:
-            reasons.append("batch: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_green_lines, len(flipped)))
+        if enab["declared"]:
+            # The enabling shape: more than batch_limit tests may flip when the product diff is small (max_enabling_lines) and a reason is
+            # given. Every flipped test must have been pending in an open RED (none was added here), and no test file changes.
+            pending = {t for r in state["open_reds"] for t in r["pending"]}
+            stray = flipped - pending
+            if not enab["reason"]:
+                reasons.append("[enabling] needs a Reason: line in the commit body")
+            if facts["test_files"]:
+                reasons.append("an enabling GREEN changes no test file: %s" % ", ".join(sorted(facts["test_files"])[:4]))
+            if stray:
+                reasons.append("enabling: %d flipped test(s) were not pending in an open RED: %s" % (len(stray), summarize(stray)))
+            changed = facts.get("enabling_lines", facts["product_lines"])
+            rule = "limit %d; every non-test file counts, long lines count per 120 chars" % opts.max_enabling_lines
+            if facts.get("binary_files"):
+                reasons.append("enabling: a binary change is refused in an enabling GREEN: %s" % ", ".join(facts["binary_files"][:4]))
+            if facts.get("gitlinks"):
+                reasons.append("enabling: a gitlink (submodule pin) change is refused in an enabling GREEN: %s (a pin bump is an ordinary GREEN)" % ", ".join(facts["gitlinks"][:4]))
+            if changed > opts.max_enabling_lines:
+                reasons.append("enabling: changed lines %d (%s) for %d flipped test(s)" % (changed, rule, len(flipped)))
+            data["enabling"] = {"flipped": len(flipped), "changed_lines": changed, "reason": enab["reason"]}
+            notes.append("GREEN is enabling: %d test(s) flipped, changed lines %d (%s); reason: %s" % (len(flipped), changed, rule, enab["reason"] or "(none)"))
+        else:
+            if len(flipped) > opts.batch_limit:  # naming a whole test file does not escape the batch rule
+                reasons.append("batch: %d tests flipped at once (limit %d)" % (len(flipped), opts.batch_limit))
+            if facts["product_lines"] > opts.max_green_lines:
+                reasons.append("batch: product diff of %d lines (limit %d) for %d flipped test(s)" % (facts["product_lines"], opts.max_green_lines, len(flipped)))
         notes.append("flipped %d, product diff %d lines" % (len(flipped), facts["product_lines"]))
 
     elif kind == "PERF":
@@ -1244,6 +1286,44 @@ class SetupError(Exception):
     """The checker cannot measure here (a missing pin or suite input): no verdict, exit 2."""
 
 
+def enabling_size(repo, adapter, base, sha):
+    """What an enabling GREEN's size limit counts: (changed lines, binary files, gitlinks). Every changed line of every non-test file counts
+    (not only the adapter's product paths), a long line counts max(1, ceil(characters / 120)), and a rename is an add plus a delete.
+    A binary file and a gitlink (a submodule pin) are listed, not counted: the judge refuses both."""
+    binary, gitlinks = [], []
+    for ln in git(repo, "diff", "--raw", "--no-renames", "--no-ext-diff", base, sha).splitlines():
+        meta, _, path = ln.partition("\t")
+        if "160000" in meta.lstrip(":").split()[:2]:
+            gitlinks.append(path)
+    for ln in git(repo, "diff", "--numstat", "--no-renames", "--no-ext-diff", base, sha).splitlines():
+        a, d, path = (ln.split("\t") + ["", "", ""])[:3]
+        if a == "-" and d == "-" and path not in gitlinks:
+            binary.append(path)
+    lines, in_header, skip, old = 0, False, True, ""
+    # Read as bytes and split on \n only: universal newlines would turn a bare CR inside a content line into a line break, and the
+    # pieces would carry no +/- prefix (hiding lines, or forging a header). Here every content line has its prefix.
+    patch = subprocess.run(["git", "-C", repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha], capture_output=True, check=True).stdout
+    for raw in patch.split(b"\n"):
+        ln = raw.decode("utf-8", "replace")
+        if ln.startswith("diff --git "):
+            in_header, skip, old = True, True, ""
+        elif in_header:  # the header ends at the first hunk; content lines of a hunk may start with --- or +++
+            if ln.startswith("--- "):
+                old = ln[4:].split("	")[0]
+            elif ln.startswith("+++ "):
+                new = ln[4:].split("	")[0]
+                path = (old if new == "/dev/null" else new)[2:]
+                skip = adapter.is_test(path) or path in gitlinks
+            elif ln.startswith("@@"):
+                in_header = False
+        elif ln.startswith(("+", "-")) and not skip:
+            pieces = ln[1:].split("\r")  # a bare CR is a line break too; a CRLF ends one line, not two
+            if len(pieces) > 1 and pieces[-1] == "":
+                pieces.pop()
+            lines += sum(max(1, -(-len(p) // 120)) for p in pieces)
+    return lines, binary, gitlinks
+
+
 def commit_facts(repo, adapter, sha, parent):
     base = parent if parent else git(repo, "hash-object", "-t", "tree", "/dev/null").strip()  # the empty tree
     files = [f for f in git(repo, "diff", "--name-only", "--no-renames", base, sha).splitlines() if f]
@@ -1259,11 +1339,13 @@ def commit_facts(repo, adapter, sha, parent):
         if lines == 0:
             lines = 1  # a gitlink or binary change
     msg = git(repo, "log", "-1", "--format=%B", sha)
+    size = enabling_size(repo, adapter, base, sha) if parse_enabling(msg)["declared"] else (0, [], [])
     named = []
     named = parse_tests_tag(msg)
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
+            "enabling_lines": size[0], "binary_files": size[1], "gitlinks": size[2],
             "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "adapter": adapter.name, "subject": msg.splitlines()[0] if msg else ""}
 
 
@@ -1301,15 +1383,15 @@ def has_pass(repo, ref):
         return 1
 
 
-def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=()):
+def write_pass_record(repo, base_sha, head_sha, opts, adapter, count, corrections=(), enabling=()):
     try:
         commit = subprocess.run(["git", "-C", HERE, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() or "unknown"
     except OSError:
         commit = "unknown"
     rec = {"head": head_sha, "base": base_sha, "range": opts.range, "adapter": adapter.name, "checker_version": CHECKER_VERSION,
-           "checker_commit": commit, "corrections": list(corrections), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
+           "checker_commit": commit, "corrections": list(corrections), "enabling": list(enabling), "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "commits": count, "result": "pass",
            "options": {"lenient_tests": bool(opts.lenient_tests), "batch_limit": opts.batch_limit,
-                       "max_green_lines": opts.max_green_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
+                       "max_green_lines": opts.max_green_lines, "max_enabling_lines": opts.max_enabling_lines, "no_compat": bool(opts.no_compat), "first_parent": bool(opts.first_parent)}}
     d = pass_dir(repo)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, head_sha + ".json.tmp"), "w") as f:
@@ -1321,6 +1403,11 @@ def corrections_of(records):
     """Every declared correction of the run, for the pass record: the commit, the corrected tests and the reason."""
     return [{"sha": r["sha"], "subject": r["subject"], "tests": r["data"]["corrected"], "reason": r["data"].get("correction_reason", "")}
             for r in records if r.get("data", {}).get("corrected")]
+
+
+def enabling_of(records):
+    """Every enabling GREEN of the run, for the pass record: the commit, the number of tests it flipped, its product diff and the reason."""
+    return [dict(sha=r["sha"], subject=r["subject"], **r["data"]["enabling"]) for r in records if r.get("data", {}).get("enabling")]
 
 
 def main(argv=None):
@@ -1344,6 +1431,7 @@ def main(argv=None):
     ap.add_argument("--lenient-tests", action="store_true", help="a GREEN without [tests: ...] is a note, not a FAIL (for history that predates the syntax)")
     ap.add_argument("--batch-limit", type=int, default=10, help="GREEN with no [tests:] fails when more than this many tests flip")
     ap.add_argument("--max-green-lines", type=int, default=150, help="a GREEN whose product diff is larger than this is a batch")
+    ap.add_argument("--max-enabling-lines", type=int, default=30, help="an enabling GREEN (declared [enabling], with a Reason:) whose product diff is larger than this is a batch")
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
     ap.add_argument("--python", default=os.environ.get("CHECK_TDD_PYTHON"), help="pypackage: a python that has pytest")
@@ -1410,6 +1498,7 @@ def main(argv=None):
             parent = parents[0] if parents else None
             facts = commit_facts(repo, adapter, sha, parent)
             facts["correction"] = parse_correction(msg)
+            facts["enabling"] = parse_enabling(msg)
             facts["added_files"] = set(git(repo, "diff", "--name-only", "--diff-filter=A", "--no-renames", parent, sha).split()) if parent else set()
             if len(parents) > 1:
                 rec.update(status="PASS", kind="MERGE", reasons=[], notes=["merge commit, not classified"])
@@ -1465,7 +1554,7 @@ def main(argv=None):
         return 3
     if records:
         write_pass_record(repo, base_sha, git(repo, "rev-parse", head + "^{commit}").strip(), opts, adapter, len(records),
-                          corrections_of(records))
+                          corrections_of(records), enabling_of(records))
     return 0
 
 

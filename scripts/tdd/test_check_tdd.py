@@ -53,7 +53,7 @@ class Fixture:
                 os.remove(full)
                 continue
             os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w") as f:
+            with open(full, "wb" if isinstance(content, bytes) else "w") as f:
                 f.write(content)
         self.run("add", "-A")
         self.run("commit", "-q", "--allow-empty", "-m", subject + ("\n\n" + body if body else ""))
@@ -871,7 +871,7 @@ class PassRecordOptions(Base):
         b, head = self.good_chain()
         self.check(b, "--lenient-tests", "--batch-limit", "30", "--max-green-lines", "400")
         rec = self.record(head)
-        self.assertEqual(rec and rec.get("options"), {"lenient_tests": True, "batch_limit": 30, "max_green_lines": 400, "no_compat": False, "first_parent": False})
+        self.assertEqual(rec and rec.get("options"), {"lenient_tests": True, "batch_limit": 30, "max_green_lines": 400, "max_enabling_lines": 30, "no_compat": False, "first_parent": False})
 
     def test_a_failing_run_removes_the_pass_record_of_that_head(self):
         b = red_then(self.fx)
@@ -2367,6 +2367,315 @@ class CorrectingRed(Base):
         common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
             self.assertEqual(json.load(f).get("corrections"), [])
+
+
+class EnablingParse(unittest.TestCase):
+    def test_the_enabling_tag_and_reason_are_read_from_the_subject_and_the_trailer(self):
+        e = ct.parse_enabling("T-1: GREEN. switch on [enabling] [tests: a]\n\nprose\n\nReason: one real component\n\nCo-Authored-By: A <a@b.c>\n")
+        self.assertEqual((e["declared"], e["reason"]), (True, "one real component"))
+        e = ct.parse_enabling("T-1: GREEN. switch on [tests: a]\n\nprose\n\nReason: r\n[enabling]\n")
+        self.assertEqual((e["declared"], e["reason"]), (True, "r"))
+
+    def test_an_enabling_tag_in_earlier_prose_is_not_read(self):
+        e = ct.parse_enabling("T-1: GREEN. switch on [tests: a]\n\nWe would write [enabling] here, but this is prose.\n\nMore.\n\nReason: r\n")
+        self.assertEqual((e["declared"], e["reason"]), (False, "r"))
+        self.assertEqual(ct.parse_enabling("T-1: GREEN. x [tests: a]\n")["declared"], False)
+
+
+ENABLING_REASON = "BWS switches the real component on behind its seam; every test document holds every value kind."
+
+
+class EnablingOpts:
+    lenient_tests = False
+    batch_limit = 10
+    max_green_lines = 150
+    max_enabling_lines = 30
+
+
+def enabling_ids(adapter, n, status):
+    """n test ids in the shape of one adapter, all of one file or class, each with the given outcome record."""
+    shapes = {"node": "test/rows.test.js > row_%d", "python": "scripts/x/test_rows.py::Rows.test_row_%d",
+              "gradle": "com.acme.RowsTest::row_%d()", "dotnet": "Fx.RowsTests::Row%d"}
+    return {shapes[adapter] % i: dict(status) for i in range(n)}
+
+
+def enabling_judge(kind="GREEN", adapter="node", flips=12, lines=20, declared=True, reason=ENABLING_REASON, named=None,
+                   test_files=(), regress=False, pending_all=True, opts=EnablingOpts, extra=None):
+    """judge() on synthetic ids: `flips` pending tests of an open RED go fail -> pass, one other test stays green."""
+    failing = {"s": "fail", "k": "assertion"}
+    rows = enabling_ids(adapter, flips, failing)
+    keep = {"other.test > keeps": {"s": "pass"}}
+    parent = {"ran": True, "tests": dict(rows, **keep)}
+    cur = {"ran": True, "tests": dict({t: {"s": "pass"} for t in rows}, **keep)}
+    if regress:
+        cur["tests"]["other.test > keeps"] = {"s": "fail", "k": "assertion"}
+    pending = set(rows) if pending_all else set(sorted(rows)[1:])
+    state = {"open_reds": [{"sha": "a" * 40, "files": {"test/rows.test.js"}, "pending": pending}]}
+    cover = {"node": "test/rows.test.js", "python": "scripts/x/test_rows.py", "gradle": "RowsTest", "dotnet": "RowsTests"}[adapter]
+    facts = {"sha": "b" * 40, "test_files": list(test_files), "input_files": [], "product_files": ["src/lib.js"], "product_lines": lines,
+             "adapter": adapter, "named": [cover] if named is None else named, "added_files": set(), "strict_green": False,
+             "gate": {"path": None, "exists": False, "verdict": None}, "correction": {"names": [], "reason": ""}, "enabling": {"declared": declared, "reason": reason}}
+    facts.update(extra or {})
+    return ct.judge(kind, parent, cur, facts, state, opts)
+
+
+class EnablingJudge(unittest.TestCase):
+    def test_an_enabling_green_may_flip_more_than_the_batch_limit(self):
+        reasons, notes, data = enabling_judge()
+        self.assertEqual(reasons, [])
+        self.assertEqual(data["flipped"], 12)
+        self.assertEqual(data.get("enabling"), {"flipped": 12, "changed_lines": 20, "reason": ENABLING_REASON})
+        text = " ".join(notes)
+        self.assertIn("enabling", text)
+        self.assertIn("12", text)
+        self.assertIn("BWS switches the real component", text)
+
+    def test_an_ordinary_green_keeps_the_batch_limit_and_the_150_line_limit(self):
+        reasons, _, _ = enabling_judge(declared=False)
+        self.assertIn("batch: 12 tests flipped at once (limit 10)", " ".join(reasons))
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=150)
+        self.assertEqual(reasons, [])
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=151)
+        self.assertIn("product diff of 151 lines (limit 150)", " ".join(reasons))
+
+    def test_enabling_is_only_for_a_green(self):
+        for kind in ("RED", "REFACTOR", "PERF"):
+            reasons, _, _ = enabling_judge(kind=kind)
+            self.assertIn("[enabling] is only for a GREEN commit (a %s may not be enabling)" % kind, " ".join(reasons), kind)
+
+    def test_an_enabling_green_needs_a_reason(self):
+        reasons, _, _ = enabling_judge(reason="")
+        self.assertIn("[enabling] needs a Reason: line in the commit body", " ".join(reasons))
+
+    def test_an_enabling_green_has_its_own_diff_limit(self):
+        reasons, _, _ = enabling_judge(lines=30)
+        self.assertEqual(reasons, [])
+        reasons, _, _ = enabling_judge(lines=31)
+        self.assertIn("enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars) for 12 flipped test(s)", " ".join(reasons))
+        reasons, _, _ = enabling_judge(lines=100)
+        self.assertIn("limit 30", " ".join(reasons))  # the 150 of an ordinary GREEN is not the enabling limit
+        looser = type("O", (EnablingOpts,), {"max_enabling_lines": 50})
+        self.assertEqual(enabling_judge(lines=50, opts=looser)[0], [])
+        self.assertIn("limit 50", " ".join(enabling_judge(lines=51, opts=looser)[0]))
+
+    def test_every_flipped_test_must_have_been_pending_in_an_open_red(self):
+        reasons, _, _ = enabling_judge(pending_all=False)
+        self.assertIn("enabling: 1 flipped test(s) were not pending in an open RED", " ".join(reasons))
+
+    def test_a_test_that_passed_at_the_parent_may_not_fail(self):
+        reasons, _, _ = enabling_judge(regress=True)
+        self.assertIn("1 test(s) that passed at the parent fail", " ".join(reasons))
+
+    def test_an_enabling_green_changes_no_test_file(self):
+        reasons, _, _ = enabling_judge(test_files=["test/new.test.js"])
+        self.assertIn("an enabling GREEN changes no test file: test/new.test.js", " ".join(reasons))
+
+    def test_an_enabling_green_names_a_file_or_a_class_for_every_adapter_form(self):
+        forms = {"node": ["test/rows.test.js"], "python": ["scripts/x/test_rows.py"],
+                 "gradle": ["RowsTest", "com.acme.RowsTest"], "dotnet": ["RowsTests", "Fx.RowsTests"]}
+        for adapter, names in forms.items():
+            for name in names:  # a file or a class name covers all twelve tests
+                reasons, _, data = enabling_judge(adapter=adapter, named=[name])
+                self.assertEqual(reasons, [], (adapter, name))
+                self.assertEqual(data["flipped"], 12)
+        singles = {"node": "test/rows.test.js > row_3", "python": "scripts/x/test_rows.py::Rows.test_row_3",
+                   "gradle": "RowsTest::row_3()", "dotnet": "RowsTests.Row3"}
+        for adapter, name in singles.items():  # the form of one test still names one test
+            reasons, _, _ = enabling_judge(adapter=adapter, named=[name])
+            self.assertIn("batch: 11 test(s) flipped beyond the named", " ".join(reasons), adapter)
+
+    def test_the_named_tests_must_cover_every_flipped_test(self):
+        reasons, _, _ = enabling_judge(named=[])
+        self.assertIn("no [tests: ...] named", " ".join(reasons))
+        reasons, _, _ = enabling_judge(named=["row_1", "row_2"])
+        self.assertIn("batch: 10 test(s) flipped beyond the named", " ".join(reasons))
+        reasons, _, _ = enabling_judge(named=["test/rows.test.js", "row_nothere"])
+        self.assertIn("named test(s) did not flip: row_nothere", " ".join(reasons))
+
+
+ROWS_N = 12
+ROW_ASSERTS = "".join(case("row_%d" % i, "assert.strictEqual(lib.inflate(%d), %d);" % (i, 2 * i)) for i in range(1, ROWS_N + 1))
+ENABLE_BODY = "Reason: " + ENABLING_REASON
+
+
+class EnablingGreen(Base):
+    def rows_red(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": INFLATE_STUB, ROWS: TESTJS + ROW_ASSERTS})
+        return b
+
+    def enable(self, tag="[enabling] [tests: test/rows.test.js]", body=ENABLE_BODY, product=INFLATE_REAL):
+        return self.fx.commit("T-1: GREEN. switch inflate on %s" % tag, {"src/lib.js": product}, body)
+
+    def test_an_enabling_green_flips_twelve_pending_tests_with_a_small_diff(self):
+        b = self.rows_red()
+        self.enable()
+        rec = self.assertPasses(b)
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
+        self.assertEqual(rec["data"].get("enabling", {}).get("flipped"), ROWS_N)
+        notes = " ".join(rec["notes"])
+        self.assertIn("enabling", notes)
+        self.assertIn("every test document holds every value kind", notes)
+
+    def test_without_the_enabling_tag_the_same_green_is_a_batch(self):
+        b = self.rows_red()
+        self.enable(tag="[tests: test/rows.test.js]")
+        self.assertFails(b, "batch: 12 tests flipped at once (limit 10)")
+
+    def test_an_enabling_tag_in_earlier_prose_does_not_declare_it(self):
+        b = self.rows_red()
+        self.enable(tag="[tests: test/rows.test.js]", body="We would write [enabling] here, but this is prose.\n\n" + ENABLE_BODY)
+        self.assertFails(b, "batch: 12 tests flipped at once (limit 10)")
+
+    def test_the_option_sets_the_enabling_line_limit(self):
+        b = self.rows_red()
+        self.enable(product=INFLATE_REAL + "".join("// pad %d\n" % i for i in range(5)))
+        self.assertPasses(b)
+        self.assertFails(b, "enabling: changed lines", "--max-enabling-lines", "4")
+
+    def test_the_pass_record_lists_the_enabling_commits(self):
+        b = self.rows_red()
+        head = self.enable()
+        rc, _, _ = self.check(b)
+        self.assertEqual(rc, 0)
+        common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
+            rec = json.load(f)
+        self.assertEqual(len(rec.get("enabling", [])), 1)
+        e = rec["enabling"][0]
+        self.assertEqual((e["sha"], e["flipped"]), (head[:7], ROWS_N))
+        self.assertIn("every test document holds every value kind", e["reason"])
+        self.assertEqual(rec["options"].get("max_enabling_lines"), 30)
+
+    def test_a_record_without_enabling_commits_has_an_empty_list(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: REFACTOR. add", {"src/lib.js": "const f = (a, b) => a + b;\nexports.add = f;\n"})
+        head = self.fx.run("rev-parse", "HEAD").strip()
+        self.check(b)
+        common = self.fx.run("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        with open(os.path.join(common, "check-tdd", "pass", head + ".json")) as f:
+            self.assertEqual(json.load(f).get("enabling"), [])
+
+
+class EnablingCounting(Base):
+    """commit_facts(): what an enabling GREEN's size is made of. Every non-test file counts, whatever the adapter calls product."""
+    ENABLING = "T-1: GREEN. switch on [enabling] [tests: x]"
+
+    def facts(self, adapter, subject, files, body=ENABLE_BODY):
+        base = self.fx.base()
+        sha = self.fx.commit(subject, files, body)
+        return ct.commit_facts(self.fx.dir, ct.ADAPTERS[adapter](), sha, base)
+
+    def test_a_file_outside_the_product_paths_counts_on_node(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "".join("exports.f%d = %d;\n" % (i, i) for i in range(400))})
+        self.assertEqual(f["product_lines"], 0)  # the ordinary count is unchanged
+        self.assertEqual(f["enabling_lines"], 400)
+
+    def test_a_file_outside_the_product_paths_counts_on_python(self):
+        f = self.facts("python", self.ENABLING, {"tools2/impl.py": "".join("f%d = %d\n" % (i, i) for i in range(400))})
+        self.assertEqual(f["product_lines"], 0)
+        self.assertEqual(f["enabling_lines"], 400)
+
+    def test_config_build_and_doc_files_count(self):
+        f = self.facts("node", self.ENABLING, {"docs/guide.md": "a\nb\nc\n", "build/app.csproj": "<x/>\n", "build.gradle": "x\ny\n",
+                                               "package.json": json.dumps({"name": "fx", "scripts": {"test": "node --test test/*.test.js"}, "version": "2"})})
+        self.assertEqual(f["enabling_lines"], 3 + 1 + 2 + 2)  # package.json: one line replaced by one line (an add plus a delete)
+
+    def test_test_files_do_not_count_here(self):
+        f = self.facts("node", self.ENABLING, {"test/new.test.js": TESTJS + ROW_ASSERTS, "src/lib.js": "exports.add = (a, b) => a + b;\n// x\n"})
+        self.assertEqual(f["enabling_lines"], 1)
+
+    def test_a_long_line_counts_per_120_characters(self):
+        f = self.facts("node", self.ENABLING, {"src/lib.js": "exports.add = (a, b) => a + b;\n" + "0;" * 40000 + "\n"})
+        self.assertEqual(f["enabling_lines"], 667)  # 80000 characters: ceil(80000 / 120)
+
+    def test_the_long_line_boundary_is_120_characters(self):
+        f = self.facts("node", self.ENABLING, {"lib/a.txt": "x" * 120 + "\n" + "y" * 121 + "\n" + "\n"})
+        self.assertEqual(f["enabling_lines"], 1 + 2 + 1)  # 120 characters is one line, 121 is two, an empty line is one
+
+    def test_a_binary_change_is_listed(self):
+        f = self.facts("node", self.ENABLING, {"src/blob.bin": b"\0\1\2" * 700000})
+        self.assertEqual(f["binary_files"], ["src/blob.bin"])
+        self.assertEqual(f["gitlinks"], [])
+
+    def test_a_gitlink_change_is_listed(self):
+        base = self.fx.base()
+        with open(os.path.join(self.fx.dir, "src", "lib.js"), "a") as fh:
+            fh.write("// n\n")
+        self.fx.run("add", "src/lib.js")
+        self.fx.run("update-index", "--add", "--cacheinfo", "160000,%s,vendor/anvil" % base)
+        self.fx.run("commit", "-q", "-m", self.ENABLING + "\n\n" + ENABLE_BODY)
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), self.fx.run("rev-parse", "HEAD").strip(), base)
+        self.assertEqual(f["gitlinks"], ["vendor/anvil"])
+        self.assertEqual(f["binary_files"], [])
+
+    def test_a_rename_counts_as_an_add_and_a_delete(self):
+        base = self.fx.commit("seed", {"lib/a.js": "a\nb\nc\nd\ne\n"})
+        self.fx.run("mv", "lib/a.js", "lib/b.js")
+        self.fx.run("commit", "-q", "-m", self.ENABLING + "\n\n" + ENABLE_BODY)
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), self.fx.run("rev-parse", "HEAD").strip(), base)
+        self.assertEqual(f["enabling_lines"], 10)
+
+    def test_an_undeclared_commit_does_not_pay_for_the_count(self):
+        f = self.facts("node", "T-1: GREEN. plain [tests: x]", {"lib/impl.js": "a\n" * 400}, body="")
+        self.assertEqual((f["enabling_lines"], f["binary_files"], f["gitlinks"]), (0, [], []))
+
+    def test_a_bare_cr_is_a_line_break_and_each_piece_counts(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "\r".join(["exports.f = 1;"] + ["0;"] * 400) + "\n"})
+        self.assertEqual(f["enabling_lines"], 401)
+
+    def test_crlf_lines_count_once_each(self):
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "a;\r\nb;\r\nc;\r\n"})
+        self.assertEqual(f["enabling_lines"], 3)
+
+    def test_a_forged_header_after_a_cr_does_not_switch_the_count_off(self):
+        pieces = ["exports.f = 1;", "diff --git a/test/x b/test/x", "--- a/test/x", "+++ b/test/x", "@@ -1 +1 @@"] + ["0;"] * 400
+        f = self.facts("node", self.ENABLING, {"lib/impl.js": "\r".join(pieces) + "\n"})
+        self.assertEqual(f["enabling_lines"], 405)
+
+
+class EnablingCountingJudge(unittest.TestCase):
+    def test_the_message_names_the_rule_that_fired(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 31})
+        self.assertIn("enabling: changed lines 31 (limit 30; every non-test file counts, long lines count per 120 chars) for 12 flipped test(s)", " ".join(reasons))
+
+    def test_the_limit_is_on_changed_lines_and_the_note_states_the_rule(self):
+        reasons, notes, data = enabling_judge(lines=500, extra={"enabling_lines": 30})
+        self.assertEqual(reasons, [])
+        self.assertEqual(data["enabling"], {"flipped": 12, "changed_lines": 30, "reason": ENABLING_REASON})
+        self.assertIn("changed lines 30 (limit 30; every non-test file counts, long lines count per 120 chars)", " ".join(notes))
+
+    def test_a_binary_change_is_refused(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 1, "binary_files": ["src/blob.bin", "img/a.png"]})
+        self.assertIn("enabling: a binary change is refused in an enabling GREEN: src/blob.bin, img/a.png", " ".join(reasons))
+
+    def test_a_gitlink_change_is_refused(self):
+        reasons, _, _ = enabling_judge(extra={"enabling_lines": 2, "gitlinks": ["vendor/anvil"]})
+        self.assertIn("enabling: a gitlink (submodule pin) change is refused in an enabling GREEN: vendor/anvil (a pin bump is an ordinary GREEN)", " ".join(reasons))
+
+    def test_an_ordinary_green_may_change_binaries_and_pins(self):
+        reasons, _, _ = enabling_judge(declared=False, flips=3, lines=20, extra={"binary_files": ["src/blob.bin"], "gitlinks": ["vendor/anvil"], "enabling_lines": 500})
+        self.assertEqual(reasons, [])
+
+
+class EnablingAttacks(Base):
+    def test_a_400_line_change_outside_the_product_paths_is_not_free(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": "exports.add = (a, b) => a + b;\nexports.inflate = (n) => require('../lib/impl.js').inflate(n);\n",
+                                                  "lib/impl.js": "exports.inflate = () => 0;\n", ROWS: TESTJS + ROW_ASSERTS})
+        self.fx.commit("T-1: GREEN. switch inflate on [enabling] [tests: test/rows.test.js]",
+                       {"lib/impl.js": "exports.inflate = (n) => n * 2;\n" + "".join("// pad %d\n" % i for i in range(400))}, ENABLE_BODY)
+        rec = self.assertFails(b, "enabling: changed lines 402 (limit 30; every non-test file counts, long lines count per 120 chars)")
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
+
+    def test_a_400_statement_change_separated_by_bare_crs_is_not_free(self):
+        b = self.fx.base()
+        self.fx.commit("T-1: RED. inflate rows", {"src/lib.js": "exports.add = (a, b) => a + b;\nexports.inflate = (n) => require('../lib/impl.js').inflate(n);\n",
+                                                  "lib/impl.js": "exports.inflate = () => 0;\n", ROWS: TESTJS + ROW_ASSERTS})
+        self.fx.commit("T-1: GREEN. switch inflate on [enabling] [tests: test/rows.test.js]",
+                       {"lib/impl.js": "\r".join(["exports.inflate = (n) => n * 2;"] + ["0;"] * 400) + "\n"}, ENABLE_BODY)
+        rec = self.assertFails(b, "enabling: changed lines 402 (limit 30; every non-test file counts, long lines count per 120 chars)")
+        self.assertEqual(rec["data"]["flipped"], ROWS_N)
 
 
 # ---------------------------------------------------------------------------------------------
