@@ -47,6 +47,7 @@ structure and values, and not byte-identical for the collection's own `text`.
 | Spacing and comments inside `include` | `include "inc.anvl";\nx:=1;` -> `include"inc.anvl";x:=1;`; `include  /*c*/  "inc.anvl"  ;x:=1;` | all ok, same tree (the include's `decl=` slice differs) |
 | Header attribute blocks on one line, or merged | `@[a=1]\nx:=1;` -> `@[a=1]x:=1;`; `@[doc]@[version=2]x:=1;` -> `@[doc,version=2]x:=1;` | both ok, same tree |
 | Blob: no space around the tag | `x := @t\`a b\`;` -> `x:=@t\`a b\`;` | both ok, same tree |
+| Counted blob <-> plain blob with the same tag and bytes (no backtick in the content; C40) | `x:=@t#3\`a b\`;` -> `x:=@t\`a b\`;` | both ok, same tree (`bytes=` identical; spans shift, and columns later on the blob's own line differ by the length of `#N`) |
 
 Two things I expected to be L1 and are not unconditional: whitespace removal changes the raw `text=` of collections and includes
 (stated above), and a comment removal is only L1 where the comment is a real comment, not text glued to a number or bare word
@@ -109,6 +110,10 @@ layout. Rules:
    `[` LF.
 7. `anvil_writer_string` writes a string in double quotes with exactly these escapes: `\"`, `\\`, `\n`, `\t`, `\r`. Every other byte (UTF-8
    included) is written as is. Tagged blobs are `@tag` + backtick + bytes + backtick; untagged blobs are a bare backtick pair.
+   Content that holds a backtick needs the counted form, `@tag#N` + backtick + N bytes + backtick (`@#N` untagged; C40):
+   `anvil_writer_blob` refuses such content and `anvil_writer_blob_counted` writes it. The builder is unchanged:
+   `anvil_builder_blob` still refuses a backtick, so the builder emits only plain blobs. The schema writes an extra's blob
+   in the counted form only when it holds a backtick. The canonical form is the plain blob whenever it can be.
    Varrefs are `$name`. (`anvil_writer_bare` writes a bare literal unquoted; the house convention prefers it where the text is a valid
    bare literal, section 5. The writer emits whatever the caller chose.)
 8. Numbers: an integer is written in decimal. A double goes through `wg_format_double` (`src/writer/grammar.c:257`): `%.15g`,
@@ -244,6 +249,10 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H31 | `x@[a]@[b]:=1;` | error **4011** at 1:6 | One attribute block per statement (owner ruling O18). Write `x@[a,b]:=1;`, one key per line if needed; a module header may have several blocks |
 | H32 | `vars:=1;`, `import:=1;`, `mode:=import;` | error **4003** at 1:5 / 1:7, error **4018** at 1:13 | Reserved for AnvilScript (owner ruling O19). Pick another name, or quote the value: `mode:="import";` |
 | H33 | `x@[k=1.]:=1;` | ok, `k` is `raw="1."`, decoded as **BARE** (C07) | An attribute value never fails as a malformed number, while `x:=1.;` is **5009** (owner ruling O19). Write `1.0` or `1` |
+| H34 | `x:=@png#012\`...\`;`, `x:=@png#\`\`;` | error **5013** at 1:9 | A count has no leading zero and at least one digit (C40). `#0` alone is an empty blob |
+| H35 | `x:=@png#5 \`abcde\`;` | error **5005** at 1:10 | Nothing may stand between the count and the backtick (C40) |
+| H36 | `x:=@png#2\`abc\`;` | error **5016** at 1:13 | The count must be the exact number of bytes; the byte after them must be the closing backtick. A count larger than what is left is **5015** at the opening backtick |
+| H37 | `x@[k=@png#3\`abc\`]:=1;` | error **2006** | No blob is an attribute value, counted or not (C07) |
 
 ## 5. Choosing the most efficient spelling
 

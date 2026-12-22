@@ -343,11 +343,28 @@ string            ::= '"' ( "\" ANY | [^#x22 #x5C] )* '"'
 (* parser.c:1397-1461. Tag is optional; the tag is an identifier of at most 31
    bytes and is NOT keyword-checked; no space between "@", tag and the
    backtick. The content is every byte up to the next backtick: NO escapes,
-   NO way to include a backtick. Errors: C22. The untagged form is a bare
+   NO way to include a backtick (the counted
+   form below can). Errors: C22. The untagged form is a bare
    backtick; "@`...`" with an EMPTY tag is an error (4019), not an untagged
    blob, in a document and in a value fragment alike (O1, O13). *)
-blob              ::= ( "@" blob-tag )? "`" [^`]* "`"
+blob              ::= plain-blob | counted-blob
+plain-blob        ::= ( "@" blob-tag )? "`" [^`]* "`"
 blob-tag          ::= identifier-start identifier-part{0,30}
+
+(* FR-2612-anvl-grammar-010 (owner priority, form settled 2026-12-22). A
+   counted blob is "@", an optional tag, "#", the byte count, a backtick,
+   EXACTLY that many bytes of any value (backticks, NUL and LF included),
+   then a closing backtick. Nothing may stand between the pieces. The count
+   is decimal, with no sign and no leading zero, at most 2147483647; "#0" is
+   an empty blob. EBNF cannot say "exactly blob-count bytes": blob-payload
+   is that constraint (C40), and the checker implements it as a hook. It is
+   the same tree as a plain blob with the same tag and bytes (canonical L1).
+   Lines at 8105eb13 (not f1eadcf): parser.c:1455-1461 sends "#" after "@"
+   or "@tag" to parse_counted_blob, parser.c:1831-1884; the payload is
+   skipped by skip_counted_payload, parser.c:1810-1827. *)
+counted-blob      ::= "@" blob-tag? "#" blob-count "`" blob-payload "`"
+blob-count        ::= "0" | [1-9] [0-9]{0,9}
+blob-payload      ::= ANY*                 (* exactly blob-count bytes: C40 *)
 
 (* parser.c:1468-1513. Bare word: a start byte then bare-parts. Longest match:
    it ends at the first byte that is not a bare-part; "@" or backtick
@@ -690,10 +707,12 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       (array/tuple element, after "[" or ",") "//" and "/*" ARE comments.
  C21  String: unterminated 5002 ANVL_ERR_PARSER_UNTERMINATED_STRING, position
       EOF. "\" at EOF too.
- C22  Blob: "@" followed by a non-identifier-start (including backtick, space,
-      digit): 4019 ANVL_ERR_PARSER_INVALID_BLOB_TAG at the byte after "@";
-      "@tag" not followed by a backtick (space, EOF, ';', '-', '.', or a tag
-      longer than 31 bytes) 5005 ANVL_ERR_PARSER_EXPECTED_BACKTICK; no closing
+ C22  Blob: "@" followed by a non-identifier-start other than "#" (including
+      backtick, space, digit): 4019 ANVL_ERR_PARSER_INVALID_BLOB_TAG at the
+      byte after "@"; "@tag" not followed by a backtick or "#" (space, EOF,
+      ';', '-', '.', or a tag longer than 31 bytes) 5005
+      ANVL_ERR_PARSER_EXPECTED_BACKTICK; "@#" and "@tag#" start a counted
+      blob (C40); no closing
       backtick 5003 ANVL_ERR_PARSER_UNTERMINATED_BLOB, position EOF. A tag of
       exactly 31 bytes is fine. A keyword is a fine tag. A value fragment is
       the same (C37).
@@ -809,4 +828,46 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       1:6). Nesting depth is counted from the fragment (C17). The number,
       string, bare and collection rules are those of a document (C16,
       C18-C23), and so are the object body rules (C11, C14, C15).
+
+ --- Counted blobs (FR-2612-anvl-grammar-010) ----------------------------------
+ C40  Counted blob ("x := @png#5`ab`cd`;", "x := @#0``;"). Form settled
+      2026-12-22 by the Grammarian and the Engineer, at the owner's priority.
+      Every code is category 4 (SYNTAX), in a document and in a fragment.
+      (a) After "#" a digit is required, and "0" must stand alone: "@png#",
+          "@png#x", "@png#-1", "@png#+1", "@png#012" give 5013
+          ANVL_ERR_PARSER_INVALID_BLOB_COUNT at the byte after "#".
+      (b) A count above 2147483647, or of more than 10 digits, gives 5014
+          ANVL_ERR_PARSER_BLOB_COUNT_TOO_LARGE at the first digit. The cap is
+          the same in every variant: Java, .NET and JS byte buffers stop near
+          2^31-1 (port parity).
+      (c) The byte after the digits must be a backtick. EOF, a space, a
+          newline, a comment or any other byte gives 5005
+          ANVL_ERR_PARSER_EXPECTED_BACKTICK at that byte, as after "@tag".
+      (d) If fewer than count+1 bytes follow the opening backtick (the payload
+          and its closing backtick do not fit), the error is 5015
+          ANVL_ERR_PARSER_BLOB_COUNT_PAST_END at the opening backtick.
+      (e) If they fit but the byte after the payload is not a backtick, the
+          error is 5016 ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH at that byte.
+          "x := @png#2`abc`;" is 5016 at 1:13.
+      (f) Line and column: every LF inside the payload starts a new line, as
+          in a plain blob (source.c source_consume_until). After a payload
+          that holds an LF, the position equals the one after a plain blob
+          with the same payload; on the blob's own line, columns after a
+          counted blob are larger by the length of "#N" ("x:=@t#3`a b`;y:=;"
+          is 2003 at 1:17, "x:=@t`a b`;y:=;" at 1:15). Spans are byte
+          offsets.
+      (g) Valid wherever a plain blob is: statement values, object fields
+          (both forms), array and tuple elements, value fragments (C37) and
+          AMP. Attribute values refuse every blob, counted or not: 2006 (C07).
+      (h) The same tree as a plain blob with the same tag and bytes
+          (canonical.md L1). The dump prints the bytes in hex and does not
+          show which form was used.
+      (i) Writer: anvil_writer_blob still refuses content that holds a
+          backtick (ANVIL_WRITER_ERR_INVALID_BLOB). anvil_writer_blob_counted
+          always writes the counted form ("@#N" for a NULL or empty tag) and
+          refuses a bad tag or a length over 2147483647. The builder is
+          unchanged: anvil_builder_blob still refuses a backtick, so the
+          builder only emits plain blobs. The schema writes an extra's blob
+          in the counted form only when it holds a backtick, so it reads back
+          as the same value (canonical.md section 2, rule 7).
 *)
