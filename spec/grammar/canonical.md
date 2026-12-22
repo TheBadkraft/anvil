@@ -68,6 +68,7 @@ displays the text sees the change.
 | `1.50` -> `1.5` | `text="1.50"` vs `text="1.5"`; both `kind=float f64=0x3ff8000000000000` |
 | `1E3` -> `1e3` | `text` differs; both `kind=float f64=0x408f400000000000` |
 | `1e+3` -> `1e3` | `text` differs; same `f64` |
+| `1e-7` -> `1e-07` (the writer's spelling, section 2 rule 8) | `text` differs; both `kind=float f64=0x3e7ad7f29abcaf48` |
 | `007` -> `7` | `text="007"` vs `"7"`; both `kind=integer i64=7` |
 | `-0` -> `0` | `text` differs; both `kind=integer i64=0` |
 | String escape written as `\t` (backslash, t) -> a raw TAB byte | `text` differs (the escape is kept as written); `decoded="a<TAB>b"` for both. `\n`, `\r`, `\\`, `\"` behave the same way |
@@ -113,7 +114,9 @@ layout. Rules:
 8. Numbers: an integer is written in decimal. A double goes through `wg_format_double` (`src/writer/grammar.c:257`): `%.15g`,
    then 16, then 17 digits, the first that reads back to the same double. So `0.3` is `0.3`, `0.1+0.2` is
    `0.30000000000000004`, and large or small ones use C's exponent form (`1e+15`, `1e-05`, `1e+21`, `1e+308`,
-   `9.223372036854776e+18`). **An integral double keeps `.0`** when the `%g` text has no `.` and no exponent: `1.0`, `10.0`,
+   `9.223372036854776e+18`). The exponent always has a sign and at least two digits: `1e-07`, `5e-05`, `1e+21`, never
+   `1e-7` or `1e21`. A hand-written `1e-7` is the same double (L2).
+   **An integral double keeps `.0`** when the `%g` text has no `.` and no exponent: `1.0`, `10.0`,
    `100.0`, `1000000.0`, `-1.0`, `-25000000000.0`, `9007199254740992.0`, and `-0.0` with its sign (writer fix W6,
    BR-2612-anvl-writer-001, merged in 25d3915). NaN and the infinities are refused. (Corpus:
    `conformance/cases/writer/scalars/double_*.wscript.dump`, `conformance/cases/writer/blockform/value_double.wscript.dump`.)
@@ -225,10 +228,10 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H15 | `x:=@`abc`;` | error **4019** at 1:5 | `@` followed directly by a backtick is not an untagged blob; write the bare backtick pair, or give a tag (`x:=@t`abc`;` is ok). `x:=@ `a`;` is 4019 too; `x:=@t\n`a`;` is 5005. A value fragment is the same since BR-2612-anvl-parser-001: `@`abc`` is 4019 at 1:2 |
 | H16 | `x:=a@b;`, ``x:=a`b`;``, `x:=1@t`b`;` | error **4021** at 1:5 | A bare word or number run into `@` or a backtick is an error, not a terminator. Put a `,` or `;` before it |
 | H17 | `x:=//host/share;` | ok: BARE `//host/share` | After `:=` a `//` is not a comment (C13). Inside a collection `//` **is** a comment: `x:=[//host/share];` is 3008 at 1:19 (the comment eats `];`), and `x:=[//host/share\n,1];` is 2003 at 2:1 |
-| H18 | `x:=[];` | error **4009** | Empty array |
-| H19 | `x:=();` | error **3012** | Empty tuple |
-| H20 | `x:=(1);`, `x:=(1,);` | error **3013** | A tuple needs two elements. `x:=[1];` (one-element array) is ok |
-| H21 | `x:={};`, `x{};` | error **3010** | Empty object (block form too) |
+| H18 | `x:=[];` | error **4009** | Empty array. Write `x:=null;` (O17). Allowing `[]` is parked as FR-2612-anvl-grammar-003, after the .NET port |
+| H19 | `x:=();` | error **3012** | Empty tuple. By design: a tuple has at least two elements (owner ruling O17) |
+| H20 | `x:=(1);`, `x:=(1,);` | error **3013** | A tuple needs two elements (owner ruling O17). `x:=[1];` (one-element array) is ok |
+| H21 | `x:={};`, `x{};` | error **3010** | Empty object (block form too). Write `x:=null;` (O17). Allowing `{}` is parked with `[]` (FR-2612-anvl-grammar-003) |
 | H22 | `x:=[1,,2];`, `x:=(1,,2);` | error **2003** at 1:7, error **4007** at 1:7 | An empty slot: array 2003, tuple 4007 |
 | H23 | `x:=a"b";` | error **4017** at 1:5 | A bare word stops at `"`; the string is not a continuation |
 | H24 | `x:={a:b:={c:=1;};};` | error **4022** at 1:7 | Only a top-level statement may have a base |
@@ -253,7 +256,10 @@ kind. The exception is text that would read back as a number, bool or null: `x:=
 **House convention for optional properties** (owner, 2026-12-20): "`null` is a valid value for *any* statement. In the event
 of an optional value in a model, always opt to include the property: `optional := null;`. This ensures that a reader knows the
 property is there and won't inadvertently miss it." `x:=null;` parses at the top level, nested in an object
-(`m:={optional:=null;};`) and in AMP (`#!amp` then `optional:=null;`), each read as `type=NULL`.
+(`m:={optional:=null;};`) and in AMP (`#!amp` then `optional:=null;`), each read as `type=NULL`. The owner reconfirmed this
+convention on 2026-12-22 (README.md O17). The same `null` is also how to write an empty collection: `tags := null;`, not `[]` or
+`{}`, which are errors until FR-2612-anvl-grammar-003 (parked until after the .NET port) allows them. A tuple always has at
+least two elements.
 
 Decide in this order:
 

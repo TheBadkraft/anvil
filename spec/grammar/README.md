@@ -129,8 +129,8 @@ Line numbers are those of `f1eadcf`.
 | C12 | base rules (4022, 4020 syntax category 4, 2001; 4051/4050/4052 resolver, 4020 resolver category 5) | pf:942-961, 991-994; resolver.c | `coverage/errors/inherit_from_object_ok.anvl`, `grammar/doc_inherit_chain.anvl` | `grammar/coll_object_inherit.anvl` (4022), `grammar/doc_inherit_to_scalar.anvl` (4020, category 4), `coverage/errors/inherit_from_scalar.anvl` (4020, category 5, at the base name), `coverage/errors/inherit_unknown_base.anvl` (4051), `coverage/errors/inherit_cycle.anvl` (4050), `coverage/errors/inherit_from_anonymous.anvl` (4052), `grammar/doc_inherit_missing.anvl` (4051), `grammar/doc_inherit_cycle.anvl` (4050) | `y : x := \n{...}` (value on next line, 4020): **GAP G1** |
 | C13 | value starts on the `:=` line (2003 / 4017) | pf:985 | - | **no case** | **GAP G1** |
 | C14 | `;` on the value's line (4017, 3004, 2002, 2003) | pf:1161-1166, 1032-1036, 268-287 | `coverage/numbers/bound_tab.anvl` | `grammar/doc_no_semicolon.anvl`, `grammar/doc_comment_in_value.anvl`, `grammar/doc_block_no_semicolon.anvl`, `grammar/bare_star.anvl` (4017); `grammar/coll_object_trailing_comma.anvl`, `coverage/errors/object_trailing_comma_after_semicolon.anvl` (3004) | `x := 1` then LF then `;`: **GAP G7** |
-| C15 | objects (3010, 3003) | pf:864-898 | - | `grammar/coll_object_empty.anvl` (3010), `coverage/errors/object_unclosed_eof.anvl` (3003) | |
-| C16 | collections (4009, 3012, 3013, 4007, 3007, 4006, 3008, 3009, 2003) | pf:1572-1641 | rows 33-34 | `grammar/coll_array_empty.anvl`, `grammar/coll_tuple_empty.anvl`, `grammar/coll_tuple_one.anvl`, `coverage/errors/array_empty_element.anvl` (2003), `coverage/errors/tuple_unclosed_in_array.anvl` (3008), `unit/body_amp_L430.anvl` (3008) | |
+| C15 | objects (3010, 3003) | pf:864-898 | - | `grammar/coll_object_empty.anvl` (3010), `coverage/errors/object_unclosed_eof.anvl` (3003) | O17: `{}` is parked as FR-2612-anvl-grammar-003 |
+| C16 | collections (4009, 3012, 3013, 4007, 3007, 4006, 3008, 3009, 2003) | pf:1572-1641 | rows 33-34 | `grammar/coll_array_empty.anvl`, `grammar/coll_tuple_empty.anvl`, `grammar/coll_tuple_one.anvl`, `coverage/errors/array_empty_element.anvl` (2003), `coverage/errors/tuple_unclosed_in_array.anvl` (3008), `unit/body_amp_L430.anvl` (3008) | O17: a tuple has at least two elements; `[]` is parked as FR-2612-anvl-grammar-003 |
 | C17 | nesting limit 256 (4023) | pf:851, 1655; anvil_builder.h:55 | `nesting_limit/array_256.anvl`, `nesting_limit/tuple_256.anvl`, `nesting_limit/object_256.anvl`, `nesting_limit/block_256.anvl`, `nesting_limit/mixed_256.anvl`, `nesting_limit/fragment_array_256.frag` | `nesting_limit/array_257.anvl`, `tuple_257.anvl`, `object_257.anvl`, `block_257.anvl`, `mixed_257.anvl`, `fragment_*_257.frag` (4023) | well covered |
 | C18 | number rules (2003, 5008, 5009, bare fallbacks; `.5` is bare, not 2003) | pf:1258-1350 | `grammar/num_*` (248 cases), `coverage/numbers/bound_*` | see row 28; `coverage/numbers/dot_no_digits_error.anvl` (5009), `exp_no_digits_error.anvl` (5008) | thorough |
 | C19 | reserved literal longest match | pf:1232-1235 | `coverage/errors/null_bool_values.anvl` | - | `true-`, `true.x`, `true"x"`: **GAP G10** |
@@ -212,9 +212,9 @@ For every ticket that touches the grammar (bug fix, enhancement or feature):
 4. Update the cited parser line numbers (`pf:`, `sf:`, `df:` and the `file:line` citations in `anvl.ebnf`) when they move.
 5. The ports (anvil.js, anvil.py, anvil.java) inherit every new case through the shared conformance corpus.
 
-## 9. Owner decisions (2026-12-20; O16 2026-12-21)
+## 9. Owner decisions (2026-12-20; O16 2026-12-21; O17 2026-12-22)
 
-The owner ruled on all fifteen items of the first review (O1-O15), and on O16 a day later, through the Engineer, under "we provide the primitives, not the policy": ANVL is not
+The owner ruled on all fifteen items of the first review (O1-O15), on O16 a day later, and on O17 the day after, through the Engineer, under "we provide the primitives, not the policy": ANVL is not
 fragile, and garbage in gives garbage out. The grammar encodes what the parser does; where a decision changes the parser, the
 grammar changes in the same branch as the fix (section 8).
 
@@ -236,3 +236,4 @@ grammar changes in the same branch as the fix (section 8).
 | O14 | A value fragment accepted a keyword word glued to a bracket (`include[1]`) as the collection | **Done** (c481bec): 4018 as in a document (C38) |
 | O15 | A value fragment never ran the header scan (`#!asl` accepted, a bad shebang 2003) | **Done** (c481bec): 2011, 2012, 2004, 2005 as in a document (C35) |
 | O16 | A comment before the shebang is 2005 (2026-12-21) | Kept as an owner ruling: the shebang comes first; header comments go after it, and a document without a shebang may start with comments (C03). BR-2612-anvl-parser-004 closed as won't-fix; the 2005 message now says "Shebang must come first; put comments after it" (FR-2612-anvl-parser-001, 05f8ac0) |
+| O17 | Empty collections are errors (`[]` 4009, `{}` 3010, `()` 3012, `(n)` 3013), intent audit item 3 (2026-12-22) | Owner ruling: a tuple has at least two elements, so `()` and `(n)` stay errors by design (C16), and an optional property is written `name := null;`, never dropped. Allowing `[]` and `{}` was delegated to the Grammarian and the Engineer, who approved it for after the .NET port: FR-2612-anvl-grammar-003, parked, depends on FR-2612-anvl-net-007. Until then the grammar keeps 4009 and 3010 (C15, C16) |

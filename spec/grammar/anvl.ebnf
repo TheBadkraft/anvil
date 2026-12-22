@@ -591,6 +591,9 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
  C15  Objects: "{}" -> 3010 ANVL_ERR_PARSER_EMPTY_OBJECT_NOT_ALLOWED (at "}");
       EOF before "}" -> 3003 ANVL_ERR_PARSER_EXPECTED_OBJECT_CLOSE;
       no statements are separated by "," (4017 / 3004 as C14).
+      OWNER (2026-12-22, README.md O17): "nothing here" is written null
+      ("x := null;"). Allowing "{}" is approved for after the .NET port
+      (FR-2612-anvl-grammar-003, parked); until it lands "{}" stays 3010.
  C33  Nested statement start (parser.c:293-316 statement_start_error), when
       the byte at a statement start is not identifier-start:
         ';' ',' ':' '=' ')' ']'      -> 3001 ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD
@@ -605,7 +608,11 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       ';'.
 
  --- Collections ---------------------------------------------------------------
- C16  Array "[]" 4009 ANVL_ERR_PARSER_ARRAY_CANNOT_BE_EMPTY; tuple "()" 3012
+ C16  OWNER RULING (2026-12-22, README.md O17): a tuple has at least two
+      elements; "()" and "(n)" are errors by design. "[]" stays 4009 until
+      FR-2612-anvl-grammar-003 (parked until after the .NET port) allows it,
+      as C15 says for "{}".
+      Array "[]" 4009 ANVL_ERR_PARSER_ARRAY_CANNOT_BE_EMPTY; tuple "()" 3012
       ANVL_ERR_PARSER_EMPTY_TUPLE_NOT_ALLOWED; tuple with one element, with or
       without a trailing comma, 3013 ANVL_ERR_PARSER_TUPLE_TOO_FEW_ELEMENTS
       (at the ")"). An empty tuple slot "(1,,2)" "(,1)" 4007
