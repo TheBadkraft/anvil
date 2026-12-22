@@ -281,7 +281,12 @@ identifier-nk     ::= identifier - keyword                      (* "nk" = not ke
 keyword           ::= ( "include" | "import" | "vars" | "true" | "false" | "null" ) !identifier-part
                       (* include/constants.h:113-125; source.c:36-38; exact
                          whole-word, case-sensitive match (source.c:862): the
-                         guard keeps "includes" and "nullable" identifiers. *)
+                         guard keeps "includes" and "nullable" identifiers.
+                         "import" and "vars" have no feature yet: they are
+                         reserved ahead of AnvilScript (constants.h:106-111;
+                         FR-2610-anvl-asl-017), so a name chosen today does
+                         not break later. OWNER RULING 2026-12-22, README.md
+                         O19: they stay reserved. *)
 
 (* parser.c:850-902 parse_statement_list. "{" S, then one or more nested
    statements, then "}". Empty is 3010 (C15). The statements consume their
@@ -516,6 +521,10 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
         ANVL_ERR_PARSER_EXPECTED_ASSIGN (order is name, base, attributes).
       Attribute values are never errors for a malformed NUMBER: "@[k=1.]",
       "@[k=1e]" and "@[k=-]" are accepted (decode falls back to BARE).
+      OWNER RULING (2026-12-22, README.md O19): kept as is, although the
+      same text is 5009/5008 as a statement value (C18). Making it an error
+      would break documents that parse today, and accepting "x := 1.;"
+      instead would propagate a typo as a number (O18).
  C08  Comments are skipped (S) before and after the key and around "=" and
       "," but NOT inside attr-raw: "@[k=//v\n]" skips the comment after "=",
       leaving an empty value, i.e. a FLAG; "@[k=a//b]" keeps "a//b". An
@@ -545,9 +554,11 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
  --- Names, bases, statements ------------------------------------------------
  C10  A statement name, nested field name, or base that is a keyword:
       4003 ANVL_ERR_PARSER_IDENTIFIER_IS_KEYWORD (after the word; "Include",
-      "vars2", "includes" are fine). A name start that is not identifier-start
-      at top level: 2001 ANVL_ERR_PARSER_EXPECTED_IDENTIFIER (stray ';', '}',
-      digit, '-', non-ASCII byte, BOM, an anonymous top-level "{ ... };").
+      "vars2", "includes" are fine). "import" and "vars" are reserved ahead
+      of AnvilScript (O19; keyword production). A name start that is not
+      identifier-start at top level: 2001
+      ANVL_ERR_PARSER_EXPECTED_IDENTIFIER (stray ';', '}', digit, '-',
+      non-ASCII byte, BOM, an anonymous top-level "{ ... };").
       See C33 for the nested forms.
  C11  Duplicate name inside ONE object body, any depth, either form: 4001
       ANVL_ERR_PARSER_DUPLICATE_FIELD_IN_OBJECT at the repeated name

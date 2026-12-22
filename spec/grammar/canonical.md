@@ -242,6 +242,8 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H29 | `x:=True;`, `x:=Null;` | ok, but **BARE** `"True"`, `"Null"` | Reserved literals are lower-case only; case-sensitive by design (owner ruling O18) |
 | H30 | `x:=1_000;` | ok, but **BARE** `"1_000"`, not a number | No digit separators (owner ruling O18). Write `1000` |
 | H31 | `x@[a]@[b]:=1;` | error **4011** at 1:6 | One attribute block per statement (owner ruling O18). Write `x@[a,b]:=1;`, one key per line if needed; a module header may have several blocks |
+| H32 | `vars:=1;`, `import:=1;`, `mode:=import;` | error **4003** at 1:5 / 1:7, error **4018** at 1:13 | Reserved for AnvilScript (owner ruling O19). Pick another name, or quote the value: `mode:="import";` |
+| H33 | `x@[k=1.]:=1;` | ok, `k` is `raw="1."`, decoded as **BARE** (C07) | An attribute value never fails as a malformed number, while `x:=1.;` is **5009** (owner ruling O19). Write `1.0` or `1` |
 
 ## 5. Choosing the most efficient spelling
 
