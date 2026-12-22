@@ -256,9 +256,13 @@ anvil_writer_err_code wg_check_blob_counted(const char *tag, const char *data, s
       return ANVIL_WRITER_ERR_INVALID_ARGUMENT;
    }
    bool tagged = tag && *tag;
-   // the cast keeps the comparison meaningful where size_t is 32 bits
-   if ((tagged && !valid_identifier(tag, BLOB_TAG_MAX)) || (uint64_t)length > ANVL_COUNTED_BLOB_MAX) {
+
+   if (tagged && !valid_identifier(tag, BLOB_TAG_MAX)) {
       return ANVIL_WRITER_ERR_INVALID_BLOB;
+   }
+   // the cast keeps the comparison meaningful where size_t is 32 bits
+   if ((uint64_t)length > ANVL_COUNTED_BLOB_MAX) {
+      return ANVIL_WRITER_ERR_BLOB_TOO_LARGE;
    }
    return ANVIL_WRITER_OK;
 }

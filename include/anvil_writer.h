@@ -151,7 +151,7 @@ bool anvil_writer_blob(anvil_writer w, const char *tag, const char *data, size_t
  * @brief Counted blob `@tag#N`<N bytes>``: the length is written first, so the content may hold any byte, backticks,
  * NUL and line feeds included. Always writes the counted form (anvil_writer_blob never does). `tag` is NULL/empty for the
  * untagged form `@#N`<N bytes>``, else an identifier of at most 31 chars. `length` 0 writes `#0```. Fails with
- * ANVIL_WRITER_ERR_INVALID_BLOB for a bad tag or a length over 2147483647, and ANVIL_WRITER_ERR_INVALID_ARGUMENT for
+ * ANVIL_WRITER_ERR_INVALID_BLOB for a bad tag (as anvil_writer_blob), ANVIL_WRITER_ERR_BLOB_TOO_LARGE for a length over 2147483647, and ANVIL_WRITER_ERR_INVALID_ARGUMENT for
  * NULL data with a nonzero length. Valid wherever anvil_writer_blob is.
  */
 bool anvil_writer_blob_counted(anvil_writer w, const char *tag, const char *data, size_t length);

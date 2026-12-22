@@ -67,7 +67,7 @@ Tests: CB13 (48 MiB payload with LFs and backticks, line count after it, bytes i
 
 - `anvil_writer_blob` is unchanged and refuses a backtick (`ANVIL_WRITER_ERR_INVALID_BLOB`).
 - New `anvil_writer_blob_counted(w, tag, data, length)`: always the counted form; NULL or empty tag is untagged; refuses a bad
-  tag or `length > 2147483647` with `ANVIL_WRITER_ERR_INVALID_BLOB` (reused: no new writer code), NULL data with a length with
+  tag with `ANVIL_WRITER_ERR_INVALID_BLOB` (as `anvil_writer_blob`), `length > 2147483647` with the new `ANVIL_WRITER_ERR_BLOB_TOO_LARGE` (25, appended), NULL data with a length with
   `ANVIL_WRITER_ERR_INVALID_ARGUMENT`. In the public header, `Writer.blob_counted` (vtable slot appended), `libanvil.exports`
   (`anvil_*` already global; `check-exports` passes).
 - The schema's text of an extra whose blob holds a backtick is the counted form, so it reads back as the same value.
