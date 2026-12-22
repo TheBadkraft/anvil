@@ -222,7 +222,8 @@ static char *value_source_text(anvil_value v, size_t *out_len) {
    }
    size_t blen = anvil_value_get_bytes(v, NULL, 0);
    size_t tlen = t == ANVIL_VALUE_BLOB ? anvil_value_get_blob_tag(v, NULL, 0) : 0;
-   char *out = Allocator.alloc(blen + tlen + 4);
+   // room for the longest header, `@tag#2147483647``, then the content, a closing quote and a NUL
+   char *out = Allocator.alloc(blen + tlen + 20);
    if (!out) {
       return NULL;
    }
@@ -232,8 +233,26 @@ static char *value_source_text(anvil_value v, size_t *out_len) {
       anvil_value_get_blob_tag(v, out + at, tlen + 1);
       at += tlen;
    }
+   // A blob whose bytes hold a backtick has no plain form: it is written counted, `@tag#N`<N bytes>``, so the text
+   // reads back as the same value (FR-2612-anvl-grammar-010). The count of an untagged blob needs its '@'.
+   bool counted = false;
+   if (t == ANVIL_VALUE_BLOB && blen > 0) {
+      anvil_value_get_bytes(v, out + at + 16, blen);
+      counted = memchr(out + at + 16, '`', blen) != NULL;
+   }
+   if (counted) {
+      if (!tlen) {
+         out[at++] = '@';
+      }
+      at += (size_t)snprintf(out + at, 16, "#%zu", blen);
+   }
    out[at++] = t == ANVIL_VALUE_BLOB ? '`' : '"';
-   anvil_value_get_bytes(v, out + at, blen);
+   if (counted) {
+      // the content was read ahead, past the longest header: move it into place
+      memmove(out + at, out + (tlen ? tlen + 1 : 0) + 16, blen);
+   } else {
+      anvil_value_get_bytes(v, out + at, blen);
+   }
    at += blen;
    out[at++] = t == ANVIL_VALUE_BLOB ? '`' : '"';
    out[at] = '\0';
