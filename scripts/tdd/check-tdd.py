@@ -1280,6 +1280,37 @@ class SetupError(Exception):
     """The checker cannot measure here (a missing pin or suite input): no verdict, exit 2."""
 
 
+def enabling_size(repo, adapter, base, sha):
+    """What an enabling GREEN's size limit counts: (changed lines, binary files, gitlinks). Every changed line of every non-test file counts
+    (not only the adapter's product paths), a long line counts max(1, ceil(characters / 120)), and a rename is an add plus a delete.
+    A binary file and a gitlink (a submodule pin) are listed, not counted: the judge refuses both."""
+    binary, gitlinks = [], []
+    for ln in git(repo, "diff", "--raw", "--no-renames", "--no-ext-diff", base, sha).splitlines():
+        meta, _, path = ln.partition("\t")
+        if "160000" in meta.lstrip(":").split()[:2]:
+            gitlinks.append(path)
+    for ln in git(repo, "diff", "--numstat", "--no-renames", "--no-ext-diff", base, sha).splitlines():
+        a, d, path = (ln.split("\t") + ["", "", ""])[:3]
+        if a == "-" and d == "-" and path not in gitlinks:
+            binary.append(path)
+    lines, in_header, skip, old = 0, False, True, ""
+    for ln in git(repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha).split("\n"):
+        if ln.startswith("diff --git "):
+            in_header, skip, old = True, True, ""
+        elif in_header:  # the header ends at the first hunk; content lines of a hunk may start with --- or +++
+            if ln.startswith("--- "):
+                old = ln[4:].split("	")[0]
+            elif ln.startswith("+++ "):
+                new = ln[4:].split("	")[0]
+                path = (old if new == "/dev/null" else new)[2:]
+                skip = adapter.is_test(path) or path in gitlinks
+            elif ln.startswith("@@"):
+                in_header = False
+        elif ln.startswith(("+", "-")) and not skip:
+            lines += max(1, -(-(len(ln) - 1) // 120))
+    return lines, binary, gitlinks
+
+
 def commit_facts(repo, adapter, sha, parent):
     base = parent if parent else git(repo, "hash-object", "-t", "tree", "/dev/null").strip()  # the empty tree
     files = [f for f in git(repo, "diff", "--name-only", "--no-renames", base, sha).splitlines() if f]
@@ -1295,12 +1326,13 @@ def commit_facts(repo, adapter, sha, parent):
         if lines == 0:
             lines = 1  # a gitlink or binary change
     msg = git(repo, "log", "-1", "--format=%B", sha)
+    size = enabling_size(repo, adapter, base, sha) if parse_enabling(msg)["declared"] else (0, [], [])
     named = []
     named = parse_tests_tag(msg)
     gm = GATE_TAG.search(msg)
     gate = {"path": gm.group(1) if gm else None, "exists": False, "verdict": None}
     return {"sha": sha, "test_files": test_files, "input_files": input_files, "product_files": product_files, "product_lines": lines,
-            "enabling_lines": 0, "binary_files": [], "gitlinks": [],  # STUB (RED)
+            "enabling_lines": size[0], "binary_files": size[1], "gitlinks": size[2],
             "named": named, "gate": gate, "strict_green": adapter.strict_green_tests, "adapter": adapter.name, "subject": msg.splitlines()[0] if msg else ""}
 
 
