@@ -29,7 +29,10 @@ each commit and at its parent, classifies each commit by its subject tag and che
                        cover several tests (node `file`, python `file`, gradle/JUnit `Class`, dotnet `Class`; a `Class.Method`, `file > name`
                        or `file::name` still names one test). Only a GREEN may be enabling; a stray [enabling] or no reason is a FAIL.
                        The notes and the pass record (`enabling`: commit, flip count, changed lines, reason) list each enabling GREEN.
-                       An ordinary GREEN keeps the --batch-limit (10) and --max-green-lines (150) limits unchanged.
+                       An ordinary GREEN keeps the --batch-limit (10) and --max-green-lines (150) limits, and its names. Its product lines (only what the adapter calls
+                       product, as before) are weighed as an enabling GREEN's lines are (BR-2612-anvl-tooling-010): a changed line counts max(1, ceil(characters / 120)),
+                       a rename is an add plus a delete, a bare CR is a line break (CRLF is one). A binary product file has no text lines and weighs 0 (a GREEN
+                       whose only product change is binary counts 1); the 150 limit does not see its size.
   <ticket>: PERF.      suite fully green before and after, no test file changed, and a gate record
                        [gate: path] that says fail -> pass.
   <ticket>: REFACTOR.  suite green before and after, no test file changed, the same set of tests.
@@ -1314,6 +1317,35 @@ class SetupError(Exception):
     """The checker cannot measure here (a missing pin or suite input): no verdict, exit 2."""
 
 
+def diff_weights(repo, base, sha):
+    """The weight of every changed file between base and sha: {path: weight}. Each changed line (added or deleted; a rename is an add
+    plus a delete) weighs max(1, ceil(characters / 120)), and a bare CR is a line break (a CRLF ends one line). A binary file has no
+    text lines and weighs 0. Shared by the enabling limit (every non-test file) and the ordinary GREEN limit (the adapter's product files)."""
+    weights, path, in_header, old = {}, None, False, ""
+    # Read as bytes and split on \n only: universal newlines would turn a bare CR inside a content line into a line break, and the
+    # pieces would carry no +/- prefix (hiding lines, or forging a header). Here every content line has its prefix.
+    patch = subprocess.run(["git", "-C", repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha], capture_output=True, check=True).stdout
+    for raw in patch.split(b"\n"):
+        ln = raw.decode("utf-8", "replace")
+        if ln.startswith("diff --git "):
+            in_header, path, old = True, None, ""
+        elif in_header:  # the header ends at the first hunk; content lines of a hunk may start with --- or +++
+            if ln.startswith("--- "):
+                old = ln[4:].split("	")[0]
+            elif ln.startswith("+++ "):
+                new = ln[4:].split("	")[0]
+                path = (old if new == "/dev/null" else new)[2:]
+                weights.setdefault(path, 0)
+            elif ln.startswith("@@"):
+                in_header = False
+        elif ln.startswith(("+", "-")) and path is not None:
+            pieces = ln[1:].split("\r")  # a bare CR is a line break too; a CRLF ends one line, not two
+            if len(pieces) > 1 and pieces[-1] == "":
+                pieces.pop()
+            weights[path] += sum(max(1, -(-len(p) // 120)) for p in pieces)
+    return weights
+
+
 def enabling_size(repo, adapter, base, sha):
     """What an enabling GREEN's size limit counts: (changed lines, binary files, gitlinks). Every changed line of every non-test file counts
     (not only the adapter's product paths), a long line counts max(1, ceil(characters / 120)), and a rename is an add plus a delete.
@@ -1327,28 +1359,8 @@ def enabling_size(repo, adapter, base, sha):
         a, d, path = (ln.split("\t") + ["", "", ""])[:3]
         if a == "-" and d == "-" and path not in gitlinks:
             binary.append(path)
-    lines, in_header, skip, old = 0, False, True, ""
-    # Read as bytes and split on \n only: universal newlines would turn a bare CR inside a content line into a line break, and the
-    # pieces would carry no +/- prefix (hiding lines, or forging a header). Here every content line has its prefix.
-    patch = subprocess.run(["git", "-C", repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", base, sha], capture_output=True, check=True).stdout
-    for raw in patch.split(b"\n"):
-        ln = raw.decode("utf-8", "replace")
-        if ln.startswith("diff --git "):
-            in_header, skip, old = True, True, ""
-        elif in_header:  # the header ends at the first hunk; content lines of a hunk may start with --- or +++
-            if ln.startswith("--- "):
-                old = ln[4:].split("	")[0]
-            elif ln.startswith("+++ "):
-                new = ln[4:].split("	")[0]
-                path = (old if new == "/dev/null" else new)[2:]
-                skip = adapter.is_test(path) or path in gitlinks
-            elif ln.startswith("@@"):
-                in_header = False
-        elif ln.startswith(("+", "-")) and not skip:
-            pieces = ln[1:].split("\r")  # a bare CR is a line break too; a CRLF ends one line, not two
-            if len(pieces) > 1 and pieces[-1] == "":
-                pieces.pop()
-            lines += sum(max(1, -(-len(p) // 120)) for p in pieces)
+    weights = diff_weights(repo, base, sha)
+    lines = sum(w for p, w in weights.items() if not adapter.is_test(p) and p not in gitlinks)
     return lines, binary, gitlinks
 
 
@@ -1360,12 +1372,10 @@ def commit_facts(repo, adapter, sha, parent):
     product_files = [f for f in files if adapter.is_product(f)]
     lines = 0
     if product_files:
-        for ln in git(repo, "diff", "--numstat", "--no-renames", base, sha).splitlines():
-            a, d, path = (ln.split("\t") + ["", "", ""])[:3]
-            if adapter.is_product(path):
-                lines += (int(a) if a.isdigit() else 0) + (int(d) if d.isdigit() else 0)
+        # weighed as an enabling GREEN's lines are (BR-2612-anvl-tooling-010), over the adapter's product files only
+        lines = sum(w for p, w in diff_weights(repo, base, sha).items() if adapter.is_product(p))
         if lines == 0:
-            lines = 1  # a gitlink or binary change
+            lines = 1  # a binary change (no text lines)
     msg = git(repo, "log", "-1", "--format=%B", sha)
     size = enabling_size(repo, adapter, base, sha) if parse_enabling(msg)["declared"] else (0, [], [])
     named = []
@@ -1458,7 +1468,7 @@ def main(argv=None):
     ap.add_argument("--no-compat", action="store_true", help="node: skip `npm run compat` (anvil-node's tests against anvil.js)")
     ap.add_argument("--lenient-tests", action="store_true", help="a GREEN without [tests: ...] is a note, not a FAIL (for history that predates the syntax)")
     ap.add_argument("--batch-limit", type=int, default=10, help="GREEN with no [tests:] fails when more than this many tests flip")
-    ap.add_argument("--max-green-lines", type=int, default=150, help="a GREEN whose product diff is larger than this is a batch")
+    ap.add_argument("--max-green-lines", type=int, default=150, help="an ordinary GREEN whose product diff is larger than this is a batch; a changed line counts max(1, ceil(characters / 120)), a bare CR is a line break (CRLF is one), binary files weigh 0")
     ap.add_argument("--max-enabling-lines", type=int, default=30, help="an enabling GREEN (declared [enabling], with a Reason:) whose product diff is larger than this is a batch")
     ap.add_argument("--make-var", action="append", default=[], metavar="NAME=VALUE", help="native: extra make variable, repeatable (e.g. BUILD_NUM=500)")
     ap.add_argument("--testbit", default=None, help="native: testbit checkout (default: ../testbit beside the repo, then ~/Projects/repos/testbit; not found is an error)")
