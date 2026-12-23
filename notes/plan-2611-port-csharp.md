@@ -4,9 +4,12 @@ Part of `notes/plan-2611-portable-ports.md`. Status: approved in principle (2026
 
 ## Today
 
-- `~/Projects/repos/anvil.net` (`linode:repos/anvil.net.git`): P/Invoke and vtable over `libanvil.so`, pinned at
-  native v0.13.1-rc.
-- NuGet `PackageId` is `Anvil.Net`, with `IsPackable` true. It packs only `runtimes/linux-x64/native/`.
+- **NET-R0 done, 2026-12-22.** The binding is `anvl-net-binding` (`~/Projects/repos/anvl-net-binding`,
+  `linode:repos/anvl-net-binding.git`), package and assembly `Anvil.Net.Interop`. The old remote is archived as
+  `anvil.net.pre-r0-20261222.git`. `~/Projects/repos/anvil.net` is now a fresh, empty repo for the pure C# port
+  (`Anvil.Net`), with no commits and no `vendor/anvil` yet. NET-P1 is FR-2612-anvl-net-011.
+- The binding: P/Invoke and vtable over `libanvil.so`, pinned at native v0.13.1-rc when this plan was written.
+- It packs only `runtimes/linux-x64/native/`. (Written when the `PackageId` was `Anvil.Net`; it is now `Anvil.Net.Interop`.)
 - It loads through `NativeLibrary.Load` from the assembly directory only. There's no `LD_LIBRARY_PATH` or system
   fallback (validated 2026-11-03).
 - Its xunit suite is 166 pass and 4 fail at its own pin (BR-2611-anvl-net-001).
