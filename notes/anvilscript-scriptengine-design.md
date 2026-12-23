@@ -1,5 +1,7 @@
 # AnvilScript — ScriptEngine Design
 
+> **Status 2026-12-23 (SR-2610-anvl-asl-003).** The owner answered decisions D1 to D13 of `notes/plan-2610-anvilscript-parser.md` section 10. Passages that those decisions or rows 1 to 29 of that plan's section 2 supersede are marked in place with a dated `SUPERSEDED` pointer; the original text is kept. The AST contract is now `notes/anvilscript-ast-contract.md`. The Grammarian owns the AnvilScript body grammar as EBNF. **Packaging (the `WITH_ASL` compile switch versus an add-on) is OPEN** and gates all other ASL work. Nothing here is implemented beyond what the "Implementation" section of `anvilscript-design.md` lists.
+
 This note is the concrete mechanical design for the AnvilScript runtime subsystem. It owns the structures and behavior referenced at a higher level in `notes/anvilscript-design.md`.
 
 ## Terminology
@@ -34,7 +36,7 @@ The ANVL parser never enters function bodies. When it encounters a function decl
 
 ## Shared structures
 
-The following structures are defined in `notes/anvilscript-design.md` and are used directly by the ScriptEngine:
+The following structures are defined in `notes/anvilscript-design.md` and are used directly by the ScriptEngine: **[SUPERSEDED 2026-12-23 (plan-2610 row 16; contract v1): `asl_ast_node` and its kinds are now specified in `notes/anvilscript-ast-contract.md` (literal and operator fields changed; QUALIFIED_NAME retired for MEMBER)]**
 
 - `asl_ast_kind`
 - `asl_ast_node`
@@ -54,17 +56,17 @@ The grammar is constrained to function bodies, the team already owns hand-writte
 ### Parser qualities
 
 1. **Single-pass scan to AST** — tokens consumed as the parser descends; no separate token tree.
-2. **Pratt/top-down operator precedence** for expressions.
-3. **Source span on every node** — start/end offsets relative to the body slice; combined with document base offset for absolute error reporting.
-4. **Panic-mode error recovery** — on syntax error, skip to the next statement boundary and continue.
+2. **Pratt/top-down operator precedence** for expressions. **[SUPERSEDED 2026-12-23 (plan-2610 row 19; plan 3.5): precedence climbing over seven stacked tiers; assignment is a statement, not an expression]**
+3. **Source span on every node** — start/end offsets relative to the body slice; combined with document base offset for absolute error reporting. **[SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.3): spans are pointer slices into the document buffer (a node's document offset is `span.start - span.data`); there is no `base_offset`. Spans were set on 3 of 8 kinds when this was checked; BR-2610-anvl-asl-003 completes it]**
+4. **Panic-mode error recovery** — on syntax error, skip to the next statement boundary and continue. **[SUPERSEDED 2026-12-23 (plan-2610 row 18; plan 2): resolved: first error only, like the reader. Recovery is a tooling feature, post-compiler]**
 5. **Arena allocation** — all nodes live in the module arena.
 6. **No backtracking** — LL-friendly with 1–2 token lookahead.
-7. **Minimal tokenizer** — keywords, identifiers, literals, operators, punctuation; reuses ANVL scalar-literal parsing.
+7. **Minimal tokenizer** — keywords, identifiers, literals, operators, punctuation; reuses ANVL scalar-literal parsing. **[SUPERSEDED 2026-12-23 (plan-2610 rows 20, 21; plan 3.4): no token layer was built: the parser is scannerless over bytes with one-byte lookahead; literals are spans, not built by the ANVL fragment parser]**
 8. **Clear `{`/`}` boundary** — parser begins after `{` and stops at the matching `}`.
 9. **Validation separate from parsing** — semantic checks happen later.
 10. **Testable by fragments** — can parse a single expression or statement in isolation.
 
-### Token kinds
+### Token kinds **[SUPERSEDED 2026-12-23 (plan-2610 row 20; plan 3.4): the whole `ASL_TOK_*` enum and "Minimal tokenizer" were not built; the parser stays scannerless]**
 
 ```c
 typedef enum {
@@ -86,7 +88,7 @@ typedef enum {
     ASL_TOK_BREAK,
     ASL_TOK_CONTINUE,
     ASL_TOK_RETURN,
-    ASL_TOK_FUNCTION,       // "=>" or contextual? kept for future lambdas
+    ASL_TOK_FUNCTION,       // "=>" or contextual? kept for future lambdas // SUPERSEDED 2026-12-23 (plan-2610 rows 11, 20; D7): no token layer exists; lambdas (`=>`) are parsed in the first grammar, built last (FR-2610-anvl-asl-018)
 
     // Operators
     ASL_TOK_PLUS, ASL_TOK_MINUS, ASL_TOK_STAR, ASL_TOK_SLASH, ASL_TOK_PERCENT,
@@ -116,9 +118,9 @@ Higher binding power = tighter binding. `prefix` is the power applied when the o
 | `==`, `!=` | — | 50 |
 | `&&` | — | 40 |
 | `\|\|` | — | 30 |
-| `=` assignment | — | 10 |
+| `=` assignment | — | 10 | **[SUPERSEDED 2026-12-23 (plan-2610 row 19; plan 3.5): assignment is a statement, not an expression: `a = b = c` and `y = x++` are not grammar; `()` and `.` (postfix) sit above unary]**
 
-These numbers are illustrative; the actual values can be adjusted. The parser's `expr(min_bp)` loop advances while the next token's left-binding power is >= `min_bp`.
+These numbers are illustrative; the actual values can be adjusted. The parser's `expr(min_bp)` loop advances while the next token's left-binding power is >= `min_bp`. **[SUPERSEDED 2026-12-23 (plan-2610 row 19; plan 3.5): the whole table is outdated; the real tiers are in plan 3.3]**
 
 ### Entry points
 
@@ -126,13 +128,13 @@ These numbers are illustrative; the actual values can be adjusted. The parser's 
 // Parse a complete function body into a block node.
 // 'source' is the original document; 'body' is the span inside { ... };
 // 'base_offset' is the absolute document offset of body.start.
-asl_ast_node *asl_parse_body(anvil_document doc, anvl_slice body, usize base_offset);
+asl_ast_node *asl_parse_body(anvil_document doc, anvl_slice body, usize base_offset); // SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.7): real signature: `asl_ast_node asl_parse_body(anvl_slice body, bump_allocator arena, asl_parse_error *err)`; no `doc`, no `base_offset`
 
 // Parse a single expression in isolation (useful for tests/interpolation).
-asl_ast_node *asl_parse_expression(anvil_document doc, anvl_slice expr, usize base_offset);
+asl_ast_node *asl_parse_expression(anvil_document doc, anvl_slice expr, usize base_offset); // SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.7): `asl_parse_expression(anvl_slice text, bump_allocator arena, asl_parse_error *err)`; refuses trailing input
 
 // Parse a single statement in isolation (useful for tests).
-asl_ast_node *asl_parse_statement(anvil_document doc, anvl_slice stmt, usize base_offset);
+asl_ast_node *asl_parse_statement(anvil_document doc, anvl_slice stmt, usize base_offset); // SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.7): `asl_parse_statement(anvl_slice text, bump_allocator arena, asl_parse_error *err)`; refuses trailing input
 ```
 
 ## Tokenizer details
@@ -141,11 +143,11 @@ The tokenizer operates directly on the body slice. It is intentionally small bec
 
 ### Scalar literal reuse
 
-Numeric, string, `true`, `false`, and `null` literals are recognized by the tokenizer but their value construction is delegated to the existing ANVL value-fragment parser. The tokenizer captures the source span, and the parser later asks the ANVL fragment parser to build an `anvl_value_t*` from that span.
+Numeric, string, `true`, `false`, and `null` literals are recognized by the tokenizer but their value construction is delegated to the existing ANVL value-fragment parser. The tokenizer captures the source span, and the parser later asks the ANVL fragment parser to build an `anvl_value_t*` from that span. **[SUPERSEDED 2026-12-23 (plan-2610 row 21; contract 4.2): the body parser cannot call the reader and the AST holds no `anvl_value_t`; a literal is `{ lit_kind, text span }`]**
 
 ### Interpolated strings
 
-`$"hello {name} world {1+2}"` is tokenized as a single `ASL_TOK_INTERPOLATED` token carrying the full span. The parser later expands it into `ASL_EXPR_INTERPOLATED` by scanning the span for `{`/`}` pairs and recursively parsing each embedded expression.
+`$"hello {name} world {1+2}"` is tokenized as a single `ASL_TOK_INTERPOLATED` token carrying the full span. The parser later expands it into `ASL_EXPR_INTERPOLATED` by scanning the span for `{`/`}` pairs and recursively parsing each embedded expression. **[SUPERSEDED 2026-12-23 (plan-2610 row 20; D10): there is no `ASL_TOK_INTERPOLATED`; the embedded expression is parsed with the same cursor so offsets stay absolute. A literal brace is `\{` or `\}`; an empty `{}` is a parse error]**
 
 ### Comments and whitespace
 
@@ -156,7 +158,7 @@ Numeric, string, `true`, `false`, and `null` literals are recognized by the toke
 
 ### Keyword recognition
 
-Keywords are recognized after an identifier is lexed, by table lookup. This avoids a large upfront keyword scan and keeps the tokenizer simple.
+Keywords are recognized after an identifier is lexed, by table lookup. This avoids a large upfront keyword scan and keeps the tokenizer simple. **[SUPERSEDED 2026-12-23 (owner decision D1): the keyword set refused as names in bodies is the ANVL six (`include import vars true false null`) plus `var if else for while break continue return extend`; `this`, `array`, `tuple`, `string`, `list` and `dict` are not keywords]**
 
 ## Compiler (AST -> bytecode)
 
@@ -192,7 +194,7 @@ typedef struct asl_bytecode {
 - **Expressions**: emit in postfix/operand-stack order so the VM pushes values and operators consume them.
 - **Control flow**: `if`, `while`, `for` emit jump instructions with placeholder offsets that are patched after the branch target is known.
 - **Function calls**: emit arguments, then `OP_CALL` with arity; the VM resolves the callee at runtime. Known host callbacks emit `OP_HOST_CALL`.
-- **Extension methods**: member access on a value (`xs.first_where(...)`) is compiled as a qualified call with the receiver pushed as the first argument.
+- **Extension methods**: member access on a value (`xs.first_where(...)`) is compiled as a qualified call with the receiver pushed as the first argument. **[SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): `xs.first_where(...)` is `CALL(MEMBER(xs, first_where), ...)`; the compiler decides namespace versus receiver by scope]**
 - **Varargs**: the compiler emits code to collect excess arguments into an array and bind it to the rest parameter slot.
 - **Optional parameters**: omitted arguments are filled from literal defaults stored in the constant pool during the function prologue.
 - **Variables**: local variables are referenced by slot index; globals (module-level) are referenced by name and resolved through the registry.
@@ -248,10 +250,10 @@ When the ANVL parser hands a function body to the ScriptEngine, it provides:
 
 - `body` — the source span inside `{ ... }`;
 - `params` — array of validated parameter-name slices;
-- `doc` — the source document;
-- `base_offset` — absolute document offset of `body.start`.
+- `doc` — the source document; **[SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.7): not passed; the parser takes `(body span, arena)` only]**
+- `base_offset` — absolute document offset of `body.start`. **[SUPERSEDED 2026-12-23 (plan-2610 row 23; contract 4.3): no `base_offset`: offsets come from the spans themselves]**
 
-The ScriptEngine reports errors using spans relative to the original document by adding `base_offset` to node-relative spans.
+The ScriptEngine reports errors using spans relative to the original document by adding `base_offset` to node-relative spans. **[SUPERSEDED 2026-12-23 (plan-2610 row 23; contract 4.3): a node's offset in the document is `span.start - span.data`; the error offset is bytes from the text start]**
 
 ## Dependencies on Sigma FRs
 

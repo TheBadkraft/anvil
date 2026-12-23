@@ -1,6 +1,11 @@
 # Plan 2610: the AnvilScript parser, completed
 
-**Status:** proposed, awaiting owner decisions (section 10). Design only; nothing implemented.
+**Status 2026-12-23:** the owner has answered D1 to D13 (section 10; D9 differs from the recommendation). The
+Grammarian now owns the AnvilScript body grammar as EBNF and gates ASL grammar tickets; section 3 is the input it
+formalises. **Packaging is OPEN and gates all other ASL work:** whether AnvilScript stays the `WITH_ASL` compile switch
+or becomes an add-on loaded into an existing install is not decided and is not designed here. The next step is the
+owner with the ASL Language Engineer, before any other ASL work. Design only; nothing implemented.
+**Originally:** proposed, awaiting owner decisions (section 10).
 **Author:** ANVL AnvilScript Language Engineer (`anvl-scribe.badkraft`), 2026-10-30, on main d267faa.
 **Branch:** `docs/anvilscript-parser-plan`.
 
@@ -105,7 +110,7 @@ recommended default for every one is "accept".
 | Keywords refused as names | `include import vars true false null` (lower case, whole word) | those, plus `var if else for while break continue return extend` (**D1**) |
 | Numeric | `digits(.digits)?([eE][+-]?digits)?` with a leading `-`; `5.`, `1e` are errors | same, **without** the `-` (unary operator); a number followed by an identifier character is an error, because there are no bare words in a body |
 | String | `"` ... `"`, backslash escapes, content is a span | same; the quotes are not part of the text span; escapes are not validated or decoded by the parser |
-| Blob | `@tag`...`` ` ``, tag optional, max 31 identifier characters | same (**D12**) |
+| Blob | `@tag`...`` ` ``, tag optional, max 31 identifier characters; and the counted form `@tag#N`...`` ` `` / `@#N`...`` ` `` (N raw bytes, FR-2612-anvl-grammar-010) | same, both forms (**D12**, owner 2026-12-23: counted `@#n` blobs included) |
 | Comments | `//` and `/* */`; unterminated `/*` is an error | same; unterminated is `ANVL_ERR_ASL_UNTERMINATED_BLOCK_COMMENT` |
 | Bare word | a string value | **does not exist**; a bare word is a variable reference |
 | `;` placement | must stay on the value's line | free whitespace and newlines (the Engine note says so; a body is not newline-sensitive) |
@@ -123,7 +128,8 @@ keyword      = "var" | "if" | "else" | "for" | "while" | "break" | "continue" | 
              | "include" | "import" | "vars" | "true" | "false" | "null" ;
 numeric      = digits , [ "." , digits ] , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
 string       = '"' , { any_byte_but_quote_and_backslash | "\" , any_byte } , '"' ;
-blob         = "@" , [ tag ] , "`" , { any_byte_but_backtick } , "`" ;     (* D12 *)
+blob         = "@" , [ tag ] , "`" , { any_byte_but_backtick } , "`"
+             | "@" , [ tag ] , "#" , count , "`" , { any_byte } , "`" ;   (* D12; counted: exactly count bytes, any byte *)
 comment      = "//" , { not_newline } | "/*" , { any } , "*/" ;
 ```
 
@@ -167,7 +173,7 @@ they are `ANVL_ERR_ASL_UNEXPECTED_CHARACTER`.
 | `object = "{" , { identifier , ":=" , expr , ";" } , "}"` (empty: **D4**) | `OBJECT` | FR-2610-anvl-asl-013 |
 | `interpolated = "$" , '"' , { text \| "{" , expr , "}" } , '"'` | `INTERPOLATED` (segments) | FR-2610-anvl-asl-014 |
 | `lambda = ( identifier \| "(" , [ identifier , { "," , identifier } ] , ")" ) , "=>" , ( expr \| block )` (**D7**) | `LAMBDA` | FR-2610-anvl-asl-018 |
-| module level: `extend_decl = "extend" , identifier , "{" , { function_decl } , "}"` (**D8, D9**) | `ANVL_STMT_EXTEND` at the reader layer; never an `asl_ast_node` from `asl_parse_body` | FR-2610-anvl-asl-016 |
+| module level: `extend_decl = "extend" , identifier , "{" , { function_decl } , "}" , ";"` (**D8, D9**: trailing `;`, owner 2026-12-23, differs from the recommendation) | `ANVL_STMT_EXTEND` at the reader layer; never an `asl_ast_node` from `asl_parse_body` | FR-2610-anvl-asl-016 |
 | module level: `import_decl = "import" , string , ";"` (**D8, D9**) | reader-layer statement | FR-2610-anvl-asl-017 |
 | module level: `vars_block = "vars" , "{" , { identifier , ":=" , literal , ";" } , "}" , ";"` (**D8, D9**) | reader-layer statement | FR-2610-anvl-asl-017 |
 | `function_decl` (signature) | `ANVL_STMT_FUNCTION`; body held as a span until `asl_parse_body` runs | exists |
@@ -427,7 +433,7 @@ under "Phase 2" to "Phase 4"; it stays open as the tracking ticket and depends o
 | # | Ticket | Size | Depends on | Notes |
 |---|---|---|---|---|
 | 8 | FR-2610-anvl-asl-001 numeric (decimal, exponent), string, bool, null literals **(existing)** | M | 2, 6 | `true`/`false`/`null` stop parsing as identifiers. Errors for `5.`, `1e`, `12ab`, unterminated string. |
-| 9 | FR-2610-anvl-asl-007 blob literals | S | 8, D12 | |
+| 9 | FR-2610-anvl-asl-007 blob literals | S | 8, D12 | Plain and counted (`@#n`) forms (D12). The counted form's error codes (a bad count, a short payload) are allocated by this ticket; section 8 lists only the plain-blob codes. |
 
 ### Phase 2: expressions and statements
 
@@ -460,7 +466,7 @@ Principal Engineer picks a known-good commit; kinds up to `EXPR`/`MEMBER` are fr
 | # | Ticket | Size | Depends on | Notes |
 |---|---|---|---|---|
 | 19 | FR-2610-anvl-asl-015 body keywords refused in the signature | S | 6 | `src/core/asl_parser.c` has no keyword check today. |
-| 20 | FR-2610-anvl-asl-016 `extend` declarations | M | 19, D8, D9 | Needs the dispatch hook. |
+| 20 | FR-2610-anvl-asl-016 `extend` declarations | M | 19, D8, D9 | Needs the dispatch hook. D9: `extend T { f(a) => { }; };`, the closing `}` takes a `;` like every block statement. |
 | 21 | FR-2610-anvl-asl-017 `import` and `vars` | M | 19, D8, D9 | Same hook. |
 | 22 | FR-2610-anvl-asl-018 lambdas | M | 10, 12, D7 | `LAMBDA` kind; loop context resets. |
 
@@ -548,31 +554,43 @@ token being read when the parse failed, as in the reader; for an unterminated co
 
 ## 10. Decisions needed from the owner
 
-Each has a recommended default, which the plan assumes. Tickets that depend on an unanswered decision are not
-started until it is answered.
+Each had a recommended default, which the plan assumed. **All thirteen were answered by the owner on 2026-12-23.**
+Twelve took the recommended default; **D9 differs** (the `extend` declaration takes a trailing `;`). The "Answer"
+column records each answer. The tickets that waited on a decision are unblocked by it, but all ASL work still waits on
+the open packaging question (see the status note at the top, and below the table).
 
-| # | Decision | Recommended | Affects |
-|---|---|---|---|
-| **D1** | The keyword set refused as names in bodies. | The ANVL six plus `var if else for while break continue return extend`. `this`, `array`, `tuple`, `string`, `list`, `dict` are **not** keywords (`this` is an identifier the compiler binds in extension methods; the others are namespaces). | BR-2610-anvl-asl-002, FR-2610-anvl-asl-015, M1 |
-| **D2** | Member access: one `MEMBER` node, or keep `QUALIFIED_NAME` for dotted names. | `MEMBER` only; the compiler resolves namespace versus receiver by scope. | FR-2610-anvl-asl-008, contract |
-| **D3** | `array(...)` and `tuple(...)` spellings. | Ordinary calls; no keywords, no node. | FR-2610-anvl-asl-012 |
-| **D4** | `[]` and `{}` valid in bodies though AML rejects `[]`. | Valid. Tuples still need two or more. | FR-2610-anvl-asl-012, 013 |
-| **D5** | Array elements and object-entry values: `expr` (not `value`), and a bare word is a variable, never a string. | Yes. | FR-2610-anvl-asl-012, 013 |
-| **D6** | Grammar additions beyond the design EBNF: `else if`; `simple_stmt` for `for`; the compound-assignment and `++`/`--` statements already shipped; a leading `_` in identifiers. | Accept all four. | FR-2610-anvl-asl-009, 011 |
-| **D7** | Lambdas in the first grammar. | Yes, but built last (FR-2610-anvl-asl-018); closures stay post-MVP. | FR-2610-anvl-asl-018 |
-| **D8** | Who adds the dispatch hook for the module-level `extend`, `import` and `vars` in `parse_statement` / header scan. | The Language Engineer adds a minimal `WITH_ASL` hook beside the function hook, reviewed by the Core Engineer. Alternative: file Core tickets. | FR-2610-anvl-asl-016, 017 |
-| **D9** | Module-level syntax: `extend T { f(a) => { }; }` with no trailing `;` (as the EBNF), `import "prefix:name";`, `vars { x := 1; };`. The design calls the `extend` syntax undecided. | As written. | FR-2610-anvl-asl-016, 017 |
-| **D10** | Interpolation: how to write a literal brace (recommend `\{` and `\}`, using the ordinary backslash), and whether `{}` is an error (recommend yes). | As recommended. | FR-2610-anvl-asl-014 |
-| **D11** | Tree-height bound. | 1024. A body with more than 1,023 chained terms is refused. | FR-2610-anvl-asl-019 |
-| **D12** | Blob literals as expressions. | Yes (design decision 8: AML values are first-class). | FR-2610-anvl-asl-007 |
-| **D13** | File extension: `.asl` or `.anvs`. | `.asl` for documents (implemented); `.anvs` for shipped library sources. | notes, docs |
+| # | Decision | Recommended | Affects | Answer (owner, 2026-12-23) |
+|---|---|---|---|---|
+| **D1** | The keyword set refused as names in bodies. | The ANVL six plus `var if else for while break continue return extend`. `this`, `array`, `tuple`, `string`, `list`, `dict` are **not** keywords (`this` is an identifier the compiler binds in extension methods; the others are namespaces). | BR-2610-anvl-asl-002, FR-2610-anvl-asl-015, M1 | Accepted as recommended. |
+| **D2** | Member access: one `MEMBER` node, or keep `QUALIFIED_NAME` for dotted names. | `MEMBER` only; the compiler resolves namespace versus receiver by scope. | FR-2610-anvl-asl-008, contract | Accepted: one `MEMBER` node, no `QUALIFIED_NAME` node. |
+| **D3** | `array(...)` and `tuple(...)` spellings. | Ordinary calls; no keywords, no node. | FR-2610-anvl-asl-012 | Accepted: ordinary calls. |
+| **D4** | `[]` and `{}` valid in bodies though AML rejects `[]`. | Valid. Tuples still need two or more. | FR-2610-anvl-asl-012, 013 | Accepted: `[]` and `{}` valid in bodies. AML's own empty-collection question is parked separately (FR-2612-anvl-grammar-003). |
+| **D5** | Array elements and object-entry values: `expr` (not `value`), and a bare word is a variable, never a string. | Yes. | FR-2610-anvl-asl-012, 013 | Accepted: expressions; a bare word is a variable. |
+| **D6** | Grammar additions beyond the design EBNF: `else if`; `simple_stmt` for `for`; the compound-assignment and `++`/`--` statements already shipped; a leading `_` in identifiers. | Accept all four. | FR-2610-anvl-asl-009, 011 | Accepted, all four. |
+| **D7** | Lambdas in the first grammar. | Yes, but built last (FR-2610-anvl-asl-018); closures stay post-MVP. | FR-2610-anvl-asl-018 | Accepted: lambdas in the first grammar, built last; closures post-MVP. |
+| **D8** | Who adds the dispatch hook for the module-level `extend`, `import` and `vars` in `parse_statement` / header scan. | The Language Engineer adds a minimal `WITH_ASL` hook beside the function hook, reviewed by the Core Engineer. Alternative: file Core tickets. | FR-2610-anvl-asl-016, 017 | Accepted: the ASL Language Engineer adds the minimal `WITH_ASL` module-level hook; the Core Engineer reviews it. |
+| **D9** | Module-level syntax: `extend T { f(a) => { }; }` with no trailing `;` (as the EBNF), `import "prefix:name";`, `vars { x := 1; };`. The design calls the `extend` syntax undecided. | As written. | FR-2610-anvl-asl-016, 017 | **DIFFERS from the recommendation.** `extend T { f(a) => { }; };` takes a trailing `;` after its closing brace, like other block statements in ANVL. `import "prefix:name";` and `vars { x := 1; };` as written. |
+| **D10** | Interpolation: how to write a literal brace (recommend `\{` and `\}`, using the ordinary backslash), and whether `{}` is an error (recommend yes). | As recommended. | FR-2610-anvl-asl-014 | Accepted: `\{` and `\}`; an empty `{}` is a parse error. |
+| **D11** | Tree-height bound. | 1024. A body with more than 1,023 chained terms is refused. | FR-2610-anvl-asl-019 | Accepted: 1024; more than 1,023 chained terms is refused. |
+| **D12** | Blob literals as expressions. | Yes (design decision 8: AML values are first-class). | FR-2610-anvl-asl-007 | Accepted: blob literals, counted `@#n` blobs included, are expressions. |
+| **D13** | File extension: `.asl` or `.anvs`. | `.asl` for documents (implemented); `.anvs` for shipped library sources. | notes, docs | Accepted: `.asl` for documents, `.anvs` for shipped library sources. |
 
-Resolved by this plan, confirm by silence: first error only, no recovery (row 18); `break`/`continue` outside a loop
+**Open: packaging (owner, 2026-12-23).** Whether AnvilScript stays the `WITH_ASL` compile switch or becomes an add-on
+loaded into an existing ANVL install is OPEN. It is the first open item and the gate for everything else in this
+plan. The owner will settle it with the new ASL Language Engineer before any other ASL work. This plan does not
+design it; every `WITH_ASL` mention below describes today's build, not a decision.
+
+**Grammar ownership (owner, 2026-12-23).** The Grammarian (a peer session) owns the AnvilScript body grammar as EBNF,
+as it does for ANVL in `spec/grammar/`, and gates ASL grammar tickets. Section 3 is the input it formalises; where the
+EBNF and section 3 differ, the Grammarian's EBNF is the grammar and this plan is corrected.
+
+Resolved by this plan, confirm by silence (**stand**, owner 2026-12-23): first error only, no recovery (row 18); `break`/`continue` outside a loop
 are parse errors (row 24); compound forms stay desugared (row 10); no token layer (row 20); literal is kind plus span
 (row 16); error codes migrate off the reader's (row 29).
 
 ## 11. What this plan changes
 
-Nothing in the code and nothing in the four design notes. Rows 1 to 29 of section 2 are applied to the notes by
-SR-2610-anvl-asl-003 after the owner answers section 10. Any AST change is recorded in `notes/anvilscript-design.md`
+Nothing in the code. Rows 1 to 29 of section 2 were applied to the four design notes by SR-2610-anvl-asl-003
+(2026-12-23, after the owner answered section 10): each superseded passage is marked in place with a dated pointer, and
+the AST contract of section 4 is published as `notes/anvilscript-ast-contract.md`. Any AST change is recorded in `notes/anvilscript-design.md`
 and the changelog by the ticket that makes it (FR-2610-anvl-asl-004 first), and named in that ticket's report.

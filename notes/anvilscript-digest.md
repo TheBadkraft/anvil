@@ -1,5 +1,7 @@
 # AnvilScript (ASL) — Digest of the Design Conversation
 
+> **Status 2026-12-23 (SR-2610-anvl-asl-003).** The owner answered decisions D1 to D13 of `notes/plan-2610-anvilscript-parser.md` section 10. Passages that those decisions or rows 1 to 29 of that plan's section 2 supersede are marked in place with a dated `SUPERSEDED` pointer; the original text is kept. The AST contract is now `notes/anvilscript-ast-contract.md`. The Grammarian owns the AnvilScript body grammar as EBNF. **Packaging (the `WITH_ASL` compile switch versus an add-on) is OPEN** and gates all other ASL work. Nothing here is implemented beyond what the "Implementation" section of `anvilscript-design.md` lists.
+
 A single-entry-point synthesis of `notes/anvilscript-design.md` (895 lines),
 `notes/anvilscript-scriptengine-design.md` (271 lines), and
 `notes/anvilscript-theoretical-sketches.md` (201 lines) — written so a reader (including a
@@ -12,7 +14,7 @@ them rather than re-deriving them.
 written against any of this.** The three docs together represent "initial design forks settled;
 remaining work is the detailed MVP specification" — i.e., the *shape* of the language and runtime
 is decided in broad strokes; a full, buildable specification still needs writing, and several
-named threads are explicitly open (see below).
+named threads are explicitly open (see below). **[SUPERSEDED 2026-12-23 (plan-2610 row 1; plan 0): outdated since the function signature parser and the body parser landed: see "Implementation" in `anvilscript-design.md` (8 node kinds, ASLAST01 to 20, ASL01 to 19). The three source docs are no longer 895, 271 and 201 lines. Status now: decisions D1 to D13 answered, the contract is published, parser work is gated by the open packaging question]**
 
 ## Why this exists, in one paragraph
 
@@ -55,8 +57,8 @@ left as a flat list:
 - **Default dialect changed from ASL to AML** — this was a real pivot from an earlier stance; ASL
   must now be declared explicitly (`#!asl` shebang or `.anvs` extension). Confirmed independent
   of the rest of the design settling; already live in `docs/dialect-ownership-matrix.md` (see
-  "Already reconciled" below).
-- Name: **AnvilScript**, abbreviated **ASL**, file extension **`.anvs`**.
+  "Already reconciled" below). **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): an ASL document is `.asl` and its dialect line is `#!asl`; `.anvs` is the name of shipped library sources only]**
+- Name: **AnvilScript**, abbreviated **ASL**, file extension **`.anvs`**. **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): extension: `.asl` for documents, `.anvs` for shipped library sources]**
 
 **Language semantics**
 - `vars { ... }` blocks are a header construct holding immutable module-global constants.
@@ -111,7 +113,7 @@ inside function bodies (`var x = 1; x = 2;`).
   a dynamic ref. Bare `foo` (no `$`) inside a function body is a plain identifier reference — the
   `$` sigil is reserved for string interpolation *inside* function bodies (see the grammar note
   below), a real, deliberate asymmetry between the ANVL top-level's dynamic-ref syntax and ASL's
-  own expression grammar.
+  own expression grammar. **[SUPERSEDED 2026-12-23 (plan-2610 row 14; plan 3.1): in a body `$` introduces `$"` and nothing else; `$foo` and `$foo(1,2,3)` are module-level reader forms, not body forms]**
 - Qualified calls: `$math.abs(-5)` (top-level) / `math.abs(-5)` (inside a body) resolve a
   namespace + function name; an unqualified call is valid whenever it's unambiguous.
 - Two real parameter-modifier forms, both real MVP features, not speculative:
@@ -121,7 +123,7 @@ inside function bodies (`var x = 1; x = 2;`).
     must be literals (compiled into the constant table).
 - Extension methods (`extend array { first_where(pred) => {...}; }`, invoked as
   `xs.first_where(...)`) are **part of MVP**, not a stretch goal — the registry needs
-  receiver-type dispatch specifically to support them.
+  receiver-type dispatch specifically to support them. **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): the syntax is decided: `extend T { f(a) => { }; };`, trailing `;`]**
 
 ### Grammar shape (see `-design.md`'s full EBNF for the exact productions)
 
@@ -133,7 +135,7 @@ values/collections as first-class expressions. Tuples require ≥2 elements (`(x
 not a tuple); arrays/tuples have both bracket and function-call spellings (`[x,y]` /
 `array(x,y)`) as pure syntactic sugar for the same value. String interpolation is
 `$"...{expr}..."`, and — the one place `$` appears inside a function body at all — is
-lexically distinct from the top-level dynamic-ref use of `$`.
+lexically distinct from the top-level dynamic-ref use of `$`. **[SUPERSEDED 2026-12-23 (plan-2610 rows 5 to 11; D2 to D7, D10): after `else if`, `simple_stmt` in `for`, lambdas (built last), `[]` and `{}` valid, array and object elements as expressions, `array(...)`/`tuple(...)` as ordinary calls (not sugar), `a.b(x)` as CALL over MEMBER. See plan section 3 and the Grammarian's EBNF]**
 
 ### Built-ins (theoretical sketch — see `-theoretical-sketches.md` for full `.anvs` source)
 
@@ -169,12 +171,12 @@ Three-stage pipeline, each stage a distinct subsystem:
 ANVL parser --(body span + params)--> Parser --(AST)--> Compiler --(bytecode)--> VM
 ```
 
-- **ANVL parser**: owns the function *signature* only, never enters `{ ... }`.
+- **ANVL parser**: owns the function *signature* only, never enters `{ ... }`. **[CONFIRMED 2026-12-23 (plan-2610 row 13; D8): the reader also owns the module-level `extend`, `import` and `vars` declarations, through a minimal `WITH_ASL` hook the ASL Language Engineer adds and the Core Engineer reviews]**
 - **AnvilScript Parser**: hand-written Pratt/recursive-descent (same style as AML/AMP), single
   pass, arena-allocated nodes, source span on every node, panic-mode recovery (skip to next
   statement boundary on syntax error), reuses the *existing* ANVL scalar-literal parser for
   literal value construction rather than re-implementing it. Entry points exist to parse a full
-  body, a lone expression, or a lone statement in isolation — deliberately fragment-testable.
+  body, a lone expression, or a lone statement in isolation — deliberately fragment-testable. **[SUPERSEDED 2026-12-23 (plan-2610 rows 18, 19, 21; plan 3.5, contract 4.7): the implementation is scannerless precedence climbing, not Pratt; error recovery does not exist (first error only); literals are `{lit_kind, span}`, built without the ANVL fragment parser]**
 - **Compiler**: single pass over the AST, AST → flat bytecode instruction stream + constant pool
   + per-instruction source spans (for error reporting without keeping the AST alive at runtime).
 - **VM**: executes the bytecode against an arena-backed operand stack (the `Stack` collection
@@ -189,7 +191,7 @@ accepting higher up-front implementation cost for faster execution, a natural pa
 once, compiled once, never walked at runtime) — this also means no tree-walk evaluator needs to
 be written or maintained at all, and the same AST can later feed tooling (a formatter, static
 analysis) independent of execution. A speculative, explicitly non-MVP "mixed model" (compile by
-default, interpret specific nodes during a debug break) is noted but not designed.
+default, interpret specific nodes during a debug break) is noted but not designed. **[SUPERSEDED 2026-12-23 (extra, beyond rows 1 to 29; design 2026-10-24): "tentative" is outdated: the bytecode VM was committed 2026-10-24 (`anvilscript-design.md`, "Tree-walk vs. bytecode")]**
 
 ### Frame & stack model
 
@@ -226,7 +228,7 @@ runtime-resolved callees, `OP_HOST_CALL` as a compile-time-known-callback optimi
 - **Three debug/trace levels**, selectable per-document (option or in-source `#debug` pragma):
   `off` (code+message only), `errors` (+ source span), `trace` (+ full call-frame stack — the
   mode a future `try-catch` would consume). Off by default; each level strictly adds cost, so the
-  common case pays nothing extra.
+  common case pays nothing extra. **[SUPERSEDED 2026-12-23 (plan-2610 row 26; plan 2): the in-source `#debug` pragma is not grammar; debug level is a document option. Deferred]**
 
 ### Compilation timing
 
@@ -304,7 +306,7 @@ it*:
    lazy-binding model are sketched, not finalized; only a `c:` resolver is described concretely.
 7. **Extension method syntax** — the `extend type { ... }` shape is a sketch ("one direction that
    fits"), explicitly not a decided syntax, even though extension methods themselves are
-   committed as an MVP feature.
+   committed as an MVP feature. **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): decided 2026-12-23: `extend T { f(a) => { }; };`. Extension methods remain an MVP feature]**
 
 ## Explicitly deferred / post-MVP (not just "unscheduled" — named and set aside on purpose)
 
@@ -325,6 +327,7 @@ it*:
 ## Where to go next
 
 - Full grammar/struct/instruction-set detail: `notes/anvilscript-design.md`.
+- The AST contract (versioned, additive-only): `notes/anvilscript-ast-contract.md`; the parser plan and the answered owner decisions: `notes/plan-2610-anvilscript-parser.md`.
 - Parser/compiler/VM mechanics, frame layout, error-reporting contract: `notes/anvilscript-scriptengine-design.md`.
 - Concrete (non-committal) `.anvs` examples for every built-in module sketched above, plus a host
   callback registration example and an `.anvlo` sketch: `notes/anvilscript-theoretical-sketches.md`.
