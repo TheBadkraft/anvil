@@ -1,8 +1,12 @@
 # AnvilScript — Theoretical Sketches
 
+> **Status 2026-12-23 (SR-2610-anvl-asl-003).** The owner answered decisions D1 to D13 of `notes/plan-2610-anvilscript-parser.md` section 10. Passages that those decisions or rows 1 to 29 of that plan's section 2 supersede are marked in place with a dated `SUPERSEDED` pointer; the original text is kept. The AST contract is now `notes/anvilscript-ast-contract.md`. The Grammarian owns the AnvilScript body grammar as EBNF. **Packaging (the `WITH_ASL` compile switch versus an add-on) is OPEN** and gates all other ASL work. Nothing here is implemented beyond what the "Implementation" section of `anvilscript-design.md` lists.
+
 This note collects concrete-but-speculative examples for AnvilScript built-ins, extension methods, host bindings, and compilation formats. Nothing here is committed; it is source material for the design in `notes/anvilscript-design.md`.
 
 ## `math.anvs`
+
+> **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the `#!anvs` line below is not a dialect line the reader knows; the implemented dialect line is `#!asl`. `.anvs` stays the extension of shipped library sources. Which dialect line a `.anvs` library carries is not decided by D13 (see the unresolved list in the SR-2610-anvl-asl-003 report).]**
 
 ```anvs
 #!anvs
@@ -32,6 +36,8 @@ The `_abs` and `_floor` functions are host callbacks registered from the C stand
 
 ## `time.anvs`
 
+> **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the `#!anvs` line: see the note under `math.anvs`.]**
+
 ```anvs
 #!anvs
 
@@ -50,6 +56,8 @@ elapsed (start) => {
 
 ## `io.anvs`
 
+> **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the `#!anvs` line: see the note under `math.anvs`.]**
+
 ```anvs
 #!anvs
 
@@ -67,6 +75,8 @@ print_line (value) => {
 `io.print` is host-dependent; it delegates to a registered callback that knows how to emit output in the current process.
 
 ## `list.anvs`
+
+> **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the `#!anvs` line: see the note under `math.anvs`.]**
 
 ```anvs
 #!anvs
@@ -101,6 +111,8 @@ at (l, index) => {
 ```
 
 ## `dict.anvs`
+
+> **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the `#!anvs` line: see the note under `math.anvs`.]**
 
 ```anvs
 #!anvs
@@ -146,7 +158,7 @@ extend array {
     any(pred) => {
         return this.first_where(pred) != null;
     };
-}
+} // SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): the closing brace takes a `;`: `};`
 
 extend string {
     starts_with(prefix) => {
@@ -155,14 +167,14 @@ extend string {
         }
         return string.slice(this, 0, string.length(prefix)) == prefix;
     };
-}
+} // SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): the closing brace takes a `;`: `};`
 ```
 
 Usage:
 
 ```anvs
 var nums = [1, 2, 3, 4];
-var has_even = nums.any(x => x % 2 == 0);
+var has_even = nums.any(x => x % 2 == 0); // CONFIRMED 2026-12-23 (plan-2610 row 11; D7): lambdas are in the first grammar, built last
 var greeting = "hello world";
 var is_hello = greeting.starts_with("hello");
 ```
@@ -197,4 +209,4 @@ AnvilScript source can be precompiled to `.anvlo` in the same way ANVL documents
 - the namespace bindings produced by `include`/`import`;
 - source-span metadata for error reporting.
 
-Loading an `.anvlo` bypasses parsing for the body AST but still requires the runtime to set up the same registry and stack state. Built-in modules can therefore ship either as `.anvs` source or as `.anvlo` compiled objects without changing how callers use them.
+Loading an `.anvlo` bypasses parsing for the body AST but still requires the runtime to set up the same registry and stack state. Built-in modules can therefore ship either as `.anvs` source or as `.anvlo` compiled objects without changing how callers use them. **[CONFIRMED 2026-12-23 (plan-2610 row 2; D13): `.anvs` for shipped library sources stands]**

@@ -1,5 +1,7 @@
 # AnvilScript (ASL) — Design & Scope
 
+> **Status 2026-12-23 (SR-2610-anvl-asl-003).** The owner answered decisions D1 to D13 of `notes/plan-2610-anvilscript-parser.md` section 10. Passages that those decisions or rows 1 to 29 of that plan's section 2 supersede are marked in place with a dated `SUPERSEDED` pointer; the original text is kept. The AST contract is now `notes/anvilscript-ast-contract.md`. The Grammarian owns the AnvilScript body grammar as EBNF. **Packaging (the `WITH_ASL` compile switch versus an add-on) is OPEN** and gates all other ASL work. Nothing here is implemented beyond what the "Implementation" section of `anvilscript-design.md` lists.
+
 ## Status
 
 A prior ASL existed once (v0.4.0-alpha: `include/asl.h`/`src/asl/asl.c`, a Pratt-style parser plus a tree-walk evaluator over a tagged-union `asl_value_t`, flat scope, control flow, external module dispatch, 25 tests — see `docs/changelog.md`'s `[v0.4.0-alpha]` entry) but predates the module-context architecture rewrite and was removed from the tree under the "legacy `_*.c` reference sources" cleanup (`d8e5984`, repo owner's own deletion). Nothing of that implementation survives to build on directly. Design started fresh from there — what ASL *is*, what problem it solves that AML/AMP deliberately don't, and what extensibility means for it (see [Decisions](#decisions)) — and implementation is now genuinely underway, in small, test-first slices. See **Implementation** below for exactly what's landed and what the honest progression ahead looks like — check it before assuming a design-doc sketch (the full EBNF, the full `asl_ast_node` enum, bytecode, etc.) already exists in code.
@@ -8,23 +10,23 @@ A prior ASL existed once (v0.4.0-alpha: `include/asl.h`/`src/asl/asl.c`, a Pratt
 
 **Landed — the ANVL-owned signature (`src/core/asl_parser.c`, always compiled, gated internally by `#if WITH_ASL`):** the full signature EBNF from this doc. Dialect gate (ASL-exclusive, loud rejection of `#!asl` itself when `WITH_ASL=0`, at header-scan time — `ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`), name + attributes (free via `parse_statement`'s existing mechanism), a parameter list of plain identifiers with optional literal defaults (any scalar — numeric/string/bool/null, reusing `parse_scalar_value`) or a trailing `[]` parameter-array marker on the last parameter only, `=>`, and a brace-depth-aware body-span capture (string/comment content doesn't miscount a `{`/`}` inside it). `anvl_asl_param_t`/`ANVL_STMT_FUNCTION`/`ANVL_VALUE_FUNCTION` are all real. Tested: `test_body_asl.c`, `ASL01`–`19`.
 
-**Landed — the real body/AST parser (`src/asl/asl_body_parser.c`, the actual ScriptEngine, file-excluded entirely when `WITH_ASL=0`):** `asl_ast_node` (`include/internal/asl_ast.h`) exists with 8 kinds — `ASL_STMT_BLOCK`, `ASL_STMT_VAR_DECL`, `ASL_STMT_ASSIGN`, `ASL_STMT_RETURN`, `ASL_EXPR_LITERAL`, `ASL_EXPR_IDENTIFIER`, `ASL_EXPR_BINARY`, `ASL_EXPR_UNARY` — enough to parse a body with `var` declarations, plain reassignment, the full arithmetic/comparison/logic expression grammar (`+ - * / %`, the compound-assignment/increment family desugared with no dedicated node kinds, `== != < > <= >=`, `&& ||`, all with correct precedence and left-associative chaining through 7 stacked tiers), prefix unary (`- ! +`, right-recursive on itself so `--x`/`!-x` chain correctly, sitting between `primary` and `multiplicative`), parenthesized grouping (`(expr)`, recursing back to the top of the expression grammar and returning the inner node directly — no node of its own), and `return`, into a real, arena-allocated tree. `asl_parse_body(body_slice, arena, &err) -> asl_ast_node` is a pure function, independent of the original document's `anvl_source` (deliberately — a lazily-compiled function body is parsed long after that source may be gone). Its own cursor (`asl_cursor_t`) is genuinely new code, not a reuse of ANVL's scanner — the two grammars share no tokens. Every binary precedence tier shares one generic left-associative loop (`asl_body_parse_binary_level`, maximal-munch over multi-character operators); both assignment forms share one tail helper (`asl_body_parse_assign_tail`). Tested: `test_asl_ast.c`, `ASLAST01`–`20`.
+**Landed — the real body/AST parser (`src/asl/asl_body_parser.c`, the actual ScriptEngine, file-excluded entirely when `WITH_ASL=0`):** `asl_ast_node` (`include/internal/asl_ast.h`) exists with 8 kinds — `ASL_STMT_BLOCK`, `ASL_STMT_VAR_DECL`, `ASL_STMT_ASSIGN`, `ASL_STMT_RETURN`, `ASL_EXPR_LITERAL`, `ASL_EXPR_IDENTIFIER`, `ASL_EXPR_BINARY`, `ASL_EXPR_UNARY` — enough to parse a body with `var` declarations, plain reassignment, the full arithmetic/comparison/logic expression grammar (`+ - * / %`, the compound-assignment/increment family desugared with no dedicated node kinds, `== != < > <= >=`, `&& ||`, all with correct precedence and left-associative chaining through 7 stacked tiers), prefix unary (`- ! +`, right-recursive on itself so `--x`/`!-x` chain correctly, sitting between `primary` and `multiplicative`), parenthesized grouping (`(expr)`, recursing back to the top of the expression grammar and returning the inner node directly — no node of its own), and `return`, into a real, arena-allocated tree. `asl_parse_body(body_slice, arena, &err) -> asl_ast_node` is a pure function, independent of the original document's `anvl_source` (deliberately — a lazily-compiled function body is parsed long after that source may be gone). Its own cursor (`asl_cursor_t`) is genuinely new code, not a reuse of ANVL's scanner — the two grammars share no tokens. Every binary precedence tier shares one generic left-associative loop (`asl_body_parse_binary_level`, maximal-munch over multi-character operators); both assignment forms share one tail helper (`asl_body_parse_assign_tail`). Tested: `test_asl_ast.c`, `ASLAST01`–`20`. **[SUPERSEDED 2026-12-23 (plan-2610 row 22; contract 4.4): the parser is independent of the `anvl_source` struct, but every name and literal is a span into the document buffer, so the buffer must outlive the tree; see `notes/anvilscript-ast-contract.md`. Also row 18: the real signature is `(body, arena, &err)`, not the Engine note's `(doc, body, base_offset)`]**
 
 **Nesting-depth limit (BR-2610-anvl-asl-001).** The two recursive productions, `( expr )` grouping and prefix unary, share one budget, `ASL_MAX_NESTING_DEPTH` (256, `include/internal/asl_ast.h`), counted in `asl_cursor_t.depth` (each `(` and each prefix operator on the current parse path is one level; siblings and later statements don't accumulate). Past it `asl_parse_body` returns NULL with the new, specific `ANVL_ERR_ASL_NESTING_TOO_DEEP` (5106). It is not `ANVL_ERR_ASL_CALL_DEPTH_EXCEEDED` (5103, a runtime call-depth code) and not `ANVL_ERR_PARSER_EXPECTED_VALUE`. No shared depth constant or error existed to reuse: native's ANVL reader has none yet (BR-2610-anvl-002, open) and `ANVIL_BUILDER_MAX_DEPTH` is the builder's emit limit. Every future recursive production (calls' argument lists, array/object/tuple literals, nested blocks of `if`/`for`/`while`) must take a level through `asl_body_enter_nesting`/`asl_body_leave_nesting`. Binary tiers and statement lists are loops, so they need none. The signature scanner's brace counting (`asl_scan_body`) is an iterative counter, not recursion.
 
 **Everything past that is not yet written.** The honest progression, in the order each piece is actually needed (each a candidate for its own small RED-first slice, not one big push):
 
-1. **Arithmetic** — **fully landed** (`ASLAST02`–`05`, `test_asl_ast.c`): `+`/`-`/`*`/`/`/`%` with correct precedence and left-associativity, plus the compound-assignment and increment/decrement family (`+=`/`-=`/`*=`/`/=`/`%=`, `++`/`--`, statement-only — not yet usable as a sub-expression like `y = x++`). `ASL_EXPR_BINARY` is real; both precedence tiers share one generic left-associative loop (`asl_body_parse_binary_level`, parameterized by operand-parser + operator set) rather than a copy per tier. Compound-assignment/increment turned out to need #6 (`ASL_STMT_ASSIGN`) as a genuine prerequisite, pulled forward — see #6's own note. Correction to an earlier claim here: `++`/`--` did *not* end up needing `ASL_STMT_EXPR` after all — both desugar directly into `ASL_STMT_ASSIGN` wrapping a synthesized `ASL_EXPR_BINARY` (`x++;` → the same tree as `x = x + 1;`), so the evaluator never needs special-casing for them. `ASL_STMT_EXPR` stays unneeded until something genuinely can't be expressed as an assignment (a bare function call statement, once #9 lands, is the likely trigger).
+1. **Arithmetic** — **fully landed** (`ASLAST02`–`05`, `test_asl_ast.c`): `+`/`-`/`*`/`/`/`%` with correct precedence and left-associativity, plus the compound-assignment and increment/decrement family (`+=`/`-=`/`*=`/`/=`/`%=`, `++`/`--`, statement-only — not yet usable as a sub-expression like `y = x++`). `ASL_EXPR_BINARY` is real; both precedence tiers share one generic left-associative loop (`asl_body_parse_binary_level`, parameterized by operand-parser + operator set) rather than a copy per tier. Compound-assignment/increment turned out to need #6 (`ASL_STMT_ASSIGN`) as a genuine prerequisite, pulled forward — see #6's own note. Correction to an earlier claim here: `++`/`--` did *not* end up needing `ASL_STMT_EXPR` after all — both desugar directly into `ASL_STMT_ASSIGN` wrapping a synthesized `ASL_EXPR_BINARY` (`x++;` → the same tree as `x = x + 1;`), so the evaluator never needs special-casing for them. `ASL_STMT_EXPR` stays unneeded until something genuinely can't be expressed as an assignment (a bare function call statement, once #9 lands, is the likely trigger). **[SUPERSEDED 2026-12-23 (plan-2610 row 15; FR-2610-anvl-asl-008): `ASL_STMT_EXPR` (`EXPR` in the contract) is needed from FR-2610-anvl-asl-008, for a call statement; `++`/`--` and compound forms stay desugared to `ASSIGN` (row 10)]**
 2. **Unary** (`-x`, `!x`, `+x`) — **fully landed** (`ASLAST07`–`08`): `ASL_EXPR_UNARY`, prefix, right-recursive on itself (not built from `asl_body_parse_binary_level` — there's no left operand to fold against, just a chain of prefixes) so `--x`/`!-x` chain correctly as `-(-(x))`/`!(-(x))`. Binds tighter than multiplicative: `asl_body_parse_unary` is now multiplicative's own operand parser, replacing bare `primary`. No interaction with the existing statement-level `++`/`--` increment/decrement forms — those are matched at statement-start, before expression parsing ever begins, so `--5` as an expression is unambiguously two chained unary minuses, never a decrement.
 3. **Comparison and logic** — **fully landed** (`ASLAST06`): `==`/`!=`/`<`/`>`/`<=`/`>=`, `&&`/`||`, four new precedence tiers (`comparison` → `equality` → `logical_and` → `logical_or`) stacked on top of additive, all sharing the same `asl_body_parse_binary_level`. Was mostly repetition as predicted, with one real generalization needed: `asl_body_parse_binary_level` only handled single-character operators before this (`+`/`-`/`*`/`/`/`%`); multi-character operators (`==`, `<=`, `&&`, etc.) needed it extended to maximal-munch matching against an ordered array of operator strings (`asl_body_match_operator`, longer forms checked first so `<=` is never mistaken for `<` with a dangling `=`) — confirmed by `ASLAST06`'s own `3 <= 4` case. `asl_body_parse_expr` (the public entry point every statement form already calls) is now `logical_or`, not `additive` — transparent to every existing caller, since the function's signature and role never changed, only what it delegates through internally.
 4. **Parenthesized grouping** (`(expr)`) — **fully landed** (`ASLAST09`–`11`): handled inside `asl_body_parse_primary`, which now forward-declares and recurses back into `asl_body_parse_expr` on seeing `(`, then expects and consumes `)` — full precedence applies again inside the parens, and the inner node is returned directly with no wrapper node of its own, so a grouped-then-regrouped literal (`((3))`) collapses straight to the bare literal. Composes with unary (`-(1 + 2)`) and with the existing precedence tiers (`(1 + 2) * 3`) with no special-casing needed anywhere else. A missing closing `)` fails cleanly (reuses `ANVL_ERR_PARSER_EXPECTED_VALUE` — no new error code; it's genuinely the same "expected a complete value here" condition), not a crash and not a silently-accepted tree — `ASLAST11`.
-5. **More literal kinds** in `asl_body_parse_expr` — string, bool, null, float — today only bare non-negative integers scan at all.
+5. **More literal kinds** in `asl_body_parse_expr` — string, bool, null, float — today only bare non-negative integers scan at all. **[SUPERSEDED 2026-12-23 (plan-2610 rows 4, 28; FR-2610-anvl-asl-001): one NUMERIC literal kind (digits, optional fraction, optional exponent, no leading `-`), plus string, bool and null; after it `true`, `false` and `null` are keywords and literals, not identifiers]**
 6. **Plain assignment** — **bare syntax landed** (`ASLAST04`, pulled forward from its original position as a prerequisite for #1's compound-assignment family): `x = expr;` (no `var`) is `ASL_STMT_ASSIGN`, sharing the `assign` union member `ASL_STMT_VAR_DECL` already uses, via one shared tail helper (`asl_body_parse_assign_tail`) for both. Declare-before-assign is confirmed (see "Variable scope and mutability" above) — the parser accepts the syntax regardless of whether `x` was actually declared; that check is still unimplemented, a name-resolution question for a later phase, not this one's.
 7. **Control flow** — `if`/`else` (`ASL_STMT_IF`) first, since it's the simplest new statement shape and everything after it leans on comparisons already existing (#3).
 8. **Loops** — `while` (`ASL_STMT_WHILE`) before `for` (`ASL_STMT_FOR`, more moving parts: init/cond/step). `break`/`continue` land alongside whichever loop needs them first.
-9. **Function calls as expressions** (`ASL_EXPR_CALL`) and **qualified names** (`math.abs`, `ASL_EXPR_QUALIFIED_NAME`) — these need at least a stubbed function registry to resolve against, not just grammar.
-10. **AML-compatible collection/object literals inside function bodies** (`ASL_EXPR_ARRAY_INIT`/`TUPLE_INIT`/`OBJECT_INIT`) and **string interpolation** (`ASL_EXPR_INTERPOLATED`, ASL-exclusive) — later; nothing upstream depends on these.
-11. **`extend` declarations** (`ASL_STMT_EXTEND`) — extension methods (`extend array { first_where(pred) => { ... }; }`, "AnvlScript built-ins" § *Extension methods* above). Deliberately last among statement kinds; meaningless before the function registry and extension-method dispatch exist. Full semantics tabled for discussion when this item is actually reached, not decided now.
+9. **Function calls as expressions** (`ASL_EXPR_CALL`) and **qualified names** (`math.abs`, `ASL_EXPR_QUALIFIED_NAME`) — these need at least a stubbed function registry to resolve against, not just grammar. **[SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): there is no `ASL_EXPR_QUALIFIED_NAME` node; `math.abs(x)` is `CALL` over `MEMBER`, and the compiler resolves namespace versus receiver by scope. Calls and member access: FR-2610-anvl-asl-008]**
+10. **AML-compatible collection/object literals inside function bodies** (`ASL_EXPR_ARRAY_INIT`/`TUPLE_INIT`/`OBJECT_INIT`) and **string interpolation** (`ASL_EXPR_INTERPOLATED`, ASL-exclusive) — later; nothing upstream depends on these. **[SUPERSEDED 2026-12-23 (plan-2610 rows 5, 6, 7; D3, D4, D5, D10): `[]` and `{}` are valid in bodies; elements and entry values are expressions (a bare word is a variable); `array(...)` and `tuple(...)` are ordinary calls, not nodes; node names are `ARRAY`, `TUPLE`, `OBJECT`, `INTERPOLATED` in the contract (the C enum prefix is set by FR-2610-anvl-asl-004). Tickets FR-2610-anvl-asl-012, 013, 014]**
+11. **`extend` declarations** (`ASL_STMT_EXTEND`) — extension methods (`extend array { first_where(pred) => { ... }; }`, "AnvlScript built-ins" § *Extension methods* above). Deliberately last among statement kinds; meaningless before the function registry and extension-method dispatch exist. Full semantics tabled for discussion when this item is actually reached, not decided now. **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D8, D9): `extend` is a module-level declaration read by the reader's hook, never a node of `asl_parse_body`; the syntax is decided: `extend T { f(a) => { }; };` with a trailing `;` after the closing brace (D9). FR-2610-anvl-asl-016]**
 
 **Past the parser entirely, still just design** (notes above, nothing started): the function registry, host callback binding, the tree-walk-vs-bytecode evaluation question (still "tentative" either way — the AST is the common IR regardless), the lazy-compile trigger wiring `function.ast`, and `anvil_call`/`anvil_function_find`'s real implementation.
 
@@ -62,24 +64,24 @@ Forks resolved during initial design conversations.
 
 1. **Purpose and scope** — ASL is an extensible, in-process scripting DSL that rides the coattails of the C-family (C, C++, C#, Java). It provides domain-specific built-in functions, operators, and user-defined functions that can be called from `#!asl` scripts and from host language runtimes (C#, C++, Python, etc.) in the same process. It is *not* primarily an AML generator, though generating AML is one valid use.
 2. **AST representation** — Partially shared with AML. Top-level declarations parse into the existing `anvl_value_t` / `anvl_statement_t` structures where possible. Function declarations use a specialized representation: a new union member in `anvl_value_t` (or equivalent) holding parameter slices and the function body slice; the body is later parsed into a runtime-specific AST for evaluation. Zero-copy framing is not guaranteed once ASL is deployed in source.
-3. **MVP feature set** — Built-in functions, expressions, variables, user-defined lambda functions, **and control flow**. Control flow is included because meaningful scripting is difficult without it. Syntax example:
+3. **MVP feature set** — Built-in functions, expressions, variables, user-defined lambda functions, **and control flow**. Control flow is included because meaningful scripting is difficult without it. Syntax example: **[CONFIRMED 2026-12-23 (plan-2610 row 11; D7): lambdas are in the first grammar, built last (FR-2610-anvl-asl-018); closures that capture outer locals stay post-MVP]**
    ```anvl
    foo (a, b, c) => {
       // body
    };
    ```
 4. **`vars` blocks** — Header construct, placed at the end of the header. They contain immutable global constants.
-5. **`import` declarations** — ASL-only header construct, for foreign code sources (C#, C++, Python, etc.) — the natural cross-industry word for pulling in a module, possibly a foreign/native one, matching how Python/JS use `import` for exactly this even across language boundaries. `include` and `import` coexist across the two dialects but are never both live in the same document's grammar at once: AML owns `include` (whole ANVL-document composition — see `FR-2609-anvl-public-api-002`, renamed from `import`); ASL owns `import` (brings foreign code into scope — renamed from `using`, freed for this purpose since it read too much like C#'s own same-language namespace directive plus its unrelated resource-disposal meaning). `include` is not an ASL construct: an `#!asl` document that also needs AML document composition uses AML's `include` the same way any AML document would, since ASL is a superset dialect, not a walled-off one.
+5. **`import` declarations** — ASL-only header construct, for foreign code sources (C#, C++, Python, etc.) — the natural cross-industry word for pulling in a module, possibly a foreign/native one, matching how Python/JS use `import` for exactly this even across language boundaries. `include` and `import` coexist across the two dialects but are never both live in the same document's grammar at once: AML owns `include` (whole ANVL-document composition — see `FR-2609-anvl-public-api-002`, renamed from `import`); ASL owns `import` (brings foreign code into scope — renamed from `using`, freed for this purpose since it read too much like C#'s own same-language namespace directive plus its unrelated resource-disposal meaning). `include` is not an ASL construct: an `#!asl` document that also needs AML document composition uses AML's `include` the same way any AML document would, since ASL is a superset dialect, not a walled-off one. **[CONFIRMED 2026-12-23 (plan-2610 row 13; D8, D9): `import` and `vars` are module-level productions; inside a function body they are an error (`ANVL_ERR_ASL_MODULE_DECL_IN_BODY`). Syntax: `import "prefix:name";` and `vars { x := 1; };`]**
 6. **Module attributes (`@[...]`)** — Supported in ASL.
 7. **Evaluation model** — Distinct runtime evaluation phase after parsing.
 8. **AML first-class citizenship** — AML scalars, objects, and collections are first-class types in ASL. ASL functions can return AML values.
 9. **Cross-language callability** — Both directions: host bindings invoke ASL functions, and ASL can register/host callbacks.
-10. **Default dialect** — Change from ASL to AML. ASL must be declared explicitly via shebang (`#!asl`) or file extension (`.asl`).
-11. **Built-in distribution** — Built-in function libraries are distributed as downloadable source files (e.g., `math.anvs`) so the core library does not carry scripting features that object-model-only consumers do not need. Pre-compiled `.anvlo` components may be supported later.
+10. **Default dialect** — Change from ASL to AML. ASL must be declared explicitly via shebang (`#!asl`) or file extension (`.asl`). **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): `.asl` is the extension of ASL documents (implemented; the dialect line is `#!asl`). `.anvs` is kept as the name of shipped library sources]**
+11. **Built-in distribution** — Built-in function libraries are distributed as downloadable source files (e.g., `math.anvs`) so the core library does not carry scripting features that object-model-only consumers do not need. Pre-compiled `.anvlo` components may be supported later. **[CONFIRMED 2026-12-23 (plan-2610 row 2; D13): `.anvs` for shipped library sources stands]**
 12. **Namespace model (initial)** — Namespaces are initially file-name-based (the imported module's file name is the namespace, for either dialect's loading construct — `include` or `import`). A future `namespace` keyword (C#-style) is possible but not part of MVP.
-13. **Error handling** — Context-local error state. Each `anvil_document` / evaluation context carries a last-error field; host code checks after a call. ASL functions may also return error values for in-language handling. The existing 5101–5106 codes (5106 `ANVL_ERR_ASL_NESTING_TOO_DEEP`, parse-time, added by BR-2610-anvl-asl-001) are a starting point and will be expanded as the runtime grows.
-14. **Parser technology** — AnvilScript uses the same hand-written parser approach as the rest of Anvil Native (recursive-descent / Pratt-style), producing a dedicated runtime AST for function bodies. No external parser generator.
-15. **Dialect name and extension** — Name: **AnvilScript** (abbreviated **ASL**). File extension: `.anvs`.
+13. **Error handling** — Context-local error state. Each `anvil_document` / evaluation context carries a last-error field; host code checks after a call. ASL functions may also return error values for in-language handling. The existing 5101–5106 codes (5106 `ANVL_ERR_ASL_NESTING_TOO_DEEP`, parse-time, added by BR-2610-anvl-asl-001) are a starting point and will be expanded as the runtime grows. **[SUPERSEDED 2026-12-23 (plan-2610 row 29; FR-2610-anvl-asl-003): the body parser stops reusing the reader's 40xx/50xx codes and returns specific 51xx codes (plan section 8); 5101 stays defined and is never returned by the parser]**
+14. **Parser technology** — AnvilScript uses the same hand-written parser approach as the rest of Anvil Native (recursive-descent / Pratt-style), producing a dedicated runtime AST for function bodies. No external parser generator. **[SUPERSEDED 2026-12-23 (plan-2610 row 19; plan 3.5): the implementation is a scannerless, precedence-climbing recursive-descent parser over seven stacked tiers; "Pratt-style" is not what was built]**
+15. **Dialect name and extension** — Name: **AnvilScript** (abbreviated **ASL**). File extension: `.anvs`. **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the extension of an ASL document is `.asl`; `.anvs` names shipped library sources only. Two extensions, not one]**
 16. **Events/delegates — library-level, not a language primitive.** Both directions (a host attaching to an event ASL raises; ASL attaching to an event the host raises) are modeled as an `events` built-in module (`events.on`/`events.emit`/`events.off` — see "AnvilScript built-ins" below), built entirely on primitives already decided: first-class function values (the existing "Delegate variable" row) as handlers, plus the existing host-callback-registration path (`import` / `anvil_register_function`) for host-side handlers. No new grammar and no VM-level lifecycle-hook mechanism for MVP — that alternative (a C-level hook into VM lifecycle events: function enter/exit, exception raised, script loaded — the same shape as the existing `anvl_parser_set_hook` precedent) was considered and set aside, not ruled out permanently; revisit only if a real instrumentation/debugging use case asks for it, not speculatively.
 
 ## Variable scope and mutability
@@ -97,15 +99,15 @@ Proposed model, pending confirmation.
 
 Inside function bodies, declaration uses `var ... = ...` and assignment uses `=`. Top-level ANVL declarations continue to use `:=` and inheritance clauses.
 
-**Declare-before-assign, confirmed.** Plain assignment (`x = expr;`) requires `x` to already be bound — by an earlier `var`, a function parameter, or an enclosing scope — in the same spirit as every variable in the table above. There is no implicit declare-on-assign; assigning to a name that was never declared is an error, not a fresh module-global binding. (This is the exact footgun JS is famous for — forgetting `var`/`let` silently creates a global — and deliberately not repeated here.) What's still open: *enforcing* this is a name-resolution concern, not the parser's — `asl_parse_stmt` only needs to recognize `identifier = expr;` as syntax; whether that identifier was actually declared is for whatever later phase does scope/binding resolution to catch, mirroring how AML keeps parsing and its own Resolution phase (`notes/resolution-phase.md`) strictly separate. Whether ASL gets an equivalent dedicated resolution pass over the AST, or this check happens at evaluation time instead, is undecided — pick up when statement #6 in the Implementation roadmap above is actually reached.
+**Declare-before-assign, confirmed.** Plain assignment (`x = expr;`) requires `x` to already be bound — by an earlier `var`, a function parameter, or an enclosing scope — in the same spirit as every variable in the table above. There is no implicit declare-on-assign; assigning to a name that was never declared is an error, not a fresh module-global binding. (This is the exact footgun JS is famous for — forgetting `var`/`let` silently creates a global — and deliberately not repeated here.) What's still open: *enforcing* this is a name-resolution concern, not the parser's — `asl_parse_stmt` only needs to recognize `identifier = expr;` as syntax; whether that identifier was actually declared is for whatever later phase does scope/binding resolution to catch, mirroring how AML keeps parsing and its own Resolution phase (`notes/resolution-phase.md`) strictly separate. Whether ASL gets an equivalent dedicated resolution pass over the AST, or this check happens at evaluation time instead, is undecided — pick up when statement #6 in the Implementation roadmap above is actually reached. **[SUPERSEDED 2026-12-23 (plan-2610 row 25; plan 4.6): enforcement is not the parser's and is not an open parser question: the parser accepts `x = 1;` whether or not `x` exists; a resolver or compiler pass checks it]**
 
 ## Function semantics
 
 - **Declaration**: `foo (a, b, c) => { ... };` binds `foo` as an immutable function in the module namespace.
 - **Attributes**: `foo @[attrib] (a, b, c) => { ... };` — same `@[...]` mechanism every other statement form already has, in the same grammatical slot (immediately after the identifier, immediately before the value — here, the parameter list/arrow/body). No new storage: a `FUNCTION` statement is still an `anvl_statement_t`, so it carries `.attributes` for free. Semantics of any particular attribute key (e.g. a future `@[host]` marking a host-bound stub, as hinted at in "Built-in distribution formats" below) are not decided here — this only settles that the mechanism applies to functions, not what any specific key means.
 - **First-class value**: Functions can be assigned to variables as delegates: `var fn = foo;`.
-- **Dynamic resolution**: The `$` sigil resolves a name to its current value, just like dynamic var-refs. `$foo` retrieves the function value; `$foo(1, 2, 3)` calls it. `foo` alone is a literal identifier/string.
-- **Qualified calls**: `$math.abs(-5)` resolves `math` as a namespace/module and `abs` as a function within it. If `math` is imported and `abs` is unambiguous in the current scope, `$abs(-5)` may also be valid.
+- **Dynamic resolution**: The `$` sigil resolves a name to its current value, just like dynamic var-refs. `$foo` retrieves the function value; `$foo(1, 2, 3)` calls it. `foo` alone is a literal identifier/string. **[SUPERSEDED 2026-12-23 (plan-2610 row 14; plan 3.1): inside function bodies `$` introduces `$"` and nothing else (`$x` in a body is an error); `$name` at module level is the reader's. The `$foo(1, 2, 3)` call form for bodies is outdated]**
+- **Qualified calls**: `$math.abs(-5)` resolves `math` as a namespace/module and `abs` as a function within it. If `math` is imported and `abs` is unambiguous in the current scope, `$abs(-5)` may also be valid. **[SUPERSEDED 2026-12-23 (plan-2610 rows 8, 14; D2): `$math.abs(-5)` in a body is outdated; write `math.abs(-5)`, which is `CALL` over `MEMBER`]**
 - **Inheritance**: Follows AML semantics for object/block declarations. `bar : foo` is invalid when `foo` is a function because functions are immutable and not object bases.
 - **Anonymous blocks**: Supported in ASL.
 
@@ -193,7 +195,7 @@ This is the intended opening framing for the full specification.
 - **ANVL (top-level)** is a declarative document language. It models objects, arrays, scalars, attributes, includes, inheritance, and module structure. It is parsed by the existing ANVL parser into `anvl_value_t` / `anvl_statement_t` trees.
 - **AnvilScript** is the imperative scripting layer that lives inside function bodies. It provides variables, expressions, control flow, function calls, and runtime evaluation. It is parsed by a separate ASL runtime parser into a dedicated AST.
 - The boundary between the two is the function declaration signature: ANVL parses `foo (a, b, c) => { ... };`, but everything inside `{ ... }` is AnvilScript.
-- If a `#!anvs` / `.anvs` document contains no function declarations, the AnvilScript Engine is never activated; the source is parsed as ANVL with ASL dialect features (`$` var-refs, interpolation, `vars`, `import`).
+- If a `#!anvs` / `.anvs` document contains no function declarations, the AnvilScript Engine is never activated; the source is parsed as ANVL with ASL dialect features (`$` var-refs, interpolation, `vars`, `import`). **[SUPERSEDED 2026-12-23 (plan-2610 row 2; D13): the dialect line implemented is `#!asl` and the document extension `.asl`; `#!anvs` is not a dialect line the reader knows (see the unresolved list in the SR-2610-anvl-asl-003 report)]**
 
 ## MVP Grammar (EBNF)
 
@@ -221,12 +223,12 @@ stmt              = var_decl
                   | return_stmt
                   | expr_stmt ;
 
-extend_decl       = "extend" , identifier , "{" , function_decl , { function_decl } , "}" ;
+extend_decl       = "extend" , identifier , "{" , function_decl , { function_decl } , "}" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 12; D8, D9; D9): module-level, not a body statement, never produced by `asl_parse_body`. The closing brace takes a `;`: extend_decl = "extend" , identifier , "{" , { function_decl } , "}" , ";" ; the plan allows zero methods, this line requires one (see the unresolved list in the SR-2610-anvl-asl-003 report) *)
 
-var_decl          = "var" , identifier , "=" , expr , ";" ;
-assignment_stmt   = identifier , "=" , expr , ";" ;
-if_stmt           = "if" , "(" , expr , ")" , "{" , stmt_list , "}" , [ "else" , "{" , stmt_list , "}" ] ;
-for_stmt          = "for" , "(" , [ var_decl | assignment_stmt | expr_stmt ] , ";" , [ expr ] , ";" , [ expr ] , ")" , "{" , stmt_list , "}" ;
+var_decl          = "var" , identifier , "=" , expr , ";" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 9; D6): the `;` belongs to the statement; a `for` header takes `simple_stmt`, which has no terminator *)
+assignment_stmt   = identifier , "=" , expr , ";" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 10; D6): compound assignment (`+= -= *= /= %=`) and `x++`/`x--` as statements are in the grammar; they desugar to ASSIGN *)
+if_stmt           = "if" , "(" , expr , ")" , "{" , stmt_list , "}" , [ "else" , "{" , stmt_list , "}" ] ; (* SUPERSEDED 2026-12-23 (plan-2610 row 10; D6): `else if` is added: else_clause = "else" , ( block | if_stmt ) *)
+for_stmt          = "for" , "(" , [ var_decl | assignment_stmt | expr_stmt ] , ";" , [ expr ] , ";" , [ expr ] , ")" , "{" , stmt_list , "}" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 9; D6): init and step are `simple_stmt` (assignment, step or expression, no terminator); a `var` init has no `;` of its own; the step is not an `expr` *)
 while_stmt        = "while" , "(" , expr , ")" , "{" , stmt_list , "}" ;
 break_stmt        = "break" , ";" ;
 continue_stmt     = "continue" , ";" ;
@@ -242,18 +244,18 @@ comparison        = additive , { ( "<" | ">" | "<=" | ">=" ) , additive } ;
 additive          = multiplicative , { ( "+" | "-" ) , multiplicative } ;
 multiplicative    = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary             = ( "-" | "+" | "!" ) , unary | postfix ;
-postfix           = primary , [ "(" , [ arg_list ] , ")" ]
+postfix           = primary , [ "(" , [ arg_list ] , ")" ] (* SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): not recursive; replaced by postfix = primary , { "(" , [ arg_list ] , ")" | "." , identifier } producing CALL and MEMBER *)
                   | qualified_call ;
-qualified_call    = qualified_name , "(" , [ arg_list ] , ")" ;
-qualified_name    = identifier , "." , identifier , { "." , identifier } ;
+qualified_call    = qualified_name , "(" , [ arg_list ] , ")" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): retired; `a.b(x)` is CALL over MEMBER *)
+qualified_name    = identifier , "." , identifier , { "." , identifier } ; (* SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): retired; no QUALIFIED_NAME node *)
 arg_list          = expr , { "," , expr } ;
 
-primary           = value
+primary           = value (* SUPERSEDED 2026-12-23 (plan-2610 row 11; D7): a lambda production is added: lambda = ( identifier | "(" , [ identifier , { "," , identifier } ] , ")" ) , "=>" , ( expr | block ) *)
                   | identifier
                   | "(" , expr , ")"
                   | interpolated_string ;
 
-interpolated_string = '$' , '"' , { interpolation_text | "{" , expr , "}" } , '"' ;
+interpolated_string = '$' , '"' , { interpolation_text | "{" , expr , "}" } , '"' ; (* CONFIRMED 2026-12-23 (owner decision D10): a literal brace is written \{ and \}; an empty {} is a parse error *)
 
 (* === Values (AML-compatible literals and collections) === *)
 value             = literal
@@ -261,12 +263,12 @@ value             = literal
                   | tuple
                   | object_literal ;
 
-array             = "[" , [ value , { "," , value } ] , "]"
-                  | "array" , "(" , [ value , { "," , value } ] , ")" ;
-tuple             = "(" , expr , "," , expr , { "," , expr } , ")"
-                  | "tuple" , "(" , expr , "," , expr , { "," , expr } , ")" ;
-object_literal    = "{" , { object_entry } , "}" ;
-object_entry      = identifier , ":=" , value , ";" ;
+array             = "[" , [ value , { "," , value } ] , "]" (* SUPERSEDED 2026-12-23 (plan-2610 rows 5, 6; D4, D5): elements are `expr`, not `value`; `[]` is valid in bodies *)
+                  | "array" , "(" , [ value , { "," , value } ] , ")" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 7; D3): not a spelling: `array(...)` and `tuple(...)` are ordinary calls, not keywords, no node *)
+tuple             = "(" , expr , "," , expr , { "," , expr } , ")" (* SUPERSEDED 2026-12-23 (plan-2610 row 7; D3): at least two elements still holds *)
+                  | "tuple" , "(" , expr , "," , expr , { "," , expr } , ")" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 7; D3): ordinary call, not a spelling *)
+object_literal    = "{" , { object_entry } , "}" ; (* SUPERSEDED 2026-12-23 (plan-2610 rows 5, 6; D4, D5): `{}` is valid in bodies *)
+object_entry      = identifier , ":=" , value , ";" ; (* SUPERSEDED 2026-12-23 (plan-2610 row 6; D5): the entry value is an `expr`; a bare word is a variable, never a string *)
 
 (* === Literals === *)
 literal           = numeric_literal
@@ -274,14 +276,14 @@ literal           = numeric_literal
                   | bool_literal
                   | "null" ;
 
-numeric_literal   = integer | decimal ;
+numeric_literal   = integer | decimal ; (* SUPERSEDED 2026-12-23 (plan-2610 row 4; D6): one NUMERIC literal following the ANVL grammar without the leading `-`; there is no integer/decimal split *)
 integer           = digit , { digit } ;
-decimal           = integer , "." , integer ;
+decimal           = integer , "." , integer ; (* SUPERSEDED 2026-12-23 (plan-2610 row 4): ANVL numeric is digits(.digits)?([eE][+-]?digits)?; `5.` and `1e` are errors; an exponent form is added *)
 string_literal    = '"' , { string_char } , '"' ;
 bool_literal      = "true" | "false" ;
 
 (* === Lexical === *)
-identifier        = alpha , { alpha | digit | "_" } ;
+identifier        = alpha , { alpha | digit | "_" } ; (* SUPERSEDED 2026-12-23 (plan-2610 row 3; D6): a leading `_` is accepted: [A-Za-z_][A-Za-z0-9_]*, ASCII only; the keyword set is D1 *)
 alpha             = "a" ... "z" | "A" ... "Z" ;
 digit             = "0" ... "9" ;
 ```
@@ -292,14 +294,14 @@ digit             = "0" ... "9" ;
 - A function declaration may carry `@[...]` attributes between its name and its parameter list (`foo @[attrib] (a, b, c) => { ... };`) — the same position every other AML statement form already uses (after any `base` clause, which functions don't have, and before the value). No new storage or parse step: the collected attributes land on the `FUNCTION` statement's own `.attributes`, identical to `ASSIGN`/`OBJECT_BLOCK`.
 - Inside function bodies, bare identifiers are variable/function references. The `$` sigil appears **only** in string interpolation (`$"...{var}..."`); it is not used for var-refs or function calls inside function bodies.
 - Assignment is `=` and local declaration is `var ... = ...`. Object literal entries retain ANVL's `:=` because they construct AML values, not execute assignments.
-- Function calls may be bare (`foo(1, 2, 3)`) or qualified (`math.abs(-5)`). The grammar allows both forms. At runtime, an unqualified call is resolved to its fully qualified form whenever possible; the namespace prefix is required only when the name would otherwise be ambiguous. Member access without a call (e.g., `math.abs` as a value) is not in MVP.
-- Extension methods are declared with `extend type { fn (...) => { ... }; ... }` and invoked as member access (`xs.first_where(...)`).
+- Function calls may be bare (`foo(1, 2, 3)`) or qualified (`math.abs(-5)`). The grammar allows both forms. At runtime, an unqualified call is resolved to its fully qualified form whenever possible; the namespace prefix is required only when the name would otherwise be ambiguous. Member access without a call (e.g., `math.abs` as a value) is not in MVP. **[SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): "Member access without a call (e.g. `math.abs` as a value) is not in MVP" is superseded: member access as a value is allowed syntactically (`MEMBER`) and left to the compiler]**
+- Extension methods are declared with `extend type { fn (...) => { ... }; ... }` and invoked as member access (`xs.first_where(...)`). **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): the declaration is `extend T { f(a) => { }; };` with a trailing `;`]**
 - Function parameters may have literal defaults (`greeting = "Hello"`). A final parameter may be marked as a parameter-array with `[]` (`args []`); the caller packs all arguments bound to that parameter into an AML array.
-- From the top-level ANVL layer, dynamic calls and var-refs use the `$` sigil. Unqualified dynamic refs are `$foo`; qualified ones are `$math.abs(-5)`.
+- From the top-level ANVL layer, dynamic calls and var-refs use the `$` sigil. Unqualified dynamic refs are `$foo`; qualified ones are `$math.abs(-5)`. **[SUPERSEDED 2026-12-23 (plan-2610 row 14; plan 3.1): `$name` at module level is the reader's; inside a body `$` appears only before `"`. `$math.abs(-5)` is not a body form]**
 - AML-compatible `value` literals (scalars, arrays, tuples, objects) are first-class expressions inside function bodies.
-- Tuples require at least two elements. Use `(x, y)` or `tuple(x, y)`. Single-element tuples are not supported; `(x)` is grouping.
-- Arrays may be written as `[x, y, z]` or `array(x, y, z)`. These forms are syntactic sugar for the same value.
-- `string_char` and `interpolation_text` are left to the lexical specification.
+- Tuples require at least two elements. Use `(x, y)` or `tuple(x, y)`. Single-element tuples are not supported; `(x)` is grouping. **[SUPERSEDED 2026-12-23 (plan-2610 row 7; D3): `tuple(x, y)` is an ordinary call, not a second spelling]**
+- Arrays may be written as `[x, y, z]` or `array(x, y, z)`. These forms are syntactic sugar for the same value. **[SUPERSEDED 2026-12-23 (plan-2610 row 7; D3): `array(x, y, z)` is an ordinary call, not syntactic sugar; the registry may lower it. No node]**
+- `string_char` and `interpolation_text` are left to the lexical specification. **[CONFIRMED 2026-12-23 (owner decision D10): in an interpolated string a literal brace is `\{` or `\}` (the ordinary backslash) and an empty `{}` is a parse error]**
 
 ## Runtime AST Nodes
 
@@ -320,12 +322,12 @@ typedef enum {
     ASL_STMT_CONTINUE,
     ASL_STMT_RETURN,
     ASL_STMT_EXPR,
-    ASL_STMT_EXTEND,
+    ASL_STMT_EXTEND, // SUPERSEDED 2026-12-23 (plan-2610 row 12; D8): never produced by `asl_parse_body`; the number is held in the contract (EXTEND = 11)
 
     // Expressions
     ASL_EXPR_LITERAL,
     ASL_EXPR_IDENTIFIER,
-    ASL_EXPR_QUALIFIED_NAME,
+    ASL_EXPR_QUALIFIED_NAME, // SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): retired; replaced by MEMBER (contract 4.2); the slot is not reused
     ASL_EXPR_BINARY,
     ASL_EXPR_UNARY,
     ASL_EXPR_CALL,
@@ -350,13 +352,13 @@ typedef struct asl_ast_node {
         struct { asl_ast_node *init, *cond, *step, *body; } for_stmt;
         struct { asl_ast_node *cond, *body; } while_stmt;
         struct { asl_ast_node *value; } return_stmt;
-        struct { anvl_slice type_name; asl_ast_node **methods; usize count; } extend;
+        struct { anvl_slice type_name; asl_ast_node **methods; usize count; } extend; // SUPERSEDED 2026-12-23 (plan-2610 row 12; D8): not an `asl_ast_node` of `asl_parse_body`; a reader-layer statement
 
-        struct { anvl_value_t *value; } literal;
+        struct { anvl_value_t *value; } literal; // SUPERSEDED 2026-12-23 (plan-2610 row 16; contract v1): AST CHANGE: a LITERAL is `{ lit_kind, text span }`; `anvl_value_t` leaves the contract
         struct { anvl_slice name; } identifier;
-        struct { anvl_slice namespace; anvl_slice name; } qualified_name;
-        struct { anvl_slice op; asl_ast_node *left, *right; } binary;
-        struct { anvl_slice op; asl_ast_node *operand; } unary;
+        struct { anvl_slice namespace; anvl_slice name; } qualified_name; // SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): retired; replaced by `struct { asl_ast_node *object; anvl_slice name; } member;`
+        struct { anvl_slice op; asl_ast_node *left, *right; } binary; // SUPERSEDED 2026-12-23 (plan-2610 row 16; contract v1): AST CHANGE: `op_kind` (asl_op, explicit numbers) beside the op span
+        struct { anvl_slice op; asl_ast_node *operand; } unary; // SUPERSEDED 2026-12-23 (plan-2610 row 16; contract v1): AST CHANGE: `op_kind` (NEG, POS, NOT) beside the op span
         struct { asl_ast_node *callee; asl_ast_node **args; usize arg_count; } call;
         struct { asl_ast_node **elements; usize count; } collection;
         struct { anvl_slice *keys; asl_ast_node **values; usize count; } object;
@@ -367,8 +369,8 @@ typedef struct asl_ast_node {
 
 ### Design notes
 
-- **Scalar literals** are represented as `anvl_value_t*`. They are constructed when the runtime AST is built by invoking the existing ANVL value-fragment parser on the source slice. The ANVL document parser itself never enters function bodies.
-- **Qualified names**: `math.abs` is represented as `ASL_EXPR_QUALIFIED_NAME` with separate namespace (`math`) and name (`abs`) slices. This node can appear as a callee in `ASL_EXPR_CALL`, or anywhere a first-class qualified value is needed.
+- **Scalar literals** are represented as `anvl_value_t*`. They are constructed when the runtime AST is built by invoking the existing ANVL value-fragment parser on the source slice. The ANVL document parser itself never enters function bodies. **[SUPERSEDED 2026-12-23 (plan-2610 rows 16, 21; contract v1): a literal is `{ lit_kind, text span }`; the parser does not call the ANVL fragment parser and builds no `anvl_value_t`. The grammar is shared by being specified identically and held by corpus cases, not by shared code]**
+- **Qualified names**: `math.abs` is represented as `ASL_EXPR_QUALIFIED_NAME` with separate namespace (`math`) and name (`abs`) slices. This node can appear as a callee in `ASL_EXPR_CALL`, or anywhere a first-class qualified value is needed. **[SUPERSEDED 2026-12-23 (plan-2610 row 8; D2): no QUALIFIED_NAME node: `math.abs` is `MEMBER(IDENTIFIER math, abs)`; as a callee it is `CALL(MEMBER(...))`]**
 - **Interpolated strings**: `$"hello {name} world {1+2}"` is represented as a sequence of segments, each either a literal string fragment or an expression. Segments alternate: string, expr, string, expr, ... . A single segment is also valid for a plain interpolated string with no embedded expressions.
   ```c
   typedef struct asl_interpolated_segment {
@@ -379,7 +381,7 @@ typedef struct asl_ast_node {
       };
   } asl_interpolated_segment;
   ```
-- **Extension declarations**: `ASL_STMT_EXTEND` holds the receiver type name and an array of method declarations. Each method is parsed as an ordinary function declaration and registered into the module's extension map during compilation.
+- **Extension declarations**: `ASL_STMT_EXTEND` holds the receiver type name and an array of method declarations. Each method is parsed as an ordinary function declaration and registered into the module's extension map during compilation. **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D8, D9): `ASL_STMT_EXTEND` is not produced by `asl_parse_body`; the reader's module-level hook reads `extend T { ... };`]**
 - **Child arrays** (`block.stmts`, `call.args`, `collection.elements`, `object.values`, `extend.methods`) are contiguous arena-allocated arrays. Homogeneous traversals (e.g., find first `return` in a block) can use the Sigma HPS `Query` iterator over these arrays.
 - **Heterogeneous semantic children** (`if_stmt.cond`, `if_stmt.then_stmt`, `if_stmt.else_stmt`) use named pointers.
 
@@ -405,7 +407,7 @@ A future `try-catch` mechanism is not for everyday error handling; it is a tool 
   } anvl_asl_error;
   ```
 - **Immediate propagation**: when any evaluator step encounters an exception, it sets the context error and returns a sentinel. Parent nodes check after each subexpression; on error they return immediately. No stack unwinding through host runtimes.
-- **Control flow is not an exception**: `break`, `continue`, and `return` use a separate internal control-flow sentinel, not the error channel.
+- **Control flow is not an exception**: `break`, `continue`, and `return` use a separate internal control-flow sentinel, not the error channel. **[CONFIRMED 2026-12-23 (plan-2610 row 24; FR-2610-anvl-asl-010): `break` and `continue` outside a loop are parse errors (5104, 5105) emitted by the parser; no tree contains them outside a loop]**
 - **Host API**:
   ```c
   int anvil_call(anvil_document doc, const char *name,
@@ -520,7 +522,7 @@ value.is_null(x)     // -> bool
 value.as_string(x)   // -> string: deterministic stringification
 ```
 
-#### `array` — AML array operations (non-mutating)
+#### `array` — AML array operations (non-mutating) **[CONFIRMED 2026-12-23 (plan-2610 row 7; D3): `array` is a namespace, not a keyword; so is `tuple`]**
 
 ```anvs
 array.length(a)      // -> numeric
@@ -607,7 +609,7 @@ Most `array`/`string` operations are natural host callbacks wrapping Sigma colle
 
 AML-native types (`array`, `tuple`, `object`, `string`) are plain data structures with no attached methods by design. AnvilScript could introduce **extension methods**: functions declared as attached to a type and then invoked as if they were members of a value of that type.
 
-Syntax is not decided. One direction that fits the lambda semantics:
+Syntax is not decided. One direction that fits the lambda semantics: **[SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): decided: `extend T { f(a) => { }; };`; the closing brace takes a `;`. The sample below lacks it]**
 
 ```anvs
 extend array {
@@ -621,14 +623,14 @@ extend array {
         }
         return null;
     };
-}
+} // SUPERSEDED 2026-12-23 (plan-2610 row 12; D9): the closing brace takes a `;`: `};`
 ```
 
 Invocation would then look like:
 
 ```anvs
 var xs = [1, 2, 3, 4];
-var first_even = xs.first_where(x => x % 2 == 0);  // -> 2
+var first_even = xs.first_where(x => x % 2 == 0);  // -> 2 // CONFIRMED 2026-12-23 (plan-2610 row 11; D7): lambdas are in the first grammar
 ```
 
 Extension methods are purely a lookup convenience. They do not add fields to AML values, do not mutate the underlying value, and are resolved at call time by the registry. The receiver is passed as an implicit first argument, so `xs.first_where(pred)` is equivalent to `array.first_where(xs, pred)` (or whatever qualified name the extension is registered under).
@@ -727,7 +729,7 @@ ASL starts by mirroring native ANVL types:
 - collections: `array`, `tuple`, `map`
 - `object` (AML object/block values)
 
-Variables are dynamically typed in MVP. **Decided (2026-10-24), not yet designed in full or scheduled on the roadmap above — "typed declarations":** opt-in strong typing that references AML's existing `@[types]`-attributed custom types (`include/anvil_type_registry.h`, already live under the schema system) directly, rather than inventing a parallel ASL-side type-declaration mechanism.
+Variables are dynamically typed in MVP. **Decided (2026-10-24), not yet designed in full or scheduled on the roadmap above — "typed declarations":** opt-in strong typing that references AML's existing `@[types]`-attributed custom types (`include/anvil_type_registry.h`, already live under the schema system) directly, rather than inventing a parallel ASL-side type-declaration mechanism. **[SUPERSEDED 2026-12-23 (plan-2610 row 27; plan 7): not in the parser plan; extension point only: `VAR_DECL` gets an optional `type_name` span later, additive]**
 
 - **Syntax direction:** `var name: TypeName = expr;` for variable declarations (annotation optional — omitting it stays dynamically typed exactly as today), and `name: TypeName` as a third parameter form alongside the existing bare `name` and `name = default` (exact interaction between a type annotation, a default value, and the trailing `[]` vararg marker on the same parameter is undecided).
 - **Namespace:** reuse AML's existing flat `types.X` namespace verbatim (`anvil_type_registry_load_from_includes`'s own merge-by-bare-name behavior) — no new ASL-side type-declaration or import mechanism invented alongside it.
@@ -793,7 +795,7 @@ var a = counter();  // -> 1
 var b = counter();  // -> 2
 ```
 
-Closures require each function value to carry a reference to its captured environment. In an arena-based runtime, that environment can be a small object (or a linked frame pointer) allocated from the same arena as the function value. Closures are **post-MVP**. Nested functions can still be created and returned, but they cannot reference outer local variables. Adding closures later requires function values to carry a captured-environment reference; the rest of the design (arena allocation, frame chain) does not preclude it.
+Closures require each function value to carry a reference to its captured environment. In an arena-based runtime, that environment can be a small object (or a linked frame pointer) allocated from the same arena as the function value. Closures are **post-MVP**. Nested functions can still be created and returned, but they cannot reference outer local variables. Adding closures later requires function values to carry a captured-environment reference; the rest of the design (arena allocation, frame chain) does not preclude it. **[CONFIRMED 2026-12-23 (plan-2610 row 11; D7): lambdas parse in the first grammar (FR-2610-anvl-asl-018); capturing outer locals (closures) stays post-MVP, so the `make_counter` example above is a post-MVP program even though it parses]**
 
 #### Arena stack and variable scopes
 
@@ -895,7 +897,7 @@ Compiled bytecode is cached on the `anvl_asl_func_t` descriptor. Recompilation h
 
 ## Debug and trace modes
 
-Three levels, controlled per document via options or an in-source pragma:
+Three levels, controlled per document via options or an in-source pragma: **[SUPERSEDED 2026-12-23 (plan-2610 row 26; plan 2): the in-source `#debug ...;` pragma is not grammar (`#` starts nothing in a body); debug level is a document option (`anvil_document_set_debug`). Deferred; out of parser scope]**
 
 ```anvs
 #debug off;       // default: minimal error info
@@ -936,7 +938,7 @@ The source already knows its position. When the ANVL parser hands a function bod
 
 - the body span (`{ ... }`);
 - the validated parameter list;
-- the source document / base offset, so source spans inside the body can be mapped back to absolute document positions for error reporting.
+- the source document / base offset, so source spans inside the body can be mapped back to absolute document positions for error reporting. **[SUPERSEDED 2026-12-23 (plan-2610 rows 18, 23; contract 4.3): there is no `base_offset` parameter: spans are pointers into the document buffer; a node's document offset is `span.start - span.data`, relative to the body `span.start - body.start`]**
 
 This is straightforward but must be part of the ScriptEngine invocation contract.
 
