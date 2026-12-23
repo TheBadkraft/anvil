@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **check-tdd: an ordinary GREEN's 150-line limit weighs lines as the `[enabling]` limit does (BR-2612-anvl-tooling-010; tooling only, owner ruling 2026-12-22).**
+  The limit read `git --numstat`, which counts LF-terminated lines only: 400 statements separated by bare CRs counted 2 lines, and 400 statements on one long LF line counted 3, while the same statements on 400 LF lines failed. Each changed product line now counts max(1, ceil(characters / 120)) and a bare CR is a line break (CRLF is one), read by the same byte reader as `[enabling]` (whose behaviour is unchanged). The limit still counts only the adapter's product lines. A binary product file weighs 0, as before. `--max-green-lines` help and STANDARDS section 3 say so.
+
 - **check-tdd: a test name in `[tests: ...]` or `[corrects: ...]` may hold commas and any whitespace, such as a dotnet theory row `Locator { NameHint = , Key = k }` (BR-2612-anvl-002; tooling only).**
   The tag was split at commas, stripped and re-joined with `", "`, so `NameHint = , Key` became `NameHint =, Key` and matched no real id. The pieces are now re-joined from the tag's own text, whitespace as written, longest first, and a name matches only a real id with equal text (so ids that differ only in whitespace stay two tests); a hand-spaced tag still joins with `", "` when no exact join exists. `agents/STANDARDS.md` section 3 item 8 and the `check-tdd.py` header say what a name may contain.
 

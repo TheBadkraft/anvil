@@ -2634,6 +2634,73 @@ class EnablingCounting(Base):
         self.assertEqual(f["enabling_lines"], 405)
 
 
+class OrdinaryGreenWeight(Base):
+    """BR-2612-anvl-tooling-010: an ordinary GREEN's product size is weighed as an enabling GREEN's is: each changed line weighs
+    max(1, ceil(characters / 120)) and a bare CR is a line break (a CRLF is one). The replaced base line (one deleted line) is part of every count."""
+
+    def product(self, content):
+        base = self.fx.base()
+        sha = self.fx.commit("T-1: GREEN. x [tests: x]", {"src/lib.js": content})
+        return ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), sha, base)["product_lines"]
+
+    def test_statements_separated_by_a_bare_cr_each_count(self):
+        self.assertEqual(self.product("\r".join(["exports.f = 1;"] + ["0;"] * 399) + "\n"), 1 + 400)
+
+    def test_160_cr_separated_lines_count_160(self):
+        self.assertEqual(self.product("\r".join(["// line %d" % i for i in range(160)]) + "\n"), 1 + 160)
+
+    def test_statements_on_one_long_lf_line_weigh_per_120_characters(self):
+        text = "exports.f = 1;" + "0;" * 399  # 812 characters
+        self.assertEqual(len(text), 812)
+        self.assertEqual(self.product(text + "\n"), 1 + 7)
+
+    def test_the_same_statements_on_400_lf_lines_weigh_400(self):
+        self.assertEqual(self.product("exports.f = 1;\n" + "0;\n" * 399), 1 + 400)
+
+    def test_a_crlf_ends_one_line_not_two(self):
+        self.assertEqual(self.product("a;\r\nb;\r\nc;\r\n"), 1 + 3)
+
+    def test_a_line_of_exactly_120_characters_weighs_one(self):
+        self.assertEqual(self.product("x" * 120 + "\n" + "y" * 121 + "\n"), 1 + 1 + 2)
+
+    def test_a_forged_header_after_a_cr_does_not_hide_product_lines(self):
+        pieces = ["exports.f = 1;", "diff --git a/test/x b/test/x", "--- a/test/x", "+++ b/test/x", "@@ -1 +1 @@"] + ["0;"] * 400
+        self.assertEqual(self.product("\r".join(pieces) + "\n"), 1 + 405)
+
+    def test_a_binary_product_file_counts_nothing_but_a_lone_one_counts_one(self):
+        base = self.fx.base()
+        sha = self.fx.commit("T-1: GREEN. x [tests: x]", {"src/blob.bin": b"\0\1\2" * 700000})
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), sha, base)
+        self.assertEqual((f["product_files"], f["product_lines"]), (["src/blob.bin"], 1))
+
+    def test_only_product_files_count_in_the_ordinary_size(self):
+        base = self.fx.base()
+        sha = self.fx.commit("T-1: GREEN. x [tests: x]", {"src/lib.js": "exports.add = (a, b) => a + b;\n// x\n", "docs/big.md": "a\n" * 400})
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), sha, base)
+        self.assertEqual(f["product_lines"], 1)
+
+    def test_an_enabling_green_counts_the_same_bytes(self):
+        base = self.fx.base()
+        sha = self.fx.commit("T-1: GREEN. x [enabling] [tests: x]", {"src/lib.js": "\r".join(["exports.f = 1;"] + ["0;"] * 399) + "\n"}, ENABLE_BODY)
+        f = ct.commit_facts(self.fx.dir, ct.ADAPTERS["node"](), sha, base)
+        self.assertEqual((f["product_lines"], f["enabling_lines"]), (401, 401))
+
+    def test_a_cr_separated_green_over_the_limit_fails_the_batch_rule(self):
+        b = red_then(self.fx)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/lib.js": MUL_ONLY + "\r".join("// pad %d" % i for i in range(400)) + "\n"})
+        self.assertFails(b, "batch: product diff of")
+
+    def test_a_cr_separated_green_within_the_limit_passes(self):
+        b = red_then(self.fx)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/lib.js": MUL_ONLY + "\r".join("// pad %d" % i for i in range(100)) + "\n"})
+        self.assertPasses(b)
+
+    def test_long_lines_count_against_the_limit(self):
+        b = red_then(self.fx)
+        self.fx.commit("T-1: GREEN. mul [tests: mul]", {"src/lib.js": MUL_ONLY + "// " + "x" * 120 * 160 + "\n"})
+        self.assertFails(b, "batch: product diff of")
+
+
 class EnablingCountingJudge(unittest.TestCase):
     def test_the_message_names_the_rule_that_fired(self):
         reasons, _, _ = enabling_judge(extra={"enabling_lines": 31})

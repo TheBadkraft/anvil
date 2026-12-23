@@ -125,7 +125,9 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      - `[tests: ...]` must still cover every flipped test, and every named test must flip. Under `[enabling]` only, a test file or
        class name may cover more than 10 tests: node `test/x.test.js`, python `scripts/x/test_y.py`, gradle/JUnit `RowsTest` or
        `com.acme.RowsTest`, dotnet `RowsTests` or `Fx.RowsTests`. A `file > name`, `file::name` or dotnet `Class.Method` still names
-       one test. Ordinary GREENs keep the 10-test batch limit, the 150-line limit and their names unchanged.
+       one test. Ordinary GREENs keep the 10-test batch limit, the 150-line limit and their names; the 150 counts the adapter's product lines
+       weighed as above (a line counts max(1, ceil(characters / 120)), a bare CR is a line break, CRLF is one; a binary file weighs 0), so
+       statements cannot hide behind CRs or one very long line (BR-2612-anvl-tooling-010).
      - The notes and the pass record (`enabling`: commit, flip count, changed lines, reason; and `options.max_enabling_lines`) list
        every enabling GREEN, so the reviewer reads each reason. Treat it as a ruling to check: the reason must say why the flips
        cannot be split, never "the batch is big".
