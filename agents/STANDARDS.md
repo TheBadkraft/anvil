@@ -219,7 +219,8 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
 - File new work for another role in Rivet: project `anvil` for native work; `anvil.node`,
   `anvil.py`, `anvil.net` or `anvil.java` for binding work; `anvil.js` for the pure-JS implementation. (`anvil.node` and `anvil.wasm` are frozen: file nothing new there.) List it in your report.
   The Rivet project `anvil.java` keeps its name for now: the tickets of both Java products, the binding
-  (`anvl-java-binding`) and the pure port (`anvil.java`), live under it.
+  (`anvl-java-binding`) and the pure port (`anvil.java`), live under it. The same holds for the Rivet project
+  `anvil.net`: the .NET binding (`anvl-net-binding`) and the pure port (`anvil.net`) share it (NET-R0, 2026-12-22).
   Don't assign it.
 - Questions belong on the ticket (`rivet block`, or a comment with an @mention), not in your
   report alone.
@@ -356,7 +357,7 @@ Owner ruling, 2026-12-12: "we need bindings and ports to all be on the same page
 update, enhancement, fix, etc, we need to be able to know we are working from parity across all variants."
 A variant is anything that exposes ANVL outside Native's C API: the pure ports (anvil.js, anvil.py, and
 the pure anvil.java port, listed since its last feature phase merged (2026-12-17), and the coming pure anvil.net) and the native-backed bindings (anvl-py-binding, anvl-java-binding (the Java FFM
-binding, renamed 2026-12-15) and anvil.net, the .NET binding). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
+binding, renamed 2026-12-15) and anvl-net-binding, the .NET binding, renamed 2026-12-22 (assembly Anvil.Net.Interop)). anvil.node and anvil.wasm are retired (owner 2026-12-12: retired with the anvil.js port, which
 covers Node and the browser); they are not variants, get no mirror tickets, and their published downloads stay.
 
 1. **A pin is a parity claim.** A variant's `vendor/anvil` pin (or the Native commit its harness runs against)
