@@ -449,14 +449,17 @@ class ShippedDataTests(unittest.TestCase):
         # anvil.node and anvil.wasm are retired (owner 2026-12-12): none of the two. The Java FFM binding was
         # renamed anvl-java-binding (JAVA-R0, 2026-12-15); the name anvil.java is the pure port's,
         # listed since its last feature phase (JAVA-P4, FR-2612-anvl-java-008) merged.
-        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvil.java", "anvl-py-binding", "anvil.net", "anvl-java-binding"]))
+        # The .NET binding was renamed anvl-net-binding (NET-R0, 2026-12-22); the pure port anvil.net is not
+        # listed until a phase of it is merged.
+        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvil.java", "anvl-py-binding", "anvl-net-binding", "anvl-java-binding"]))
         self.assertEqual(vs["anvil.js"].kind, "port")
         self.assertEqual(vs["anvil.py"].kind, "port")
         self.assertEqual(vs["anvil.java"].kind, "port")
         self.assertEqual(vs["anvil.java"].branch, "master")
         self.assertEqual(vs["anvl-java-binding"].kind, "binding")
         self.assertEqual(vs["anvl-java-binding"].branch, "master")
-        self.assertEqual(vs["anvil.net"].kind, "binding")
+        self.assertEqual(vs["anvl-net-binding"].kind, "binding")
+        self.assertNotIn("anvil.net", vs)
 
 
 if __name__ == "__main__":
