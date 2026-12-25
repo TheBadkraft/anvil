@@ -13,8 +13,12 @@
 
 #include "testbit.h"
 // ----------------
+#include <dirent.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -76,22 +80,26 @@ static void probe(const char *id, const char *expect) {
 static void make_fixture(void) {
    char cmd[1024];
    const char *base = getenv("TMPDIR");
+   if (base && strchr(base, '\'')) {
+      fprintf(stderr, "test_spec_check: TMPDIR contains a single quote (%s); the fixture shell commands quote paths with '\n", base);
+      exit(2);
+   }
    snprintf(dir, sizeof dir, "%s/anvl_spec_check_%d_XXXXXX", base && *base ? base : "/tmp", (int)getpid());
    if (!mkdtemp(dir)) {
       dir[0] = '\0';
       return;
    }
-   snprintf(cmd, sizeof cmd, "mkdir -p %s/spec/probes/LEX %s/src/include %s/src/src", dir, dir, dir);
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/spec/probes/LEX' '%s/src/include' '%s/src/src'", dir, dir, dir);
    sh(cmd, NULL, 0);
    put("spec/anvl-spec.md", SPEC_PLAIN);
    probe("LEX-001", EXPECT_PASS);
    put("dump", "#!/bin/sh\necho 'anvil-dump format 1'\necho 'status ok'\necho 'value type=BARE text=\"a\"'\n");
-   snprintf(cmd, sizeof cmd, "chmod +x %s/dump", dir);
+   snprintf(cmd, sizeof cmd, "chmod +x '%s/dump'", dir);
    sh(cmd, NULL, 0);
    put("src/include/anvil_error_codes.h", "/* no codes */\n");
    put("src/src/x.c", "int x;\n");
    snprintf(cmd, sizeof cmd,
-            "cd %s/src && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git init -q && git add -A && "
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git init -q && git add -A && "
             "git -c user.name=t -c user.email=t@example.invalid commit -q -m init",
             dir);
    sh(cmd, NULL, 0);
@@ -100,14 +108,14 @@ static void make_fixture(void) {
 static void drop_fixture(void) {
    char cmd[600];
    if (dir[0] && strstr(dir, "/anvl_spec_check_") != NULL) {
-      snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+      snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
       sh(cmd, NULL, 0);
    }
 }
 
 static int run_current(char *out, size_t cap) {
    char cmd[1400];
-   snprintf(cmd, sizeof cmd, "python3 %s --check-current %s/spec --src %s/src --dump %s/dump 2>&1", CHECKER, dir, dir, dir);
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current '%s/spec' --src '%s/src' --dump '%s/dump' 2>&1", CHECKER, dir, dir, dir);
    return sh(cmd, out, cap);
 }
 
@@ -188,7 +196,7 @@ static void test_spc05_a_failing_probe_names_its_citing_section(void) {
 static void make_build_fixture(bool build_fails) {
    char cmd[1024];
    make_fixture();
-   snprintf(cmd, sizeof cmd, "mkdir -p %s/tmp %s/src/tools", dir, dir);
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/tmp' '%s/src/tools'", dir, dir);
    sh(cmd, NULL, 0);
    if (build_fails) {
       put("src/Makefile", "anvil-dump:\n\t@echo fake build breaks >&2; exit 1\n");
@@ -201,7 +209,7 @@ static void make_build_fixture(bool build_fails) {
        "#!/bin/sh\necho \"anvil-dump format 1 $(cat \"$(dirname \"$0\")/asl.txt\")\"\necho 'status ok'\n"
        "echo 'value type=BARE text=\"a\"'\n");
    snprintf(cmd, sizeof cmd,
-            "cd %s/src && chmod +x tools/fake-dump.sh && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && "
+            "cd '%s/src' && chmod +x tools/fake-dump.sh && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && "
             "git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m build",
             dir);
    sh(cmd, NULL, 0);
@@ -210,25 +218,25 @@ static void make_build_fixture(bool build_fails) {
 /* Runs --check-current with no --dump and TMPDIR = <dir>/tmp. */
 static int run_current_building(char *out, size_t cap) {
    char cmd[1400];
-   snprintf(cmd, sizeof cmd, "TMPDIR=%s/tmp python3 %s --check-current %s/spec --src %s/src 2>&1", dir, CHECKER, dir, dir);
+   snprintf(cmd, sizeof cmd, "TMPDIR='%s/tmp' python3 %s --check-current '%s/spec' --src '%s/src' 2>&1", dir, CHECKER, dir, dir);
    return sh(cmd, out, cap);
 }
 
 static void src_status(char *out, size_t cap) {
    char cmd[600];
-   snprintf(cmd, sizeof cmd, "git -C %s/src status --porcelain --ignored 2>&1", dir);
+   snprintf(cmd, sizeof cmd, "git -C '%s/src' status --porcelain --ignored 2>&1", dir);
    sh(cmd, out, cap);
 }
 
 static void tmp_listing(char *out, size_t cap) {
    char cmd[600];
-   snprintf(cmd, sizeof cmd, "ls -A %s/tmp 2>&1", dir);
+   snprintf(cmd, sizeof cmd, "ls -A '%s/tmp' 2>&1", dir);
    sh(cmd, out, cap);
 }
 
 static bool src_has_build(void) {
    char cmd[600];
-   snprintf(cmd, sizeof cmd, "test -e %s/src/build", dir);
+   snprintf(cmd, sizeof cmd, "test -e '%s/src/build'", dir);
    return sh(cmd, NULL, 0) == 0;
 }
 
@@ -258,7 +266,7 @@ static void test_spc07_area_never_prints_current_ok(void) {
    static char out[16384];
    char cmd[1400];
    make_fixture();
-   snprintf(cmd, sizeof cmd, "python3 %s --check-current %s/spec --src %s/src --dump %s/dump --area LEX 2>&1", CHECKER, dir,
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current '%s/spec' --src '%s/src' --dump '%s/dump' --area LEX 2>&1", CHECKER, dir,
             dir, dir);
    int rc = sh(cmd, out, sizeof out);
    TestBit.is_true(rc != 0, "a partial run exits nonzero");
@@ -293,7 +301,7 @@ static void test_spc08_a_failed_build_fails_and_cleans_up(void) {
 static void make_catalogue_fixture(void) {
    char cmd[1024];
    make_fixture();
-   snprintf(cmd, sizeof cmd, "mkdir -p %s/spec/probes/DOC", dir);
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/spec/probes/DOC'", dir);
    sh(cmd, NULL, 0);
    put("spec/anvl-spec.md",
        "# Spec\n\nStatus: main commit abc1234.\n\n<!-- catalogue-scope: 4000-4099 -->\n\n## 3. Words\n\nA word. [LEX-001, DOC-001]\n\n"
@@ -307,7 +315,7 @@ static void make_catalogue_fixture(void) {
        "echo 'error code=4017 name=ANVL_ERR_A message=m line=1 column=1 '\n"
        "echo 'error code=4018 name=ANVL_ERR_B message=m line=1 column=1 '\n");
    snprintf(cmd, sizeof cmd,
-            "cd %s/src && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
             "git -c user.name=t -c user.email=t@example.invalid commit -q -m catalogue",
             dir);
    sh(cmd, NULL, 0);
@@ -319,13 +327,106 @@ static void test_spc09_area_run_with_a_catalogue_is_partial(void) {
    make_catalogue_fixture();
    int rc_all = run_current(out, sizeof out);
    TestBit.is_true(rc_all == 0 && has(out, "CURRENT OK"), "the whole run of the fixture is CURRENT OK");
-   snprintf(cmd, sizeof cmd, "python3 %s --check-current %s/spec --src %s/src --dump %s/dump --area LEX 2>&1", CHECKER, dir,
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current '%s/spec' --src '%s/src' --dump '%s/dump' --area LEX 2>&1", CHECKER, dir,
             dir, dir);
    int rc = sh(cmd, out, sizeof out);
    TestBit.is_true(rc == 1, "a passing area run exits 1");
    TestBit.is_true(!has(out, "CURRENT OK"), "an area run never prints CURRENT OK");
    TestBit.is_true(!has(out, "CURRENT FAIL"), "the codes the other areas cover are not uncovered");
    TestBit.is_true(has(out, "CURRENT PARTIAL"), "a passing area run prints CURRENT PARTIAL");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC10 - SIGTERM during the build removes the temporary directory
+ * ---------------------------------------------------------------------- */
+static void nap_ms(long ms) {
+   struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+   nanosleep(&ts, NULL);
+}
+
+static bool tmp_has_build_dir(void) {
+   char path[512];
+   snprintf(path, sizeof path, "%s/tmp", dir);
+   DIR *d = opendir(path);
+   bool found = false;
+   struct dirent *e;
+   while (d && (e = readdir(d)) != NULL) {
+      found = found || strncmp(e->d_name, "spec-check-", 11) == 0;
+   }
+   if (d) {
+      closedir(d);
+   }
+   return found;
+}
+
+static void test_spc10_sigterm_during_the_build_cleans_up(void) {
+   static char before[1024], after[1024], tmp[1024];
+   char tmpdir[600];
+   make_build_fixture(false);
+   put("src/Makefile", "anvil-dump:\n\t@sleep 5\n");
+   char cmd[1024];
+   snprintf(cmd, sizeof cmd,
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "git -c user.name=t -c user.email=t@example.invalid commit -q -m slow",
+            dir);
+   sh(cmd, NULL, 0);
+   src_status(before, sizeof before);
+   snprintf(tmpdir, sizeof tmpdir, "%s/tmp", dir);
+   fflush(NULL);
+   pid_t pid = fork();
+   if (pid == 0) {
+      char spec[600], src[600];
+      snprintf(spec, sizeof spec, "%s/spec", dir);
+      snprintf(src, sizeof src, "%s/src", dir);
+      setpgid(0, 0);
+      setenv("TMPDIR", tmpdir, 1);
+      if (freopen("/dev/null", "w", stdout) && freopen("/dev/null", "w", stderr)) {
+         execlp("python3", "python3", CHECKER, "--check-current", spec, "--src", src, (char *)NULL);
+      }
+      _exit(127);
+   }
+   if (pid < 0) { /* never let -1 reach setpgid or kill: kill(-1, ...) signals every process of this user */
+      TestBit.is_true(false, "fork failed");
+      drop_fixture();
+      return;
+   }
+   if (pid > 1) {
+      setpgid(pid, pid); /* also from the parent, so the group exists whichever side runs first */
+   }
+   bool appeared = false;
+   for (int i = 0; i < 300 && !appeared; i++) { /* watchdog: 30 s */
+      appeared = tmp_has_build_dir();
+      if (!appeared) {
+         nap_ms(100);
+      }
+   }
+   nap_ms(500); /* let the build reach its sleep */
+   if (pid > 1) {
+      kill(pid, SIGTERM); /* the checker only; pid is never -1, 0 or 1 here */
+   }
+   bool stopped = false;
+   int status = 0;
+   for (int i = 0; i < 150 && !stopped; i++) { /* up to 15 s for the checker to leave on its own */
+      stopped = waitpid(pid, &status, WNOHANG) == pid;
+      if (!stopped) {
+         nap_ms(100);
+      }
+   }
+   if (pid > 1) {
+      kill(-pid, SIGKILL); /* the checker's own group: nothing the build started outlives the test */
+   }
+   if (!stopped) {
+      waitpid(pid, &status, 0);
+   }
+   nap_ms(100);
+   tmp_listing(tmp, sizeof tmp);
+   src_status(after, sizeof after);
+   TestBit.is_true(appeared, "the build's temporary directory appeared in TMPDIR");
+   TestBit.is_true(stopped, "the checker stopped within 15 s of SIGTERM");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   TestBit.is_true(before[0] == '\0' && after[0] == '\0', "git status --ignored of --src is empty before and after");
+   TestBit.is_true(!src_has_build(), "no build/ appears in --src");
    drop_fixture();
 }
 
@@ -339,5 +440,6 @@ int main(void) {
    TestBit.run_ex("SPC07_area_never_prints_current_ok", NULL, test_spc07_area_never_prints_current_ok, th);
    TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
    TestBit.run_ex("SPC09_area_run_with_a_catalogue_is_partial", NULL, test_spc09_area_run_with_a_catalogue_is_partial, th);
+   TestBit.run_ex("SPC10_sigterm_during_the_build_cleans_up", NULL, test_spc10_sigterm_during_the_build_cleans_up, th);
    return TestBit.report();
 }
