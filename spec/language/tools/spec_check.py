@@ -42,10 +42,13 @@ reader sources (src/, include/, tools/, Makefile) are identical to it. A run wit
 claims a match. anvil-dump reports no build commit; the run prints its dump-format version and the
 binary's SHA-256, so a report names the reader it used.
 
-CURRENT. `spec_check.py --check-current <spec dir> --src <tree> --dump <anvil-dump> [--area AREA] [-v]` runs the same
+CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
-untracked change under src, include, tools, Makefile or spec/language: exit 2, the paths named). It never prints MATCH and
-never touches the status line; it ends in `CURRENT OK` (exit 0) or `CURRENT FAIL` (exit 1).
+untracked change under src, include, tools, Makefile or spec/language: exit 2, the paths named). Without --dump it builds
+anvil-dump from `git archive HEAD` of --src (`make anvil-dump WITH_ASL=0` in a temporary directory, removed afterwards,
+--src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never touches the status
+line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes, `CURRENT PARTIAL`
+(exit 1: part of the probes ran). A FAIL line names the spec sections that cite the probe: `FAIL LEX-001 (cited in 3.4)`.
 
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
@@ -55,8 +58,11 @@ last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from bisect import bisect
 from collections import defaultdict
 
 ID_RE = re.compile(r"^([A-Z]+)-(\d{3})$")
@@ -89,8 +95,8 @@ def parse_args(argv):
             pos.append(a)
         i += 1
     if opts["check-current"]:
-        if pos or not opts["src"] or not opts["dump"]:
-            usage("--check-current <spec dir> needs --src <tree> and --dump <anvil-dump>")
+        if pos or not opts["src"]:
+            usage("--check-current <spec dir> needs --src <tree>")
         return opts["check-current"], opts["dump"], opts
     if len(pos) != 2:
         usage("need <spec dir> and <anvil-dump path>")
@@ -215,8 +221,14 @@ def check_probe(pid, probe, ex, out):
 def read_spec(spec_path):
     text = open(spec_path, encoding="utf-8").read()
     cites = set()
+    heads = [(m.start(), m.group(1)) for m in re.finditer(r"^#{2,3}[ \t]+(\d+(?:\.\d+)?)", text, re.M)]
+    where = defaultdict(set)    # probe id -> the numbers of the sections that cite it
     for m in re.finditer(r"\[([A-Z]+-\d{3}(?:\s*,\s*[A-Z]+-\d{3})*)\]", text):
-        cites.update(x.strip() for x in m.group(1).split(","))
+        ids = [x.strip() for x in m.group(1).split(",")]
+        cites.update(ids)
+        k = bisect(heads, (m.start(), "")) - 1
+        for i in ids:
+            where[i].add(heads[k][1] if k >= 0 else "?")
     scope = None
     m = re.search(r"<!--\s*catalogue-scope:\s*([\d,\s-]+?)\s*-->", text)
     if m:
@@ -231,7 +243,7 @@ def read_spec(spec_path):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if len(cells) >= 2 and cells[0].isdigit():
                 cat[int(cells[0])] = (cells[1], "untestable" in cells[-1].lower())
-    return cites, scope, cat
+    return cites, scope, cat, where
 
 
 READER_PATHS = ["src", "include", "tools", "Makefile"]
@@ -280,17 +292,43 @@ def read_header(src):
     return codes
 
 
+def build_dump(src, tmp):
+    """anvil-dump built from `git archive HEAD` of src, inside tmp (src is never written); exits 2 on a failure."""
+    tar = os.path.join(tmp, "src.tar")
+    steps = [["git", "-C", src, "archive", "--format=tar", "-o", tar, "HEAD"], ["tar", "-x", "-C", tmp, "-f", tar],
+             ["make", "-C", tmp, "anvil-dump", "WITH_ASL=0"]]
+    for cmd in steps:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            print("build failed: %s exit %d: %s" % (" ".join(cmd[:3]), r.returncode, (r.stdout + r.stderr)[-600:].strip()),
+                  file=sys.stderr)
+            sys.exit(2)
+    return os.path.join(tmp, "build", "tools", "anvil-dump")
+
+
 def main():
     spec_dir, dump, opts = parse_args(sys.argv[1:])
+    tmp = None
+    try:
+        if opts["check-current"]:
+            dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
+            if dirty is None or dirty:
+                print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
+                sys.exit(2)
+            if not dump:
+                tmp = tempfile.mkdtemp(prefix="spec-check-")
+                dump = build_dump(opts["src"], tmp)
+        run(spec_dir, dump, opts)
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run(spec_dir, dump, opts):
     spec_path = os.path.join(spec_dir, "anvl-spec.md")
     if not os.path.isfile(spec_path) or not os.access(dump, os.X_OK):
         usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
     dump = os.path.abspath(dump)
-    if opts["check-current"]:
-        dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
-        if dirty is None or dirty:
-            print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
-            sys.exit(2)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
     with open(dump, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
@@ -298,6 +336,7 @@ def main():
     first = first.decode("utf-8", "replace").split("\n")[0] or "(no version line)"
     print("anvil-dump: %s, sha256 %s" % (first, digest))
 
+    cites, scope, cat, where = read_spec(spec_path)
     probes = find_probes(os.path.join(spec_dir, "probes"), opts["area"])
     exps = {pid: parse_expect(p["expect"]) for pid, p in probes.items()}
     outs = {}
@@ -327,7 +366,7 @@ def main():
                     diffs.append("same-as %s: normalised dumps differ" % other)
         if diffs:
             nfail += 1
-            print("FAIL %s" % pid)
+            print("FAIL %s%s" % (pid, " (cited in %s)" % ", ".join(sorted(where[pid])) if where.get(pid) else ""))
             for d in diffs:
                 print("     - " + d)
         else:
@@ -337,7 +376,6 @@ def main():
     if not opts["v"]:
         print("(%d PASS not listed; -v lists them)" % npass)
 
-    cites, scope, cat = read_spec(spec_path)
     cites_all = {c for c in cites if not opts["area"] or c.startswith(opts["area"] + "-")}
     missing = sorted(cites_all - set(probes))
     uncited = sorted(set(probes) - cites)
@@ -396,8 +434,9 @@ def main():
              len(untest), len(uncovered), len(header_only)))
     ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
     if opts["check-current"]:
-        print("CURRENT OK" if ok else "CURRENT FAIL")
-        sys.exit(0 if ok else 1)
+        partial = ok and opts["area"]
+        print("CURRENT PARTIAL" if partial else "CURRENT OK" if ok else "CURRENT FAIL")
+        sys.exit(0 if ok and not partial else 1)
     if ok and opts["area"]:
         print("no MATCH claim: --area runs part of the probes")
         ok = False

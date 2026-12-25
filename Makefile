@@ -125,7 +125,7 @@ LIB_RELEASE = $(RELEASE_DIR)/libanvil.a
 SO_DEBUG   = $(DEBUG_DIR)/libanvil.so
 SO_RELEASE = $(RELEASE_DIR)/libanvil.so
 
-.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-abi-level abi-level-refresh check-cxx check-32bit check-tsan check-test-release-fresh check-version
+.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-abi-level check-spec abi-level-refresh check-cxx check-32bit check-tsan check-test-release-fresh check-version
 
 all: lib so
 
@@ -195,6 +195,11 @@ check-abi-level: so-release
 
 abi-level-refresh: so-release
 	sh scripts/check-abi-level.sh --refresh $(SO_RELEASE) include $(ABI_STAMP)
+
+# The ANVL Language Specification against the current tree (FR-2612-anvl-spec-002): builds anvil-dump from HEAD (WITH_ASL=0),
+# runs every probe and the citation, catalogue and header checks, and ends CURRENT OK. Refuses a dirty tree. No pin, no MATCH.
+check-spec:
+	python3 spec/language/tools/spec_check.py --check-current spec/language --src .
 
 # A C++ consumer must link: every shipped header is built, linked against libanvil.so and libanvil.a,
 # and run, with g++ (and clang++ if installed) at C++11 and C++17 (scripts/check-cxx.sh).
