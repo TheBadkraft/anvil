@@ -1137,11 +1137,49 @@ bool anvil_internal_numeric_text_is_whole(anvil_value val, bool *whole) {
    return true;
 }
 
-/* ---- source positions (FR-2612-anvl-api-005): stubs until implemented ---------------------------------------------- */
+/* ---- source positions (FR-2612-anvl-api-005) ---------------------------------------------------------------------- */
+
+// Where the first byte of a blob is written: its tag's `@`, the `@` of an untagged counted blob (`@#3` then the
+// backtick), or else the opening backtick. The slices hold the payload only; the tag slice excludes the `@`.
+static const char *blob_start(const anvl_value_t *v) {
+   if (v->blob.tag.start && v->blob.tag.end > v->blob.tag.start) {
+      return v->blob.tag.start - 1;
+   }
+   const char *backtick = v->text.start - 1, *q = backtick;
+   while (q > v->text.data && q[-1] >= '0' && q[-1] <= '9') {
+      q--;
+   }
+   return q != backtick && q - 2 >= v->text.data && q[-1] == '#' && q[-2] == '@' ? q - 2 : backtick;
+}
+
+// The token as written: [*start, *end). Deliberately no deref_varref: a reference handle reports its own `$name`.
+static bool value_extent(const anvl_value_t *v, const char **start, const char **end) {
+   if (!v || v->type == ANVL_VALUE_NONE || !v->text.data || !v->text.start || v->text.end < v->text.start) {
+      return false;
+   }
+   *start = v->text.start;
+   *end = v->text.end;
+   if (v->type == ANVL_VALUE_STRING) {
+      (*start)--, (*end)++; // the slice is the content; the quotes are written around it
+   } else if (v->type == ANVL_VALUE_BLOB) {
+      *start = blob_start(v);
+      (*end)++;
+   }
+   return true;
+}
 
 bool anvil_value_get_span(anvil_value val, size_t *out_offset, size_t *out_length) {
-   (void)val, (void)out_offset, (void)out_length;
-   return false;
+   const char *start = NULL, *end = NULL;
+   if (!value_extent((anvl_value)val, &start, &end)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)(start - ((anvl_value)val)->text.data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - start);
+   }
+   return true;
 }
 
 bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
