@@ -317,6 +317,248 @@ static void test_v11_position_bad_arguments(void) {
    anvil_dispose(doc);
 }
 
+/* ---- statement and attribute helpers ---------------------------------------------------------------------------- */
+
+static void expect_stmt_span(const char *msg, anvil_statement s, const char *src, const char *token) {
+   size_t off = (size_t)-2, len = (size_t)-2;
+   bool ok = anvil_statement_get_span(s, &off, &len);
+   bool good = ok && off == where(src, token) && len == strlen(token);
+   if (!good) {
+      printf("    %s: want %zu+%zu, got ok=%d %zu+%zu\n", msg, where(src, token), strlen(token), ok, off, len);
+   }
+   TestBit.is_true(good, msg);
+}
+
+static void expect_stmt_pos(const char *msg, anvil_statement s, size_t off, size_t line, size_t col) {
+   size_t o = (size_t)-2, l = (size_t)-2, c = (size_t)-2;
+   bool ok = anvil_statement_get_position(s, &o, &l, &c);
+   bool good = ok && o == off && l == line && c == col;
+   if (!good) {
+      printf("    %s: want %zu %zu:%zu, got ok=%d %zu %zu:%zu\n", msg, off, line, col, ok, o, l, c);
+   }
+   TestBit.is_true(good, msg);
+}
+
+static void expect_attr_span(const char *msg, anvil_attribute a, const char *src, const char *token) {
+   size_t off = (size_t)-2, len = (size_t)-2;
+   bool ok = anvil_attribute_get_span(a, &off, &len);
+   bool good = ok && off == where(src, token) && len == strlen(token);
+   if (!good) {
+      printf("    %s: want %zu+%zu, got ok=%d %zu+%zu\n", msg, where(src, token), strlen(token), ok, off, len);
+   }
+   TestBit.is_true(good, msg);
+}
+
+static void expect_attr_pos(const char *msg, anvil_attribute a, size_t off, size_t line, size_t col) {
+   size_t o = (size_t)-2, l = (size_t)-2, c = (size_t)-2;
+   bool ok = anvil_attribute_get_position(a, &o, &l, &c);
+   bool good = ok && o == off && l == line && c == col;
+   if (!good) {
+      printf("    %s: want %zu %zu:%zu, got ok=%d %zu %zu:%zu\n", msg, off, line, col, ok, o, l, c);
+   }
+   TestBit.is_true(good, msg);
+}
+
+static anvil_statement stmt_of(anvil_document doc, const char *name) {
+   return anvil_document_find_statement(doc, name);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S01 - a statement spans from its name through its value, without the ;
+ * ---------------------------------------------------------------------- */
+static void test_s01_statement_spans(void) {
+   const char *src = "a := 1;\nb2 := { m := 1; };\nb : b2 := { n := 2; };\nc @[k=1, f] := \"x\";\n"
+                     "d : b2 @[z] := { o := [1]; };\ne   :=   5  ;\nr := $a;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S01: loaded");
+   if (!doc) {
+      return;
+   }
+   expect_stmt_span("S01: plain assignment", stmt_of(doc, "a"), src, "a := 1");
+   expect_stmt_span("S01: with a base", stmt_of(doc, "b"), src, "b : b2 := { n := 2; }");
+   expect_stmt_span("S01: with attributes", stmt_of(doc, "c"), src, "c @[k=1, f] := \"x\"");
+   expect_stmt_span("S01: with a base and attributes", stmt_of(doc, "d"), src, "d : b2 @[z] := { o := [1]; }");
+   expect_stmt_span("S01: spaces inside, none counted after the value", stmt_of(doc, "e"), src, "e   :=   5");
+   expect_stmt_span("S01: a reference value", stmt_of(doc, "r"), src, "r := $a");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S02 - a block form ends at its }, and a nested statement spans like a top-level one
+ * ---------------------------------------------------------------------- */
+static void test_s02_block_form_and_nested_statement_spans(void) {
+   const char *src = "base := { v := 0; };\nblk { q := 1; r := [2, 3]; };\nblk2 : base @[m=1] { w := 2; };\no := { x := 1; y := { z := 2; }; };\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S02: loaded");
+   if (!doc) {
+      return;
+   }
+   expect_stmt_span("S02: block form through its }", stmt_of(doc, "blk"), src, "blk { q := 1; r := [2, 3]; }");
+   expect_stmt_span("S02: block form with base and attributes", stmt_of(doc, "blk2"), src, "blk2 : base @[m=1] { w := 2; }");
+   anvil_value blk = value_of(doc, "blk");
+   expect_stmt_span("S02: a statement of a block", anvil_value_get_statement(blk, 1), src, "r := [2, 3]");
+   anvil_value o = value_of(doc, "o");
+   expect_stmt_span("S02: a field of an object", anvil_value_get_statement(o, 0), src, "x := 1");
+   anvil_statement y = anvil_value_get_statement(o, 1);
+   expect_stmt_span("S02: a field holding an object", y, src, "y := { z := 2; }");
+   expect_stmt_span("S02: a field two levels down", anvil_value_get_statement(anvil_statement_get_value(y), 0), src, "z := 2");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S03 - a statement's position is its name's
+ * ---------------------------------------------------------------------- */
+static void test_s03_statement_positions(void) {
+   const char *src = "a := 1;\r\n\r\n\tb := 2;\nblk\n{ q := 1; };\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S03: loaded");
+   if (!doc) {
+      return;
+   }
+   expect_stmt_pos("S03: first statement", stmt_of(doc, "a"), 0, 1, 1);
+   expect_stmt_pos("S03: after CRLF CRLF and a tab", stmt_of(doc, "b"), where(src, "b :="), 3, 2);
+   expect_stmt_pos("S03: a block form", stmt_of(doc, "blk"), where(src, "blk"), 4, 1);
+   expect_stmt_pos("S03: a statement inside its block", anvil_value_get_statement(value_of(doc, "blk"), 0),
+                   where(src, "q :="), 5, 3);
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S04 - bad arguments
+ * ---------------------------------------------------------------------- */
+static void test_s04_statement_bad_arguments(void) {
+   const char *src = "a := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S04: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_statement a = stmt_of(doc, "a");
+   size_t o = 77, l = 77, c = 77;
+   TestBit.is_true(anvil_statement_get_span(a, &o, &l) && o == 0 && l == 6, "S04: control span");
+   TestBit.is_true(anvil_statement_get_span(a, NULL, NULL) && anvil_statement_get_position(a, NULL, NULL, NULL),
+                   "S04: NULL outs are fine");
+   o = l = c = 77;
+   TestBit.is_false(anvil_statement_get_span(NULL, &o, &l), "S04: NULL statement, span");
+   TestBit.is_false(anvil_statement_get_position(NULL, &o, &l, &c), "S04: NULL statement, position");
+   TestBit.is_true(o == 77 && l == 77 && c == 77, "S04: nothing written");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S05 - an attribute spans from its key through the end of its value
+ * ---------------------------------------------------------------------- */
+static void test_s05_attribute_spans(void) {
+   const char *src = "x @[flag, k=1, s=\"a b\", t = bare , u=1.5] := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S05: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_statement x = stmt_of(doc, "x");
+   expect_attr_span("S05: a flag", anvil_statement_get_attribute(x, 0), src, "flag");
+   expect_attr_span("S05: key=value", anvil_statement_get_attribute(x, 1), src, "k=1");
+   expect_attr_span("S05: a quoted value through its closing quote", anvil_statement_get_attribute(x, 2), src, "s=\"a b\"");
+   expect_attr_span("S05: spaces around the =", anvil_statement_get_attribute(x, 3), src, "t = bare");
+   expect_attr_span("S05: a float", anvil_statement_get_attribute(x, 4), src, "u=1.5");
+   expect_stmt_span("S05: the attributes lie inside the statement", x, src, "x @[flag, k=1, s=\"a b\", t = bare , u=1.5] := 1");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S06 - an attribute's position is its key's
+ * ---------------------------------------------------------------------- */
+static void test_s06_attribute_positions(void) {
+   const char *src = "x @[a=1,\n  b=2,\n\tc] := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S06: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_statement x = stmt_of(doc, "x");
+   expect_attr_pos("S06: first key", anvil_statement_get_attribute(x, 0), where(src, "a=1"), 1, 5);
+   expect_attr_pos("S06: key on the next line", anvil_statement_get_attribute(x, 1), where(src, "b=2"), 2, 3);
+   expect_attr_pos("S06: a tab is one column", anvil_statement_get_attribute(x, 2), where(src, "c]"), 3, 2);
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S07 - document-level attributes have positions too
+ * ---------------------------------------------------------------------- */
+static void test_s07_document_attribute_spans(void) {
+   const char *src = "#!aml\n@[doc_level, is_mixed=true]\nx := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S07: loaded");
+   if (!doc) {
+      return;
+   }
+   expect_attr_span("S07: a document flag", anvil_document_get_attribute(doc, 0), src, "doc_level");
+   expect_attr_span("S07: a document key=value", anvil_document_get_attribute(doc, 1), src, "is_mixed=true");
+   expect_attr_pos("S07: its position", anvil_document_get_attribute(doc, 1), where(src, "is_mixed"), 2, 14);
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S08 - an attribute's value read as a value reports where the value is written
+ * ---------------------------------------------------------------------- */
+static void test_s08_attribute_value_handle_positions(void) {
+   const char *src = "x @[s=\"a b\", n=42, f] := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S08: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_statement x = stmt_of(doc, "x");
+   expect_attr_span("S08: the attribute itself", anvil_statement_get_attribute(x, 0), src, "s=\"a b\"");
+   anvil_value s = anvil_attribute_get_value_handle(anvil_statement_get_attribute(x, 0));
+   expect_span("S08: a quoted value, with its quotes", s, src, "\"a b\"");
+   expect_pos("S08: its position", s, where(src, "\"a b\""), 1, 7);
+   expect_span("S08: a number", anvil_attribute_get_value_handle(anvil_statement_get_attribute(x, 1)), src, "42");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S09 - bad arguments
+ * ---------------------------------------------------------------------- */
+static void test_s09_attribute_bad_arguments(void) {
+   const char *src = "x @[k=1] := 1;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S09: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_attribute k = anvil_statement_get_attribute(stmt_of(doc, "x"), 0);
+   size_t o = 77, l = 77, c = 77;
+   TestBit.is_true(anvil_attribute_get_span(k, &o, &l) && o == 4 && l == 3, "S09: control span");
+   TestBit.is_true(anvil_attribute_get_span(k, NULL, NULL) && anvil_attribute_get_position(k, NULL, NULL, NULL),
+                   "S09: NULL outs are fine");
+   o = l = c = 77;
+   TestBit.is_false(anvil_attribute_get_span(NULL, &o, &l), "S09: NULL attribute, span");
+   TestBit.is_false(anvil_attribute_get_position(NULL, &o, &l, &c), "S09: NULL attribute, position");
+   TestBit.is_true(o == 77 && l == 77 && c == 77, "S09: nothing written");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * S10 - an inherited field reports where its text is written: the base's own statement
+ * ---------------------------------------------------------------------- */
+static void test_s10_inherited_field_is_where_written(void) {
+   const char *src = "base := { x := 1; w @[k=2] := 3; };\n\nd : base := { y := 2; };\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "S10: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_value d = value_of(doc, "d");
+   expect_stmt_span("S10: its own field", anvil_value_get_statement(d, 0), src, "y := 2");
+   anvil_statement inherited = anvil_value_get_statement(d, 1);
+   expect_stmt_span("S10: an inherited field is the base's text", inherited, src, "x := 1");
+   expect_stmt_pos("S10: and its position is in the base", inherited, where(src, "x := 1"), 1, 11);
+   expect_span("S10: and so is its value", anvil_statement_get_value(inherited), src, "1");
+   expect_stmt_pos("S10: the deriving statement is where it is written", stmt_of(doc, "d"), where(src, "d : base"), 3, 1);
+   anvil_dispose(doc);
+}
+
 int main(void) {
    TestBit.run_ex("V01_scalar_spans", NULL, test_v01_scalar_spans, th);
    TestBit.run_ex("V02_string_spans", NULL, test_v02_string_spans, th);
@@ -329,5 +571,15 @@ int main(void) {
    TestBit.run_ex("V09_fragment_positions", NULL, test_v09_fragment_positions, th);
    TestBit.run_ex("V10_reference_position_is_the_site", NULL, test_v10_reference_position_is_the_site, th);
    TestBit.run_ex("V11_position_bad_arguments", NULL, test_v11_position_bad_arguments, th);
+   TestBit.run_ex("S01_statement_spans", NULL, test_s01_statement_spans, th);
+   TestBit.run_ex("S02_block_form_and_nested_statement_spans", NULL, test_s02_block_form_and_nested_statement_spans, th);
+   TestBit.run_ex("S03_statement_positions", NULL, test_s03_statement_positions, th);
+   TestBit.run_ex("S04_statement_bad_arguments", NULL, test_s04_statement_bad_arguments, th);
+   TestBit.run_ex("S05_attribute_spans", NULL, test_s05_attribute_spans, th);
+   TestBit.run_ex("S06_attribute_positions", NULL, test_s06_attribute_positions, th);
+   TestBit.run_ex("S07_document_attribute_spans", NULL, test_s07_document_attribute_spans, th);
+   TestBit.run_ex("S08_attribute_value_handle_positions", NULL, test_s08_attribute_value_handle_positions, th);
+   TestBit.run_ex("S09_attribute_bad_arguments", NULL, test_s09_attribute_bad_arguments, th);
+   TestBit.run_ex("S10_inherited_field_is_where_written", NULL, test_s10_inherited_field_is_where_written, th);
    return TestBit.report();
 }
