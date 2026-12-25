@@ -55,6 +55,8 @@ typedef struct anvil_i {
    bool (*is_script_enabled)(void);
    anvil_document (*load_ex)(const char *filepath, const anvil_load_options *opts);                       // appended: existing offsets unchanged
    anvil_document (*load_buffer_ex)(const char *source, size_t length, const anvil_load_options *opts); // appended: existing offsets unchanged
+   uint32_t (*get_abi_level)(void);                                                                        // appended: FR-2612-anvl-api-006
+   uint32_t (*get_abi_level_min)(void);                                                                    // appended: FR-2612-anvl-api-006
 } anvil_i;
 extern const anvil_i Anvil;
 

@@ -30,6 +30,8 @@ const anvil_i Anvil = {
    .is_script_enabled = anvil_is_script_enabled,
    .load_ex = anvil_load_ex,
    .load_buffer_ex = anvil_load_buffer_ex,
+   .get_abi_level = anvil_get_abi_level,
+   .get_abi_level_min = anvil_get_abi_level_min,
 };
 
 const anvil_statement_i Statement = {

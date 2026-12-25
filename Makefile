@@ -125,7 +125,7 @@ LIB_RELEASE = $(RELEASE_DIR)/libanvil.a
 SO_DEBUG   = $(DEBUG_DIR)/libanvil.so
 SO_RELEASE = $(RELEASE_DIR)/libanvil.so
 
-.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-cxx check-32bit check-tsan check-test-release-fresh check-version
+.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-abi-level abi-level-refresh check-cxx check-32bit check-tsan check-test-release-fresh check-version
 
 all: lib so
 
@@ -185,6 +185,16 @@ READER_ONLY_DIR = build/reader-only
 # no internal symbol may be (scripts/check-exports.sh).
 check-exports: so-release
 	sh scripts/check-exports.sh $(SO_RELEASE) include
+
+# The public-ABI level must move with the public ABI (FR-2612-anvl-api-006): the exports of the release
+# shared object and a comment- and whitespace-blind hash of include/anvil_*.h are compared with the
+# committed stamp. A failure means: bump ANVL_ABI_LEVEL in include/anvil_flat.h, then `make abi-level-refresh`.
+ABI_STAMP = scripts/abi-level.stamp
+check-abi-level: so-release
+	sh scripts/check-abi-level.sh $(SO_RELEASE) include $(ABI_STAMP)
+
+abi-level-refresh: so-release
+	sh scripts/check-abi-level.sh --refresh $(SO_RELEASE) include $(ABI_STAMP)
 
 # A C++ consumer must link: every shipped header is built, linked against libanvil.so and libanvil.a,
 # and run, with g++ (and clang++ if installed) at C++11 and C++17 (scripts/check-cxx.sh).
