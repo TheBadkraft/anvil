@@ -341,6 +341,14 @@ const char *anvil_get_version(void) {
    return Anvl.get_version();
 }
 
+uint32_t anvil_get_abi_level(void) {
+   return 0; // stub (RED)
+}
+
+uint32_t anvil_get_abi_level_min(void) {
+   return 0; // stub (RED)
+}
+
 bool anvil_is_script_enabled(void) {
    return WITH_ASL ? true : false;
 }

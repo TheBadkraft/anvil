@@ -120,6 +120,24 @@ anvil_err_code anvil_get_error(anvil_document doc);
 const char *anvil_get_version(void);
 
 /**
+ * @brief The public-ABI level of this core (FR-2612-anvl-api-006).
+ * @return ANVL_ABI_LEVEL: a number that rises by exactly 1 per merged change set that changes the
+ * public ABI (an export, a public type, enum value or struct member, or documented behaviour a
+ * consumer can rely on) and never falls. A consumer compares it with the level it was built
+ * against instead of parsing the version string.
+ */
+uint32_t anvil_get_abi_level(void);
+
+/**
+ * @brief The oldest ABI level a consumer may have been built for and still run on this core.
+ * @return ANVL_ABI_LEVEL_MIN: it rises only on a change that breaks consumers built for older
+ * levels (a removal, or a signature or meaning change), and then equals the level that change
+ * lands at. A consumer built for level B runs on this core when
+ * anvil_get_abi_level_min() <= B <= anvil_get_abi_level().
+ */
+uint32_t anvil_get_abi_level_min(void);
+
+/**
  * @brief Whether this build of Anvil Native was compiled with AnvilScript
  * (ASL) support (`WITH_ASL=1`). A compile-time constant, not a runtime
  * toggle — lets a caller tell the two build configurations apart without

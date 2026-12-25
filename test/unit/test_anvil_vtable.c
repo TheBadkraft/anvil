@@ -46,6 +46,10 @@ static void test_vt01_anvil_matches_flat(void) {
                    "VT01: Anvil.parse_value_fragment is anvil_parse_value_fragment");
    TestBit.is_true(Anvil.is_script_enabled == anvil_is_script_enabled,
                    "VT01: Anvil.is_script_enabled is anvil_is_script_enabled");
+   TestBit.is_true(Anvil.get_abi_level == anvil_get_abi_level,
+                   "VT01: Anvil.get_abi_level is anvil_get_abi_level");
+   TestBit.is_true(Anvil.get_abi_level_min == anvil_get_abi_level_min,
+                   "VT01: Anvil.get_abi_level_min is anvil_get_abi_level_min");
 }
 /* ---------------------------------------------------------------------- *
  * VT02 — every Statement vtable field is pointer-identical to its flat
@@ -254,6 +258,8 @@ const struct vt_entry VT_TABLE[] = { // automatic: vtable members are not consta
    VT_MEMBER(anvil_get_error, Anvil.get_error),
    VT_MEMBER(anvil_get_version, Anvil.get_version),
    VT_MEMBER(anvil_is_script_enabled, Anvil.is_script_enabled),
+   VT_MEMBER(anvil_get_abi_level, Anvil.get_abi_level),
+   VT_MEMBER(anvil_get_abi_level_min, Anvil.get_abi_level_min),
    VT_MEMBER(anvil_document_get_error, Document.get_error),
    VT_MEMBER(anvil_error_get_category, Error.get_category),
    VT_MEMBER(anvil_error_get_message, Error.get_message),
