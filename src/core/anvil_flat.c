@@ -1263,14 +1263,35 @@ size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen
    return copy_to_buffer("", 0, buf, buflen);
 }
 
+// An attribute spans from its key through the end of its value (a flag: the key alone). The value slice already
+// holds the text as written, a quoted value's closing quote included.
+static bool attribute_extent(const anvl_attribute_t *a, const char **end) {
+   if (!a || !a->key.data || !a->key.start) {
+      return false;
+   }
+   *end = a->value.start && a->value.end > a->value.start ? a->value.end : a->key.end;
+   return true;
+}
+
 bool anvil_attribute_get_span(anvil_attribute attr, size_t *out_offset, size_t *out_length) {
-   (void)attr, (void)out_offset, (void)out_length;
-   return false;
+   const char *end = NULL;
+   if (!attribute_extent((anvl_attribute)attr, &end)) {
+      return false;
+   }
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   if (out_offset) {
+      *out_offset = (size_t)(a->key.start - a->key.data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - a->key.start);
+   }
+   return true;
 }
 
 bool anvil_attribute_get_position(anvil_attribute attr, size_t *out_offset, size_t *out_line, size_t *out_column) {
-   (void)attr, (void)out_offset, (void)out_line, (void)out_column;
-   return false;
+   const char *end = NULL;
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   return attribute_extent(a, &end) && locate_position(a->key.data, a->key.start, out_offset, out_line, out_column);
 }
 
 size_t anvil_attribute_get_source(anvil_attribute attr, char *buf, size_t buflen) {
