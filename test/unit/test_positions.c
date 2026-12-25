@@ -740,6 +740,187 @@ static void test_c04_source_buffer_convention(void) {
    scratch_end();
 }
 
+/* ---- targets ------------------------------------------------------------------------------------------------------ */
+
+static void expect_target(const char *msg, anvil_value v, size_t off, size_t line, size_t col) {
+   size_t o = (size_t)-2, l = (size_t)-2, c = (size_t)-2;
+   bool ok = anvil_value_get_target_position(v, &o, &l, &c);
+   bool good = ok && o == off && l == line && c == col;
+   if (!good) {
+      printf("    %s: want %zu %zu:%zu, got ok=%d %zu %zu:%zu\n", msg, off, line, col, ok, o, l, c);
+   }
+   TestBit.is_true(good, msg);
+}
+
+static char *target_source_of(anvil_value v) {
+   static char buf[512];
+   buf[0] = '?';
+   anvil_value_get_target_source(v, buf, sizeof buf);
+   return buf;
+}
+
+/* ---------------------------------------------------------------------- *
+ * T01 - a reference's position is its site; its target position is where the target value is written
+ * ---------------------------------------------------------------------- */
+static void test_t01_reference_site_and_target(void) {
+   const char *src = "n := 12345;\n\nr := $n;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "T01: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_value r = value_of(doc, "r");
+   expect_pos("T01: the site", r, where(src, "$n"), 3, 6);
+   expect_target("T01: the target", r, where(src, "12345"), 1, 6);
+   size_t off = 0, len = 0;
+   TestBit.is_true(anvil_value_get_span(r, &off, &len) && off == where(src, "$n") && len == 2, "T01: the span stays the site");
+   TestBit.is_true(strcmp(target_source_of(r), "") == 0, "T01: a target in the root has an empty source");
+   TestBit.is_equal_int(0, (long long)anvil_value_get_target_source(r, NULL, 0), "T01: length 0");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * T02 - a reference to a value in another document: the site is here, the target there
+ * ---------------------------------------------------------------------- */
+static void test_t02_target_in_another_document(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"b.anvl\";\nr := $shared;\n");
+   scratch_put("b.anvl", "\n// comment\nshared := \"value\";\n");
+   char root[256], want[256];
+   snprintf(root, sizeof root, "%s/root.anvl", scratch);
+   snprintf(want, sizeof want, "%s/b.anvl", scratch);
+   anvil_document doc = anvil_load(root);
+   TestBit.is_not_null(doc, "T02: loaded");
+   if (doc) {
+      anvil_value r = value_of(doc, "r");
+      expect_pos("T02: the site is in the root", r, 23, 2, 6);
+      TestBit.is_true(strcmp(source_of_value(r), "") == 0, "T02: the site's source is the root");
+      expect_target("T02: the target is in b.anvl, counted there", r, 22, 3, 11);
+      TestBit.is_true(strcmp(target_source_of(r), want) == 0, "T02: the target's source is b.anvl");
+      char small[6];
+      TestBit.is_equal_int((long long)strlen(want), (long long)anvil_value_get_target_source(r, small, sizeof small), "T02: the full length");
+      TestBit.is_true(strlen(small) == 5 && memcmp(small, want, 5) == 0, "T02: cut at buflen - 1");
+      anvil_dispose(doc);
+   }
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * T03 - a chain of references gives the end of the chain
+ * ---------------------------------------------------------------------- */
+static void test_t03_chain_of_references(void) {
+   const char *src = "a := 99;\nb := $a;\nc := $b;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "T03: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_value c = value_of(doc, "c");
+   expect_pos("T03: the site of c", c, where(src, "$b"), 3, 6);
+   expect_target("T03: the target of c is a's value", c, where(src, "99"), 1, 6);
+   expect_target("T03: the target of b is the same", value_of(doc, "b"), where(src, "99"), 1, 6);
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * T04 - a reference with no target: the site is known, the target is not
+ * ---------------------------------------------------------------------- */
+static void test_t04_unresolved_reference(void) {
+   const char *src = "n := 1;\nr := $missing;\nok := $n;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "T04: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_value r = value_of(doc, "r");
+   expect_pos("T04: the site", r, where(src, "$missing"), 2, 6);
+   expect_target("T04: control: a reference that resolves has its target", value_of(doc, "ok"), 5, 1, 6);
+   size_t o = 77, l = 77, c = 77;
+   TestBit.is_false(anvil_value_get_target_position(r, &o, &l, &c), "T04: no target position");
+   TestBit.is_true(o == 77 && l == 77 && c == 77, "T04: nothing written");
+   char buf[8];
+   memset(buf, 'X', sizeof buf);
+   TestBit.is_equal_int(0, (long long)anvil_value_get_target_source(r, buf, sizeof buf), "T04: no target source");
+   TestBit.is_true(buf[0] == '\0', "T04: an empty string is written");
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * T05 - for a value that is not a reference the target is the value itself
+ * ---------------------------------------------------------------------- */
+static void test_t05_non_reference_target_is_the_position(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"b.anvl\";\nn := 5;\ns := \"x\";\nlist := [ 1, [2] ];\n");
+   scratch_put("b.anvl", "\nbs := `blob`;\n");
+   char root[256], want[256];
+   snprintf(root, sizeof root, "%s/root.anvl", scratch);
+   snprintf(want, sizeof want, "%s/b.anvl", scratch);
+   anvil_document doc = anvil_load(root);
+   TestBit.is_not_null(doc, "T05: loaded");
+   anvil_document inc = doc ? first_include(doc) : NULL;
+   if (doc && inc) {
+      anvil_value n = value_of(doc, "n");
+      size_t o1, l1, c1, o2, l2, c2;
+      TestBit.is_true(anvil_value_get_position(n, &o1, &l1, &c1) && anvil_value_get_target_position(n, &o2, &l2, &c2) &&
+                         o1 == o2 && l1 == l2 && c1 == c2 && o1 == 23 && l1 == 2 && c1 == 6,
+                      "T05: a number");
+      expect_target("T05: a string", value_of(doc, "s"), 31, 3, 6);
+      anvil_value inner = anvil_value_get_element(value_of(doc, "list"), 1);
+      expect_target("T05: a nested array", inner, 49, 4, 14);
+      anvil_value bs = value_of(inc, "bs");
+      expect_target("T05: a blob of another document", bs, 7, 2, 7);
+      TestBit.is_true(strcmp(target_source_of(bs), want) == 0, "T05: its target source is its source");
+      TestBit.is_true(strcmp(target_source_of(n), "") == 0, "T05: and the root's is empty");
+   }
+   if (inc) {
+      anvil_dispose(inc);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * T06 - references to collections and block forms, and references inside collections
+ * ---------------------------------------------------------------------- */
+static void test_t06_reference_to_collections(void) {
+   const char *src = "blk { q := 1; };\narr := [1, 2];\nr := $blk;\nlist := [ $arr, $blk ];\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "T06: loaded");
+   if (!doc) {
+      return;
+   }
+   expect_target("T06: a block form's object", value_of(doc, "r"), where(src, "{ q := 1; }"), 1, 5);
+   anvil_value list = value_of(doc, "list");
+   anvil_value first = anvil_value_get_element(list, 0), second = anvil_value_get_element(list, 1);
+   expect_pos("T06: an element reference, the site", first, where(src, "$arr"), 4, 11);
+   expect_target("T06: an element reference to an array", first, where(src, "[1, 2]"), 2, 8);
+   expect_target("T06: an element reference to a block form", second, where(src, "{ q := 1; }"), 1, 5);
+   anvil_dispose(doc);
+}
+
+/* ---------------------------------------------------------------------- *
+ * T07 - bad arguments
+ * ---------------------------------------------------------------------- */
+static void test_t07_target_bad_arguments(void) {
+   const char *src = "n := 1;\nr := $n;\n";
+   anvil_document doc = load(src);
+   TestBit.is_not_null(doc, "T07: loaded");
+   if (!doc) {
+      return;
+   }
+   anvil_value r = value_of(doc, "r");
+   TestBit.is_true(anvil_value_get_target_position(r, NULL, NULL, NULL), "T07: NULL outs are fine");
+   size_t o = 77, l = 77, c = 77;
+   TestBit.is_false(anvil_value_get_target_position(NULL, &o, &l, &c), "T07: NULL value");
+   TestBit.is_true(o == 77 && l == 77 && c == 77, "T07: nothing written");
+   char buf[4] = {'X', 0, 0, 0};
+   TestBit.is_equal_int(0, (long long)anvil_value_get_target_source(NULL, buf, sizeof buf), "T07: NULL value, source length 0");
+   TestBit.is_true(buf[0] == '\0', "T07: an empty string is written");
+   anvil_dispose(doc);
+}
+
 int main(void) {
    TestBit.run_ex("V01_scalar_spans", NULL, test_v01_scalar_spans, th);
    TestBit.run_ex("V02_string_spans", NULL, test_v02_string_spans, th);
@@ -765,5 +946,12 @@ int main(void) {
    TestBit.run_ex("C02_included_document_source", NULL, test_c02_included_document_source, th);
    TestBit.run_ex("C03_inherited_field_reports_the_base_document", NULL, test_c03_inherited_field_reports_the_base_document, th);
    TestBit.run_ex("C04_source_buffer_convention", NULL, test_c04_source_buffer_convention, th);
+   TestBit.run_ex("T01_reference_site_and_target", NULL, test_t01_reference_site_and_target, th);
+   TestBit.run_ex("T02_target_in_another_document", NULL, test_t02_target_in_another_document, th);
+   TestBit.run_ex("T03_chain_of_references", NULL, test_t03_chain_of_references, th);
+   TestBit.run_ex("T04_unresolved_reference", NULL, test_t04_unresolved_reference, th);
+   TestBit.run_ex("T05_non_reference_target_is_the_position", NULL, test_t05_non_reference_target_is_the_position, th);
+   TestBit.run_ex("T06_reference_to_collections", NULL, test_t06_reference_to_collections, th);
+   TestBit.run_ex("T07_target_bad_arguments", NULL, test_t07_target_bad_arguments, th);
    return TestBit.report();
 }
