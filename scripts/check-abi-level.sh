@@ -12,7 +12,13 @@ so="$1"; inc="$2"; stamp="$3"
 [ -f "$so" ] || { echo "FAIL: $so not found"; exit 1; }
 
 level=$(sed -n 's/^#define ANVL_ABI_LEVEL[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' "$inc/constants.h")
-hash=$(cat "$inc"/anvil_*.h | sha256sum | awk '{print $1}')
+# The header hash ignores C comments and whitespace: each header is run through the preprocessor in
+# its comment-stripping mode (no includes or macros expanded), then every blank is dropped.
+hash=$(for h in "$inc"/anvil_*.h; do
+   printf '%s:' "$(basename "$h")"
+   gcc -w -fpreprocessed -dD -E -P -x c "$h" | tr -d ' \t\r\n'
+   printf '\n'
+done | sha256sum | awk '{print $1}')
 exports=$(nm -D --defined-only "$so" | awk '{print $3}' | grep -v '^_' | sort -u | sed 's/^/export /')
 current=$(printf 'level %s\nheaders %s\n%s\n' "$level" "$hash" "$exports")
 
