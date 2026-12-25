@@ -22,10 +22,26 @@ done | sha256sum | awk '{print $1}')
 exports=$(nm -D --defined-only "$so" | awk '{print $3}' | grep -v '^_' | sort -u | sed 's/^/export /')
 current=$(printf 'level %s\nheaders %s\n%s\n' "$level" "$hash" "$exports")
 
+# --refresh may not skip a bump. With a stamp present it writes only when the level is exactly the
+# stamp's plus 1 (one bump per merged change set), or the level is unchanged and so is the ABI.
+# Anything else falls through to the check below, which says why; the stamp stays as it was.
 if [ "$mode" = refresh ]; then
-   printf '%s\n' "$current" > "$stamp"
-   echo "abi stamp refreshed: level $level"
-   exit 0
+   write=yes
+   if [ -f "$stamp" ]; then
+      write=no
+      stamp_level=$(sed -n 's/^level //p' "$stamp")
+      if [ "$level" -eq $((stamp_level + 1)) ]; then
+         write=yes
+      elif [ "$level" -eq "$stamp_level" ] && [ "$(tail -n +2 "$stamp")" = "$(printf '%s\n' "$current" | tail -n +2)" ]; then
+         write=yes
+      fi
+   fi
+   if [ "$write" = yes ]; then
+      printf '%s\n' "$current" > "$stamp"
+      echo "abi stamp refreshed: level $level"
+      exit 0
+   fi
+   echo "refresh refused: it would record an ABI change without the single level bump that goes with it."
 fi
 if [ ! -f "$stamp" ]; then
    echo "FAIL: no stamp at $stamp; create it with: sh scripts/check-abi-level.sh --refresh $so $inc $stamp"
@@ -46,6 +62,10 @@ if [ "$level" = "$stamp_level" ]; then
 fi
 if [ "$level" -lt "$stamp_level" ]; then
    echo "FAIL: ANVL_ABI_LEVEL is $level but the stamp was taken at $stamp_level: the level never falls."
+   exit 1
+fi
+if [ "$level" -gt $((stamp_level + 1)) ]; then
+   echo "FAIL: ANVL_ABI_LEVEL jumped from $stamp_level to $level: it rises by exactly 1 per merged change set."
    exit 1
 fi
 echo "FAIL: ANVL_ABI_LEVEL was bumped from $stamp_level to $level but the stamp is stale; refresh the stamp:"
