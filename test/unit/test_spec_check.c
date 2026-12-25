@@ -180,11 +180,119 @@ static void test_spc05_a_failing_probe_names_its_citing_section(void) {
    drop_fixture();
 }
 
+/* ---- build-from-HEAD fixtures (no --dump) ------------------------------------------------------------------------------- *
+ * The scratch repo commits a Makefile whose anvil-dump target copies tools/fake-dump.sh to build/tools/anvil-dump and records
+ * the WITH_ASL it was given; the fake dump prints that value on its first line, so the report shows what the build saw.
+ * ------------------------------------------------------------------------------------------------------------------------- */
+static void make_build_fixture(bool build_fails) {
+   char cmd[1024];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p %s/tmp %s/src/tools", dir, dir);
+   sh(cmd, NULL, 0);
+   if (build_fails) {
+      put("src/Makefile", "anvil-dump:\n\t@echo fake build breaks >&2; exit 1\n");
+   } else {
+      put("src/Makefile",
+          "anvil-dump:\n\t@mkdir -p build/tools\n\t@cp tools/fake-dump.sh build/tools/anvil-dump\n"
+          "\t@echo \"with_asl=$(WITH_ASL)\" > build/tools/asl.txt\n");
+   }
+   put("src/tools/fake-dump.sh",
+       "#!/bin/sh\necho \"anvil-dump format 1 $(cat \"$(dirname \"$0\")/asl.txt\")\"\necho 'status ok'\n"
+       "echo 'value type=BARE text=\"a\"'\n");
+   snprintf(cmd, sizeof cmd,
+            "cd %s/src && chmod +x tools/fake-dump.sh && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && "
+            "git add -A && git -c user.name=t -c user.email=t@example.invalid commit -q -m build",
+            dir);
+   sh(cmd, NULL, 0);
+}
+
+/* Runs --check-current with no --dump and TMPDIR = <dir>/tmp. */
+static int run_current_building(char *out, size_t cap) {
+   char cmd[1400];
+   snprintf(cmd, sizeof cmd, "TMPDIR=%s/tmp python3 %s --check-current %s/spec --src %s/src 2>&1", dir, CHECKER, dir, dir);
+   return sh(cmd, out, cap);
+}
+
+static void src_status(char *out, size_t cap) {
+   char cmd[600];
+   snprintf(cmd, sizeof cmd, "git -C %s/src status --porcelain --ignored 2>&1", dir);
+   sh(cmd, out, cap);
+}
+
+static void tmp_listing(char *out, size_t cap) {
+   char cmd[600];
+   snprintf(cmd, sizeof cmd, "ls -A %s/tmp 2>&1", dir);
+   sh(cmd, out, cap);
+}
+
+static bool src_has_build(void) {
+   char cmd[600];
+   snprintf(cmd, sizeof cmd, "test -e %s/src/build", dir);
+   return sh(cmd, NULL, 0) == 0;
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC06 - without --dump it builds from HEAD (WITH_ASL=0) and cleans up
+ * ---------------------------------------------------------------------- */
+static void test_spc06_without_dump_it_builds_from_head_and_cleans_up(void) {
+   static char out[16384], before[1024], after[1024], tmp[1024];
+   make_build_fixture(false);
+   src_status(before, sizeof before);
+   int rc = run_current_building(out, sizeof out);
+   src_status(after, sizeof after);
+   tmp_listing(tmp, sizeof tmp);
+   TestBit.is_true(rc == 0, "a passing tree built from HEAD exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(has(out, "with_asl=0"), "the build saw WITH_ASL=0");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   TestBit.is_true(before[0] == '\0' && after[0] == '\0', "git status --ignored of --src is empty before and after");
+   TestBit.is_true(!src_has_build(), "no build/ appears in --src");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC07 - --area never prints CURRENT OK; it prints CURRENT PARTIAL
+ * ---------------------------------------------------------------------- */
+static void test_spc07_area_never_prints_current_ok(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current %s/spec --src %s/src --dump %s/dump --area LEX 2>&1", CHECKER, dir,
+            dir, dir);
+   int rc = sh(cmd, out, sizeof out);
+   TestBit.is_true(rc != 0, "a partial run exits nonzero");
+   TestBit.is_true(!has(out, "CURRENT OK"), "a partial run never prints CURRENT OK");
+   TestBit.is_true(has(out, "CURRENT PARTIAL"), "a partial run prints CURRENT PARTIAL");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC08 - a failed build fails, names the build failure and cleans up
+ * ---------------------------------------------------------------------- */
+static void test_spc08_a_failed_build_fails_and_cleans_up(void) {
+   static char out[16384], before[1024], after[1024], tmp[1024];
+   make_build_fixture(true);
+   src_status(before, sizeof before);
+   int rc = run_current_building(out, sizeof out);
+   src_status(after, sizeof after);
+   tmp_listing(tmp, sizeof tmp);
+   TestBit.is_true(rc != 0, "a failed build exits nonzero");
+   TestBit.is_true(has(out, "build failed"), "the message names the build failure");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   TestBit.is_true(before[0] == '\0' && after[0] == '\0', "git status --ignored of --src is empty before and after");
+   TestBit.is_true(!src_has_build(), "no build/ appears in --src");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
    TestBit.run_ex("SPC03_an_uncited_probe_fails", NULL, test_spc03_an_uncited_probe_fails, th);
    TestBit.run_ex("SPC04_a_passing_tree_is_current_ok", NULL, test_spc04_a_passing_tree_is_current_ok, th);
    TestBit.run_ex("SPC05_a_failing_probe_names_its_citing_section", NULL, test_spc05_a_failing_probe_names_its_citing_section, th);
+   TestBit.run_ex("SPC06_without_dump_it_builds_from_head_and_cleans_up", NULL, test_spc06_without_dump_it_builds_from_head_and_cleans_up, th);
+   TestBit.run_ex("SPC07_area_never_prints_current_ok", NULL, test_spc07_area_never_prints_current_ok, th);
+   TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
    return TestBit.report();
 }
