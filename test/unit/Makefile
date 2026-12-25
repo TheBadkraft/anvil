@@ -126,7 +126,7 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_find_statement test_failed_document test_abi_level $(UNIT_CASES)
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_find_statement test_failed_document test_abi_level test_spec_check $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -151,6 +151,7 @@ all: $(BIN)/test_version \
 	$(BIN)/test_find_statement \
 	$(BIN)/test_failed_document \
 	$(BIN)/test_abi_level \
+	$(BIN)/test_spec_check \
 	$(BIN)/test_writer \
 	$(BIN)/test_writer_roundtrip \
 	$(BIN)/test_builder \
@@ -264,6 +265,16 @@ build_test_abi_level: $(BIN)/test_abi_level
 
 test_abi_level: $(BIN)/test_version $(BIN)/test_abi_level
 	$(call run_test_bin,test_abi_level)
+
+# test_spec_check (FR-2612-anvl-spec-002): spec/language/tools/spec_check.py --check-current on scratch spec trees; links testbit only.
+$(BIN)/test_spec_check: test_spec_check.c $(TESTBIT_SRC)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -o $@
+
+build_test_spec_check: $(BIN)/test_spec_check
+
+test_spec_check: $(BIN)/test_version $(BIN)/test_spec_check
+	$(call run_test_bin,test_spec_check)
 
 $(BIN)/test_find_statement: test_find_statement.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
 	@mkdir -p $(BIN)
