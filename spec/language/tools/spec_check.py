@@ -42,6 +42,11 @@ reader sources (src/, include/, tools/, Makefile) are identical to it. A run wit
 claims a match. anvil-dump reports no build commit; the run prints its dump-format version and the
 binary's SHA-256, so a report names the reader it used.
 
+CURRENT. `spec_check.py --check-current <spec dir> --src <tree> --dump <anvil-dump> [--area AREA] [-v]` runs the same
+probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
+untracked change under src, include, tools, Makefile or spec/language: exit 2, the paths named). It never prints MATCH and
+never touches the status line; it ends in `CURRENT OK` (exit 0) or `CURRENT FAIL` (exit 1).
+
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
 last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
@@ -66,12 +71,12 @@ def usage(msg=None):
 
 
 def parse_args(argv):
-    opts = {"src": None, "pin": "(none)", "area": None, "v": False}
+    opts = {"src": None, "pin": "(none)", "area": None, "v": False, "check-current": None, "dump": None}
     pos = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--src", "--pin", "--area"):
+        if a in ("--src", "--pin", "--area", "--check-current", "--dump"):
             if i + 1 >= len(argv):
                 usage(a + " needs a value")
             opts[a[2:]] = argv[i + 1]
@@ -83,6 +88,10 @@ def parse_args(argv):
         else:
             pos.append(a)
         i += 1
+    if opts["check-current"]:
+        if pos or not opts["src"] or not opts["dump"]:
+            usage("--check-current <spec dir> needs --src <tree> and --dump <anvil-dump>")
+        return opts["check-current"], opts["dump"], opts
     if len(pos) != 2:
         usage("need <spec dir> and <anvil-dump path>")
     return pos[0], pos[1], opts
@@ -226,6 +235,7 @@ def read_spec(spec_path):
 
 
 READER_PATHS = ["src", "include", "tools", "Makefile"]
+CURRENT_PATHS = READER_PATHS + ["spec/language"]
 
 
 def git(src, *args):
@@ -276,6 +286,11 @@ def main():
     if not os.path.isfile(spec_path) or not os.access(dump, os.X_OK):
         usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
     dump = os.path.abspath(dump)
+    if opts["check-current"]:
+        dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
+        if dirty is None or dirty:
+            print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
+            sys.exit(2)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
     with open(dump, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
@@ -380,6 +395,9 @@ def main():
           % (len(probes), npass, nfail, len(missing), len(uncited), len(cat), len(covered),
              len(untest), len(uncovered), len(header_only)))
     ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
+    if opts["check-current"]:
+        print("CURRENT OK" if ok else "CURRENT FAIL")
+        sys.exit(0 if ok else 1)
     if ok and opts["area"]:
         print("no MATCH claim: --area runs part of the probes")
         ok = False
