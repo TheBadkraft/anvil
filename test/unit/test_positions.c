@@ -921,6 +921,171 @@ static void test_t07_target_bad_arguments(void) {
    anvil_dispose(doc);
 }
 
+/* ---- the positions mode of anvil-dump ---------------------------------------------------------------------------- */
+
+#define DUMP "../../build/tools/anvil-dump"
+
+static char dump_out[16384];
+
+/* Runs anvil-dump with `args`, captures stdout (and the exit status in *rc). */
+static const char *run_dump(const char *args, int *rc) {
+   static bool built;
+   if (!built) {
+      built = true;
+      FILE *p = popen("make -s -C ../.. anvil-dump >/dev/null 2>&1", "r");
+      if (p) {
+         pclose(p);
+      }
+   }
+   char cmd[1024];
+   snprintf(cmd, sizeof cmd, "%s %s 2>/dev/null", DUMP, args);
+   FILE *p = popen(cmd, "r");
+   size_t n = 0;
+   dump_out[0] = '\0';
+   if (p) {
+      size_t got;
+      while (n + 1 < sizeof dump_out && (got = fread(dump_out + n, 1, sizeof dump_out - 1 - n, p)) > 0) {
+         n += got;
+      }
+      dump_out[n] = '\0';
+      int st = pclose(p);
+      if (rc) {
+         *rc = st == -1 ? -1 : (st >> 8) & 0xff;
+      }
+   }
+   return dump_out;
+}
+
+static void expect_dump(const char *msg, const char *args, const char *want) {
+   int rc = -1;
+   const char *got = run_dump(args, &rc);
+   bool good = rc == 0 && strcmp(got, want) == 0;
+   if (!good) {
+      printf("    %s: rc=%d\n--- want\n%s--- got\n%s---\n", msg, rc, want, got);
+   }
+   TestBit.is_true(good, msg);
+}
+
+/* ---------------------------------------------------------------------- *
+ * D01 - positions mode: every statement, attribute and value, with its span, position and source, and a reference's target
+ * ---------------------------------------------------------------------- */
+static void test_d01_positions_mode_lists_every_node(void) {
+   scratch_begin();
+   scratch_put("one.anvl", "a := 1;\nb @[k=\"v\"] := [ \"x\", $a ];\n");
+   char args[512];
+   snprintf(args, sizeof args, "--positions %s/one.anvl", scratch);
+   expect_dump("D01: the records of a small document", args,
+               "anvil-positions 1\n"
+               "mode document\n"
+               "input-bytes 35\n"
+               "status ok\n"
+               "doc 0 path=\"<root>\"\n"
+               "  stmt name=\"a\" span=0+6 pos=0:1:1 source=\"\"\n"
+               "    value type=NUMERIC span=5+1 pos=5:1:6 source=\"\" target=5:1:6 target-source=\"\"\n"
+               "  stmt name=\"b\" span=8+25 pos=8:2:1 source=\"\"\n"
+               "    attr key=\"k\" span=12+5 pos=12:2:5 source=\"\"\n"
+               "      value type=STRING span=14+3 pos=14:2:7 source=\"\" target=14:2:7 target-source=\"\"\n"
+               "    value type=ARRAY span=22+11 pos=22:2:15 source=\"\" target=22:2:15 target-source=\"\"\n"
+               "      value type=STRING span=24+3 pos=24:2:17 source=\"\" target=24:2:17 target-source=\"\"\n"
+               "      value type=NUMERIC span=29+2 pos=29:2:22 source=\"\" target=5:1:6 target-source=\"\"\n");
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * D02 - a fragment: one value record, offsets relative to the fragment
+ * ---------------------------------------------------------------------- */
+static void test_d02_positions_mode_fragment(void) {
+   scratch_begin();
+   scratch_put("f.frag", "[1,\n 22]");
+   char args[512];
+   snprintf(args, sizeof args, "--positions --fragment %s/f.frag", scratch);
+   expect_dump("D02: a fragment", args,
+               "anvil-positions 1\n"
+               "mode fragment\n"
+               "input-bytes 8\n"
+               "status ok\n"
+               "value type=ARRAY span=0+8 pos=0:1:1 source=\"\" target=0:1:1 target-source=\"\"\n"
+               "  value type=NUMERIC span=1+1 pos=1:1:2 source=\"\" target=1:1:2 target-source=\"\"\n"
+               "  value type=NUMERIC span=5+2 pos=5:2:2 source=\"\" target=5:2:2 target-source=\"\"\n");
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * D03 - includes and inheritance: a document record per document, an inherited field in the base's source
+ * ---------------------------------------------------------------------- */
+static void test_d03_positions_mode_includes_and_inheritance(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"b.anvl\";\nd : base := { y := 2; };\n");
+   scratch_put("b.anvl", "base := {\n  x := 1;\n};\n");
+   char args[512];
+   snprintf(args, sizeof args, "--positions %s/root.anvl", scratch);
+   expect_dump("D03: two documents, an inherited field", args,
+               "anvil-positions 1\n"
+               "mode document\n"
+               "input-bytes 43\n"
+               "status ok\n"
+               "doc 0 path=\"<root>\"\n"
+               "  stmt name=\"d\" span=18+23 pos=18:2:1 source=\"\"\n"
+               "    value type=OBJECT span=30+11 pos=30:2:13 source=\"\" target=30:2:13 target-source=\"\"\n"
+               "      stmt name=\"y\" span=32+6 pos=32:2:15 source=\"\"\n"
+               "        value type=NUMERIC span=37+1 pos=37:2:20 source=\"\" target=37:2:20 target-source=\"\"\n"
+               "      stmt name=\"x\" span=12+6 pos=12:2:3 source=\"b.anvl\"\n"
+               "        value type=NUMERIC span=17+1 pos=17:2:8 source=\"b.anvl\" target=17:2:8 target-source=\"b.anvl\"\n"
+               "doc 1 path=\"b.anvl\"\n"
+               "  stmt name=\"base\" span=0+21 pos=0:1:1 source=\"b.anvl\"\n"
+               "    value type=OBJECT span=8+13 pos=8:1:9 source=\"b.anvl\" target=8:1:9 target-source=\"b.anvl\"\n"
+               "      stmt name=\"x\" span=12+6 pos=12:2:3 source=\"b.anvl\"\n"
+               "        value type=NUMERIC span=17+1 pos=17:2:8 source=\"b.anvl\" target=17:2:8 target-source=\"b.anvl\"\n");
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * D04 - a document that fails to load prints the error record the plain dump prints, and nothing else
+ * ---------------------------------------------------------------------- */
+static void test_d04_positions_mode_error(void) {
+   scratch_begin();
+   scratch_put("bad.anvl", "a := ;\n");
+   char args[512];
+   snprintf(args, sizeof args, "--positions %s/bad.anvl", scratch);
+   int rc = -1;
+   char got[2048];
+   snprintf(got, sizeof got, "%s", run_dump(args, &rc));
+   snprintf(args, sizeof args, "%s/bad.anvl", scratch);
+   const char *plain = run_dump(args, &rc);
+   const char *error_line = strstr(plain, "error code=");
+   TestBit.is_not_null(error_line, "D04: the plain dump has its error record");
+   char want[2048];
+   snprintf(want, sizeof want, "anvil-positions 1\nmode document\ninput-bytes 7\nstatus error\n%s", error_line ? error_line : "");
+   bool same = strcmp(got, want) == 0;
+   if (!same) {
+      printf("--- want\n%s--- got\n%s---\n", want, got);
+   }
+   TestBit.is_true(same, "D04: the version, mode, size, status and the same error record");
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * D05 - --positions combines only with --fragment
+ * ---------------------------------------------------------------------- */
+static void test_d05_positions_mode_usage(void) {
+   int rc = -1;
+   scratch_begin();
+   scratch_put("one.anvl", "a := 1;\n");
+   char args[512];
+   snprintf(args, sizeof args, "--positions %s/one.anvl", scratch);
+   run_dump(args, &rc);
+   TestBit.is_equal_int(0, rc, "D05: --positions alone works");
+   TestBit.is_true(strncmp(dump_out, "anvil-positions 1\nmode document\n", 32) == 0, "D05: and is the positions format");
+   snprintf(args, sizeof args, "--positions --identity %s/one.anvl", scratch);
+   run_dump(args, &rc);
+   TestBit.is_equal_int(2, rc, "D05: with --identity it is a usage error");
+   snprintf(args, sizeof args, "--positions --max-expanded 5 %s/one.anvl", scratch);
+   run_dump(args, &rc);
+   TestBit.is_equal_int(2, rc, "D05: with --max-expanded too");
+   TestBit.is_true(dump_out[0] == '\0', "D05: and prints nothing");
+   scratch_end();
+}
+
 int main(void) {
    TestBit.run_ex("V01_scalar_spans", NULL, test_v01_scalar_spans, th);
    TestBit.run_ex("V02_string_spans", NULL, test_v02_string_spans, th);
@@ -953,5 +1118,10 @@ int main(void) {
    TestBit.run_ex("T05_non_reference_target_is_the_position", NULL, test_t05_non_reference_target_is_the_position, th);
    TestBit.run_ex("T06_reference_to_collections", NULL, test_t06_reference_to_collections, th);
    TestBit.run_ex("T07_target_bad_arguments", NULL, test_t07_target_bad_arguments, th);
+   TestBit.run_ex("D01_positions_mode_lists_every_node", NULL, test_d01_positions_mode_lists_every_node, th);
+   TestBit.run_ex("D02_positions_mode_fragment", NULL, test_d02_positions_mode_fragment, th);
+   TestBit.run_ex("D03_positions_mode_includes_and_inheritance", NULL, test_d03_positions_mode_includes_and_inheritance, th);
+   TestBit.run_ex("D04_positions_mode_error", NULL, test_d04_positions_mode_error, th);
+   TestBit.run_ex("D05_positions_mode_usage", NULL, test_d05_positions_mode_usage, th);
    return TestBit.report();
 }

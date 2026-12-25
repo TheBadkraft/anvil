@@ -5,6 +5,7 @@
  *                                                                         *
  *   anvil-dump [--fragment] [--identity] [--max-expanded N]               *
  *              [--failed-document] <file | ->                             *
+ *   anvil-dump --positions [--fragment] <file | ->                        *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
  * A file is loaded with anvil_load (so includes resolve, and the file     *
@@ -16,6 +17,9 @@
  * API exposes of the document (statements captured before the error,     *
  * module attributes, resolved includes) before the error records           *
  * (conformance/FORMAT.md, "A failed document").                           *
+ * --positions prints, from the public API only, the span, position,      *
+ * source and target position of every statement, value and attribute      *
+ * (tools/positions-dump.c; FORMAT.md, "The positions mode").              *
  * --writer-script runs a writer script through the native writer and      *
  * prints the run; --writer-output prints only the output bytes            *
  * (tools/writer-script.c; FORMAT.md, "The writer script").                *
@@ -33,6 +37,7 @@
 #include "internal/flat_internal.h"
 #include "internal/module.h"
 #include "internal/source.h"
+#include "positions-dump.h"
 #include "script-common.h"
 #include "builder-script.h"
 #include "schema-script.h"
@@ -697,11 +702,13 @@ static bool has_suffix(const char *s, const char *suffix) {
 }
 
 int main(int argc, char **argv) {
-   bool fragment = false, batch = false, writer_script = false, writer_output = false, builder_script = false, schema_script = false;
+   bool fragment = false, batch = false, positions = false, writer_script = false, writer_output = false, builder_script = false, schema_script = false;
    const char *path = NULL, *emit_dir = NULL;
    for (int i = 1; i < argc; i++) {
       if (strcmp(argv[i], "--fragment") == 0) {
          fragment = true;
+      } else if (strcmp(argv[i], "--positions") == 0) {
+         positions = true;
       } else if (strcmp(argv[i], "--identity") == 0) {
          g_identity = true;
       } else if (strcmp(argv[i], "--writer-script") == 0) {
@@ -761,6 +768,11 @@ int main(int argc, char **argv) {
       free(line);
       return rc;
    }
+   if (positions && (g_identity || g_limit_set || g_failed_document || batch || writer_script || writer_output ||
+                     builder_script || schema_script || emit_dir)) {
+      fputs("anvil-dump: --positions combines only with --fragment\n", stderr);
+      return 2;
+   }
    if (g_limit_set && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
       fputs("anvil-dump: --max-expanded applies to a document load only\n", stderr);
       return 2;
@@ -769,9 +781,13 @@ int main(int argc, char **argv) {
       fputs("anvil-dump: --failed-document applies to a document load only\n", stderr);
       return 2;
    }
+   if (positions && path) {
+      return positions_dump_run(path, fragment);
+   }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
       fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+            "       anvil-dump --positions [--fragment] <file | ->\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
             "       anvil-dump --schema-script <script>\n", stderr);
