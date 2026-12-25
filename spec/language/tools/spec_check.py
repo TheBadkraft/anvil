@@ -385,7 +385,10 @@ def run(spec_dir, dump, opts):
     for u in uncited:
         print("ERROR probe never cited: %s" % u)
 
-    expected_codes = {int(ex["code"]) for ex in exps.values()
+    # catalogue coverage counts every probe's expected codes, whatever --area runs (an area run is still partial)
+    every = exps if not opts["area"] else {k: parse_expect(p["expect"]) for k, p in
+                                           find_probes(os.path.join(spec_dir, "probes"), None).items()}
+    expected_codes = {int(ex["code"]) for ex in every.values()
                       if ex.get("status") == "error" and ex.get("code", "").isdigit()}
     covered = [c for c in sorted(cat) if c in expected_codes]
     untest = [c for c in sorted(cat) if c not in expected_codes and cat[c][1]]
