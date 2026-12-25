@@ -59,6 +59,7 @@ import hashlib
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -248,6 +249,7 @@ def read_spec(spec_path):
 
 READER_PATHS = ["src", "include", "tools", "Makefile"]
 CURRENT_PATHS = READER_PATHS + ["spec/language"]
+build_proc = None   # the build step that is running, so main()'s cleanup can end it
 
 
 def git(src, *args):
@@ -297,18 +299,37 @@ def build_dump(src, tmp):
     tar = os.path.join(tmp, "src.tar")
     steps = [["git", "-C", src, "archive", "--format=tar", "-o", tar, "HEAD"], ["tar", "-x", "-C", tmp, "-f", tar],
              ["make", "-C", tmp, "anvil-dump", "WITH_ASL=0"]]
+    global build_proc
     for cmd in steps:
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            print("build failed: %s exit %d: %s" % (" ".join(cmd[:3]), r.returncode, (r.stdout + r.stderr)[-600:].strip()),
+        # its own session, so a signal to the group reaches whatever the step started (make's children)
+        build_proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        stdout, stderr = build_proc.communicate()
+        if build_proc.returncode != 0:
+            print("build failed: %s exit %d: %s" % (" ".join(cmd[:3]), build_proc.returncode, (stdout + stderr)[-600:].strip()),
                   file=sys.stderr)
             sys.exit(2)
     return os.path.join(tmp, "build", "tools", "anvil-dump")
 
 
+def stop_build(p):
+    """Ends a build step that is still running, with the processes it started: SIGTERM to its group, SIGKILL after 5 s."""
+    if p is None or p.pid <= 1 or p.poll() is not None:
+        return
+    for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+        try:
+            os.killpg(p.pid, sig)
+            p.wait(timeout=wait)
+            return
+        except ProcessLookupError:
+            return
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def main():
     spec_dir, dump, opts = parse_args(sys.argv[1:])
     tmp = None
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))  # so the finally below runs on SIGTERM
     try:
         if opts["check-current"]:
             dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
@@ -320,6 +341,7 @@ def main():
                 dump = build_dump(opts["src"], tmp)
         run(spec_dir, dump, opts)
     finally:
+        stop_build(build_proc)
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
 
