@@ -342,11 +342,11 @@ const char *anvil_get_version(void) {
 }
 
 uint32_t anvil_get_abi_level(void) {
-   return 0; // stub (RED)
+   return ANVL_ABI_LEVEL;
 }
 
 uint32_t anvil_get_abi_level_min(void) {
-   return 0; // stub (RED)
+   return ANVL_ABI_LEVEL_MIN;
 }
 
 bool anvil_is_script_enabled(void) {
