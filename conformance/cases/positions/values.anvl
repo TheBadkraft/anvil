@@ -1,0 +1,23 @@
+#!aml
+@[doc_flag, doc_key=1, doc_text="d d"]
+n := 42;
+f := -1.5e3;
+b := true;
+z := null;
+w := bareword;
+s := "hi";
+es := "";
+esc := "q\"r\\s";
+ml := "two
+lines";
+bl := @date`2026`;
+ub := `raw`;
+eb := ``;
+tb := @t``;
+cb := @k#3`abc`;
+cu := @#2`xy`;
+c0 := @#0``;
+arr := [1, "two", @t`b`, [3], { k := 4; }];
+tup := ( 1 , "two" );
+obj := { x := 1; y := { z := 2; }; };
+blk @[m=1, f] { q := 1; r := [2, 3]; };

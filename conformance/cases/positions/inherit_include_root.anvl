@@ -1,0 +1,5 @@
+include "inherit_include_base.anvl";
+
+d : base @[dk=3] := { y := 2; };
+blk2 : base { v := 0; };
+plain := { own := 1; };

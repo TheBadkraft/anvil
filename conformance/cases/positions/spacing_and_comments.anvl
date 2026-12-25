@@ -1,0 +1,10 @@
+// a leading comment
+/* a block
+   comment */ a   :=   1  ;   // a tail comment
+b := "split"   ;
+base := { v := 0; };
+c   :=   [ 1 ,   2 ]   ;
+blk   {
+   q := 1;   // inside
+}  ;
+d   :   base   @[k = 1]   :=   { x := 1; }   ;

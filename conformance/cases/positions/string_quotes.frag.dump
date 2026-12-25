@@ -1,0 +1,5 @@
+anvil-positions 1
+mode fragment
+input-bytes 3
+status ok
+value type=STRING span=0+3 pos=0:1:1 source="" target=0:1:1 target-source=""

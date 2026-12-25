@@ -1,0 +1,21 @@
+anvil-positions 1
+mode document
+input-bytes 150
+status ok
+doc 0 path="<root>"
+  stmt name="base" span=61+87 pos=61:3:1 source=""
+    attr key="bk" span=68+4 pos=68:3:8 source=""
+      value type=NUMERIC span=71+1 pos=71:3:11 source="" target=71:3:11 target-source=""
+    value type=OBJECT span=77+71 pos=77:3:17 source="" target=77:3:17 target-source=""
+      stmt name="x" span=82+6 pos=82:4:4 source=""
+        value type=NUMERIC span=87+1 pos=87:4:9 source="" target=87:4:9 target-source=""
+      stmt name="w" span=93+21 pos=93:5:4 source=""
+        attr key="wk" span=97+4 pos=97:5:8 source=""
+          value type=NUMERIC span=100+1 pos=100:5:11 source="" target=100:5:11 target-source=""
+        value type=ARRAY span=106+8 pos=106:5:17 source="" target=106:5:17 target-source=""
+          value type=NUMERIC span=108+1 pos=108:5:19 source="" target=108:5:19 target-source=""
+          value type=NUMERIC span=111+1 pos=111:5:22 source="" target=111:5:22 target-source=""
+      stmt name="nested" span=119+26 pos=119:6:4 source=""
+        value type=OBJECT span=129+16 pos=129:6:14 source="" target=129:6:14 target-source=""
+          stmt name="deep" span=131+11 pos=131:6:16 source=""
+            value type=STRING span=139+3 pos=139:6:24 source="" target=139:6:24 target-source=""

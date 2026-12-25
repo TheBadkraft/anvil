@@ -481,6 +481,7 @@ conformance/
 - `cases/failed-document/` inputs are run with `--failed-document` ("A failed document"), and with `--max-expanded N` too when named `*.limit-<N>.*`.
 - `cases/expansion-budget/` inputs named `*.limit-<N>.*` are run with `--max-expanded N` ("The expansion budget").
 - `cases/value-identity/` is the identity corpus: every input there is run with `--identity` (see "Identity mode").
+- `cases/positions/` is the positions corpus: every input there is run with `--positions` (and `--fragment` for a `.frag`), see "The positions mode". `nul_bytes.anvl` holds NUL bytes: read every input as bytes.
 - `cases/counted-blob/` (FR-2612-anvl-grammar-010; `seed/gen_counted_blob.py`) holds the counted-blob inputs `@tag#N` + backtick + N bytes +
   backtick: `ok/` valid forms, `errors/` one input per error code (5013 to 5016, and 5005 where it is reused) with its exact
   position, `frag/` the same as value fragments (`.frag`, run with `--fragment`). **Some inputs are binary**: they hold NUL, bytes
@@ -1189,6 +1190,54 @@ inside the dump, by one extra record.
 
 `make check-conformance` runs every input under `cases/value-identity/` in this mode (`--identity`, with `--fragment` for a
 `.frag`), and every other input as before.
+
+## The positions mode
+
+`anvil-dump --positions [--fragment] <file | ->` (FR-2612-anvl-api-005) is an **opt-in, separate** mode that pins the source positions of the
+public API: `anvil_value_get_span`, `_get_position`, `_get_source`, `_get_target_position` and `_get_target_source`, and the span, position and
+source of a statement and of an attribute. It does not change the `anvil-dump 2` format: its first line is `anvil-positions 1`, and no
+dump of any other mode, and no existing `.dump`, differs. It is written from the public flat API only (`tools/positions-dump.c`), the way a
+binding or a port reads a document, so every variant prints it from its own position getters and compares the bytes. The flag combines with
+`--fragment` and with nothing else (`--identity`, `--max-expanded`, `--failed-document`, `--batch` and the script modes are refused, exit 2).
+
+**The convention** (also in `include/anvil_flat.h`, "Source positions"): an offset counts bytes from 0 at the start of the document's source; a line is
+1-based and only LF (`\n`) starts one, so a bare CR is an ordinary byte, the CR of a CRLF ends its line, and a tab is one column; a column is 1-based and counts
+bytes since the previous LF (a multibyte character is several columns); there is no UTF-8 or BOM awareness. This is how an `error` record counts.
+What a span covers is the token as written: a string from its opening quote through its closing quote; a blob from its `@` (the tag's, or the `@` of an
+untagged counted blob) or, with neither, its opening backtick, through the closing backtick; an array or tuple from bracket to bracket; an object from `{` to `}`;
+a reference from `$` through its name; any other scalar its own text; a statement from the first byte of its name through the end of its value or the `}` of a block form
+(never the `;`); an attribute from its key through the end of its value (a flag: the key; a quoted value: its closing quote).
+
+**Records**, in this order (indent is two spaces per level, as in the plain dump):
+
+```
+anvil-positions 1
+mode document|fragment
+input-bytes N
+status ok|error
+```
+
+- `status error`: the same `error` record the plain dump prints (so the same code, category, line, column, source and message), and nothing else.
+- `mode document`, `status ok`: one `doc N path=...` line per document, numbered and ordered exactly as in "The walk" (the root is `doc 0 path="<root>"`;
+  an included document's path is written as in the plain dump, relative to the root's directory), then, indented one level, the document's `attr` records (module attributes) and its `stmt` records.
+- `mode fragment`, `status ok`: one `value` record at indent 0.
+
+```
+stmt name="x" span=OFF+LEN pos=OFF:LINE:COL source="..."
+attr key="k" span=OFF+LEN pos=OFF:LINE:COL source="..."
+value type=T span=OFF+LEN pos=OFF:LINE:COL source="..." target=OFF:LINE:COL target-source="..."
+```
+
+`span=OFF+LEN` is the getter's offset and length; `pos=OFF:LINE:COL` its offset, line and column; `source` the quoted source name (`""` for the root document and for a
+fragment, otherwise the include path with the root's directory removed). `type` is the public value type (a reference reports its target's type, as the accessors do). A
+`value` also prints `target=` and `target-source=`: for a reference, where the target value is written (`target=none` and `target-source=""` when it has no target);
+for any other value the same as `pos` and `source`. Children follow, one level deeper: a `stmt`'s `attr` records, then its `value`; an `attr`'s child is its value read as a value; an `ARRAY`
+or `TUPLE`'s elements; an `OBJECT`'s statements (its own, then the inherited ones, which print the base's own positions and source). A reference is **not** descended into
+(its target is printed where it is written): the dump knows a value is a reference because its target is not at its own place.
+
+**Corpus**: `cases/positions/` (every input there is run with `--positions`, and `--positions --fragment` for a `.frag`): every value kind, counted blobs, attributes, CRLF, bare CR, tab and mixed line ends, multibyte
+columns, a NUL inside a string and a counted blob, comments and spacing, an AMP document, inherited fields across an include, references (same document, through an include, chains, no target, a cycle of references that
+stays unresolved), a diamond and a nested include directory, fragments, and one error.
 
 ## Drift tables
 

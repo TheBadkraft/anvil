@@ -1,0 +1,5 @@
+
+shared := "from the include";
+nums := [ 10, 20 ];
+onward := $shared;
+cfg { port := 8080; };

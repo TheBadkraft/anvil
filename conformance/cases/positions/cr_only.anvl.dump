@@ -1,0 +1,13 @@
+anvil-positions 1
+mode document
+input-bytes 30
+status ok
+doc 0 path="<root>"
+  stmt name="a" span=0+6 pos=0:1:1 source=""
+    value type=NUMERIC span=5+1 pos=5:1:6 source="" target=5:1:6 target-source=""
+  stmt name="b" span=8+6 pos=8:1:9 source=""
+    value type=NUMERIC span=13+1 pos=13:1:14 source="" target=13:1:14 target-source=""
+  stmt name="c" span=16+12 pos=16:1:17 source=""
+    value type=ARRAY span=21+7 pos=21:1:22 source="" target=21:1:22 target-source=""
+      value type=NUMERIC span=22+1 pos=22:1:23 source="" target=22:1:23 target-source=""
+      value type=NUMERIC span=26+1 pos=26:1:27 source="" target=26:1:27 target-source=""
