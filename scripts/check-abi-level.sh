@@ -44,5 +44,10 @@ if [ "$level" = "$stamp_level" ]; then
    [ "$(sed -n 's/^headers //p' "$stamp")" = "$hash" ] || echo "   the public headers (include/anvil_*.h) changed"
    exit 1
 fi
-echo "FAIL: the stamp differs from the tree"
+if [ "$level" -lt "$stamp_level" ]; then
+   echo "FAIL: ANVL_ABI_LEVEL is $level but the stamp was taken at $stamp_level: the level never falls."
+   exit 1
+fi
+echo "FAIL: ANVL_ABI_LEVEL was bumped from $stamp_level to $level but the stamp is stale; refresh the stamp:"
+echo "   sh scripts/check-abi-level.sh --refresh $so $inc $stamp"
 exit 1
