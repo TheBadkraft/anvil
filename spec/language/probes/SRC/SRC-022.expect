@@ -1,0 +1,4 @@
+# CR does not end a line comment
+status ok
+dump stmt kind=ASSIGN name="x"
+nodump name="y"

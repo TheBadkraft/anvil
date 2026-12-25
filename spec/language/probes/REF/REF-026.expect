@@ -1,0 +1,7 @@
+status ok
+dump text="$include" target="include" public=NULL resolved=0
+dump text="$import" target="import" public=NULL resolved=0
+dump text="$vars" target="vars" public=NULL resolved=0
+dump text="$true" target="true" public=NULL resolved=0
+dump text="$false" target="false" public=NULL resolved=0
+dump text="$null" target="null" public=NULL resolved=0

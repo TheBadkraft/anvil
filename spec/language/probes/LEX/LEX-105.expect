@@ -1,0 +1,5 @@
+# counted blob payload holds NUL, a high byte, LF and a backtick
+status ok
+dump value type=BLOB
+dump tag="b"
+dump bytes=00ff0a60

@@ -1,0 +1,3 @@
+status ok
+args --max-expanded 2
+dump type=NUMERIC span=13-14 text="2"

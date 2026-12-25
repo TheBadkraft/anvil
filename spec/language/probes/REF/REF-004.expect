@@ -1,0 +1,7 @@
+status ok
+dump type=ARRAY
+dump type=TUPLE
+dump span=14-16 text="$a" target="a" public=NUMERIC resolved=1
+dump span=19-21 text="$a" target="a" public=NUMERIC resolved=1
+dump span=23-25 text="$a" target="a" public=NUMERIC resolved=1
+dump span=41-43 text="$a" target="a" public=NUMERIC resolved=1

@@ -1,0 +1,3 @@
+# bare word part set
+status ok
+dump value type=BARE span=5-18 text="A-b.C/d:E$f_9"

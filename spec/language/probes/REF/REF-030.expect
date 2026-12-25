@@ -1,0 +1,3 @@
+args --max-expanded 5
+status ok
+dump name="b" name-span=18-19 base="a"

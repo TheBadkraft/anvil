@@ -1,0 +1,3 @@
+status ok
+dump text="1000" kind=integer overflow=0 i64=1000
+nodump kind=float

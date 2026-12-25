@@ -1,0 +1,7 @@
+status ok
+dump value type=ARRAY
+dump count=6
+dump value type=BOOL
+dump value type=NULL
+dump value type=BARE
+dump value type=BLOB

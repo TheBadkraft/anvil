@@ -1,0 +1,3 @@
+status ok
+dump attr key="a" key-span=4-5 raw="1" raw-span=6-7 flag=0
+dump value type=NUMERIC span=6-7 text="1"

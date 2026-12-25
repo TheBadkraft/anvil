@@ -1,0 +1,2 @@
+status ok
+dump value type=STRING span=7-10 text="s t" decoded="s t"

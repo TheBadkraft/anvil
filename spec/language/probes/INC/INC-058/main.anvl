@@ -1,0 +1,2 @@
+include "a.anvl";
+o : b := { k := 2; };

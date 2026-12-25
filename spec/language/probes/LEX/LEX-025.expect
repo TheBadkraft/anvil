@@ -1,0 +1,5 @@
+# true false null
+status ok
+dump value type=BOOL span=6-10 text="true" bool=true
+dump value type=BOOL span=12-17 text="false" bool=false
+dump value type=NULL span=19-23 text="null"

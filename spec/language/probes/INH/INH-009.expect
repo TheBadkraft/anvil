@@ -1,0 +1,5 @@
+status error
+code 4020
+name ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT
+at 1:10
+dump category-name=ANVIL_ERR_SYNTAX

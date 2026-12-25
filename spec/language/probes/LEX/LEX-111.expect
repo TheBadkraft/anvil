@@ -1,0 +1,5 @@
+# a number ends at a closing parenthesis
+status ok
+dump value type=TUPLE span=5-11 text="(1, 2)" count=2
+dump value type=NUMERIC span=9-10 text="2" kind=integer overflow=0 i64=2
+nodump type=BARE

@@ -1,0 +1,6 @@
+# the document counts 8: 4 for a and 4 for the reference
+args --max-expanded 7
+status error
+code 4055
+name ANVL_ERR_RESOLVER_EXPANSION_LIMIT
+at 2:1

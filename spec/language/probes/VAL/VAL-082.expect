@@ -1,0 +1,4 @@
+status ok
+args --fragment
+dump value type=TUPLE
+dump count=2

@@ -1,0 +1,2 @@
+status ok
+dump type=NUMERIC span=5-6 text="1" kind=integer overflow=0 i64=1

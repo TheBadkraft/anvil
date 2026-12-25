@@ -1,0 +1,3 @@
+status ok
+dump text="$b" target="b" public=NUMERIC resolved=1
+dump resolved-span=14-15

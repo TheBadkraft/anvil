@@ -1,0 +1,3 @@
+# NUL in a line comment
+status ok
+dump stmt kind=ASSIGN name="x" name-span=7-8

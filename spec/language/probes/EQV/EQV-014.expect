@@ -1,0 +1,3 @@
+status ok
+dump kind=ASSIGN name="a"
+nodump OBJECT_BLOCK

@@ -1,0 +1,9 @@
+# tag may be a keyword or start with underscore
+status ok
+dump tag="include"
+dump tag="_t1"
+dump tag="true"
+dump tag="false"
+dump tag="null"
+dump tag="vars"
+dump tag="import"

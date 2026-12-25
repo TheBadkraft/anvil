@@ -1,0 +1,5 @@
+# non-ASCII byte where a later top-level name is expected
+status error
+code 2001
+name ANVL_ERR_PARSER_EXPECTED_IDENTIFIER
+at 2:1

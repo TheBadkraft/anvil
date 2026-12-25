@@ -1,0 +1,3 @@
+status ok
+dump value type=ARRAY
+dump text="1"

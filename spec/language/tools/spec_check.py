@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""spec_check.py - runs the ANVL Language Specification probes and cross-checks the spec text.
+
+Usage: spec_check.py <spec dir> <anvil-dump> [--src <parser source root>] [--pin <commit>] [--area AREA] [-v]
+  <spec dir> holds anvl-spec.md and probes/.   Exit: 0 = MATCH 100%, 1 = not, 2 = usage error.
+
+PROBE FORMAT. Probes live in probes/<AREA>/ (AREA = uppercase word); an ID is AREA-NNN (e.g. LEX-012).
+  1. Single file:  probes/LEX/LEX-012.anvl (input, byte for byte) + probes/LEX/LEX-012.expect.
+     The input may have another extension (LEX-012.amp, .asl); the .expect has the same stem.
+  2. Directory:    probes/INC/INC-003/ holds `expect` and the input files; entry is main.anvl
+     unless `expect` says `entry <name>`.
+The dialect is chosen by anvil-dump itself: the entry file's extension (.anvl/.aml = AML,
+.amp = AMP, .asl = ASL) or a `#!amp` / `#!asl` shebang first line; no directive is needed.
+Includes resolve relative to the including file; the tool runs anvil-dump with the probe's
+directory as cwd and passes the bare entry name, so printed paths are stable.
+
+.expect directives, one per line; `#` comments and blank lines allowed:
+  status ok | status error      required
+  code 4017                     required when status error (the specific code; matches any
+                                printed error record)
+  name ANVL_ERR_...             optional, must match the printed name of the (coded) error
+  at 1:5                        optional line:column of that error record
+  args --fragment               optional extra anvil-dump arguments (--fragment, --identity)
+  entry main.amp                optional, directory probes only
+  dump-seq <substring>          repeatable: these must appear in this order in the dump
+  dump <substring>              repeatable: dump output must contain it
+  nodump <substring>            repeatable: dump output must not contain it
+  same-as <PROBE-ID>            this probe's normalised dump must equal the other's
+
+same-as uses the plain dump (not --identity: identity numbering only helps to compare values
+inside ONE dump). Both dumps are normalised: the `input-bytes`, `identity` lines are dropped;
+`bytes=N`, `*span=a-b`, `line=`/`column=` and `decl=` (all source-position/size dependent) are
+blanked; `path="./x"` becomes `path="x"`. Value/structure lines remain, so inputs that differ
+only in layout (spacing, comments, quoting) compare equal. A probe that itself passes
+`args --identity` keeps its id=N fields, so identity-equivalence can be compared the same way.
+
+MATCH. A run ends in `MATCH 100%` only when every probe passes, no citation is missing, no probe
+is uncited, every catalogue code is covered or untestable, the catalogue agrees with the header,
+and the pin holds: --src and --pin are given, --pin names the commit in the spec's status line
+("main commit <hex>"), and --src is a git checkout whose HEAD is that commit, or a commit whose
+reader sources (src/, include/, tools/, Makefile) are identical to it. A run with --area never
+claims a match. anvil-dump reports no build commit; the run prints its dump-format version and the
+binary's SHA-256, so a report names the reader it used.
+
+Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
+table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
+last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
+`<!-- catalogue-scope: 2000-4499,5000-5099 -->` limits the header-completeness check.
+"""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+
+ID_RE = re.compile(r"^([A-Z]+)-(\d{3})$")
+ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) ")
+
+
+def usage(msg=None):
+    if msg:
+        print("spec_check: " + msg, file=sys.stderr)
+    print(__doc__.split("\n")[1], file=sys.stderr)
+    sys.exit(2)
+
+
+def parse_args(argv):
+    opts = {"src": None, "pin": "(none)", "area": None, "v": False}
+    pos = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--src", "--pin", "--area"):
+            if i + 1 >= len(argv):
+                usage(a + " needs a value")
+            opts[a[2:]] = argv[i + 1]
+            i += 1
+        elif a == "-v":
+            opts["v"] = True
+        elif a.startswith("-"):
+            usage("unknown option " + a)
+        else:
+            pos.append(a)
+        i += 1
+    if len(pos) != 2:
+        usage("need <spec dir> and <anvil-dump path>")
+    return pos[0], pos[1], opts
+
+
+def find_probes(probes_dir, area):
+    """Returns {id: dict(dir, entry, expect_path)}; entry is a file name, resolved later."""
+    found = {}
+    if not os.path.isdir(probes_dir):
+        return found
+    for a in sorted(os.listdir(probes_dir)):
+        adir = os.path.join(probes_dir, a)
+        if not os.path.isdir(adir) or not re.fullmatch(r"[A-Z]+", a) or (area and a != area):
+            continue
+        for name in sorted(os.listdir(adir)):
+            full = os.path.join(adir, name)
+            if os.path.isdir(full) and ID_RE.match(name):
+                found[name] = {"dir": full, "entry": "main.anvl", "expect": os.path.join(full, "expect")}
+            elif name.endswith(".expect") and ID_RE.match(name[:-7]):
+                pid = name[:-7]
+                inputs = [f for f in os.listdir(adir) if f.startswith(pid + ".") and f != name]
+                found[pid] = {"dir": adir, "entry": inputs[0] if len(inputs) == 1 else None,
+                              "expect": full, "inputs": inputs}
+    return found
+
+
+def parse_expect(path):
+    ex = {"dump": [], "nodump": [], "dump-seq": [], "args": [], "errors": []}
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError as e:
+        ex["errors"].append("cannot read expect: %s" % e)
+        return ex
+    for n, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, val = line.partition(" ")
+        val = val.strip()
+        if key in ("dump", "nodump", "dump-seq"):
+            ex[key].append(val)
+        elif key == "args":
+            ex["args"] = val.split()
+        elif key in ("status", "code", "name", "at", "entry", "same-as"):
+            ex[key] = val
+        else:
+            ex["errors"].append("expect line %d: unknown directive %r" % (n, key))
+    if ex.get("status") not in ("ok", "error"):
+        ex["errors"].append("expect: `status ok|error` is required")
+    if ex.get("status") == "error" and "code" not in ex:
+        ex["errors"].append("expect: `code` is required when status is error")
+    return ex
+
+
+def run_dump(dump, probe, ex):
+    entry = ex.get("entry") or probe["entry"]
+    if entry is None:
+        return None, "cannot find exactly one input file for the probe"
+    cmd = [dump] + ex["args"] + [entry]
+    try:
+        r = subprocess.run(cmd, cwd=probe["dir"], capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "anvil-dump timed out"
+    out = r.stdout.decode("utf-8", "replace")
+    if r.returncode != 0:
+        return None, "anvil-dump exit %d: %s" % (r.returncode, r.stderr.decode("utf-8", "replace").strip())
+    return out, None
+
+
+def normalise(out):
+    keep = []
+    for line in out.splitlines():
+        if line.startswith(("input-bytes", "identity ")):
+            continue
+        line = re.sub(r"\bbytes=\d+", "bytes=_", line)
+        line = re.sub(r"\b([a-z-]*span)=(\d+-\d+|none)", r"\1=_", line)
+        line = re.sub(r"\b(line|column)=\d+", r"\1=_", line)
+        line = re.sub(r'\bdecl=".*?(?<!\\)"', "decl=_", line)
+        line = line.replace('path="./', 'path="')
+        keep.append(line)
+    return "\n".join(keep)
+
+
+def check_probe(pid, probe, ex, out):
+    """Returns a list of difference strings (empty = pass)."""
+    diffs = list(ex["errors"])
+    if out is None:
+        return diffs
+    out = out.replace('path="./', 'path="')  # dump/nodump see paths without a leading ./
+    m = re.search(r"^status (\w+)$", out, re.M)
+    status = m.group(1) if m else "?"
+    if "status" in ex and status != ex["status"]:
+        diffs.append("status: expected %s, got %s" % (ex["status"], status))
+    errs = [ERR_RE.match(l) for l in out.splitlines() if l.startswith("error ")]
+    errs = [e for e in errs if e]
+    if ex.get("status") == "error":
+        want = [e for e in errs if e.group(1) == ex.get("code")]
+        if not want:
+            diffs.append("code: expected %s, got %s" % (ex.get("code"), [e.group(1) for e in errs] or "none"))
+        else:
+            if "name" in ex and want[0].group(2) != ex["name"]:
+                diffs.append("name: expected %s, got %s" % (ex["name"], want[0].group(2)))
+            if "at" in ex and "%s:%s" % (want[0].group(3), want[0].group(4)) != ex["at"]:
+                diffs.append("at: expected %s, got %s:%s" % (ex["at"], want[0].group(3), want[0].group(4)))
+    for s in ex["dump"]:
+        if s not in out:
+            diffs.append("dump: missing %r" % s)
+    for s in ex["nodump"]:
+        if s in out:
+            diffs.append("nodump: found %r" % s)
+    pos = 0
+    for s in ex["dump-seq"]:
+        k = out.find(s, pos)
+        if k < 0:
+            diffs.append("dump-seq: %r not found after the previous dump-seq line" % s)
+            break
+        pos = k + len(s)
+    return diffs
+
+
+def read_spec(spec_path):
+    text = open(spec_path, encoding="utf-8").read()
+    cites = set()
+    for m in re.finditer(r"\[([A-Z]+-\d{3}(?:\s*,\s*[A-Z]+-\d{3})*)\]", text):
+        cites.update(x.strip() for x in m.group(1).split(","))
+    scope = None
+    m = re.search(r"<!--\s*catalogue-scope:\s*([\d,\s-]+?)\s*-->", text)
+    if m:
+        scope = [tuple(int(x) for x in r.split("-")) for r in m.group(1).replace(" ", "").split(",") if r]
+    cat = {}      # code -> (name, untestable)
+    in_cat = False
+    for line in text.splitlines():
+        if line.startswith("#"):
+            in_cat = "error codes" in line.lower()
+            continue
+        if in_cat and line.startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 2 and cells[0].isdigit():
+                cat[int(cells[0])] = (cells[1], "untestable" in cells[-1].lower())
+    return cites, scope, cat
+
+
+READER_PATHS = ["src", "include", "tools", "Makefile"]
+
+
+def git(src, *args):
+    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def check_pin(src, pin, spec_text):
+    """Returns a list of error strings; empty means the pin holds."""
+    errs = []
+    m = re.search(r"main\s+commit\s+([0-9a-f]{7,40})", spec_text)
+    spec_pin = m.group(1) if m else None
+    if not spec_pin:
+        errs.append("the spec's status line names no 'main commit <hex>'")
+    if pin == "(none)":
+        return errs + ["--pin is required for a match"]
+    if spec_pin and not (pin.startswith(spec_pin) or spec_pin.startswith(pin)):
+        errs.append("--pin %s is not the spec's commit %s" % (pin, spec_pin))
+    head = git(src, "rev-parse", "HEAD")
+    full = git(src, "rev-parse", "--verify", "--quiet", pin + "^{commit}")
+    if head is None:
+        errs.append("--src %s is not a git checkout" % src)
+    elif full is None:
+        errs.append("--pin %s is not a commit in --src" % pin)
+    elif head == full:
+        print("pin: --src HEAD is %s" % full[:12])
+    else:
+        diff = git(src, "diff", "--name-only", full, head, "--", *READER_PATHS)
+        if diff is None or diff:
+            errs.append("--src HEAD %s differs from the pin in reader sources: %s"
+                        % (head[:12], " ".join((diff or "(git diff failed)").split()[:8])))
+        else:
+            print("pin: --src HEAD %s has the reader sources of %s" % (head[:12], full[:12]))
+    return errs
+
+
+def read_header(src):
+    path = os.path.join(src, "include", "anvil_error_codes.h")
+    codes = {}
+    for m in re.finditer(r"\b(ANVL_ERR_[A-Z0-9_]+)\s*=\s*(\d+)", open(path, encoding="utf-8").read()):
+        codes[int(m.group(2))] = m.group(1)
+    return codes
+
+
+def main():
+    spec_dir, dump, opts = parse_args(sys.argv[1:])
+    spec_path = os.path.join(spec_dir, "anvl-spec.md")
+    if not os.path.isfile(spec_path) or not os.access(dump, os.X_OK):
+        usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
+    dump = os.path.abspath(dump)
+    print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
+    with open(dump, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    first = subprocess.run([dump, "-"], input=b"", capture_output=True).stdout
+    first = first.decode("utf-8", "replace").split("\n")[0] or "(no version line)"
+    print("anvil-dump: %s, sha256 %s" % (first, digest))
+
+    probes = find_probes(os.path.join(spec_dir, "probes"), opts["area"])
+    exps = {pid: parse_expect(p["expect"]) for pid, p in probes.items()}
+    outs = {}
+    npass = nfail = 0
+    print("\n== Probes ==")
+    for pid in sorted(probes):
+        p, ex = probes[pid], exps[pid]
+        diffs = []
+        if p["entry"] is None and "entry" not in ex:
+            diffs.append("cannot find exactly one input file for the probe")
+            out = None
+        else:
+            out, err = run_dump(dump, p, ex)
+            if err:
+                diffs.append(err)
+            outs[pid] = out
+        diffs += check_probe(pid, p, ex, out)
+        if "same-as" in ex and out is not None:
+            other = ex["same-as"]
+            if other not in probes:
+                diffs.append("same-as: no probe %s" % other)
+            else:
+                if other not in outs:
+                    o2, e2 = run_dump(dump, probes[other], exps[other])
+                    outs[other] = o2
+                if outs[other] is None or normalise(out) != normalise(outs[other]):
+                    diffs.append("same-as %s: normalised dumps differ" % other)
+        if diffs:
+            nfail += 1
+            print("FAIL %s" % pid)
+            for d in diffs:
+                print("     - " + d)
+        else:
+            npass += 1
+            if opts["v"]:
+                print("PASS %s" % pid)
+    if not opts["v"]:
+        print("(%d PASS not listed; -v lists them)" % npass)
+
+    cites, scope, cat = read_spec(spec_path)
+    cites_all = {c for c in cites if not opts["area"] or c.startswith(opts["area"] + "-")}
+    missing = sorted(cites_all - set(probes))
+    uncited = sorted(set(probes) - cites)
+    print("\n== Citations ==")
+    for c in missing:
+        print("ERROR cited probe does not exist: %s" % c)
+    for u in uncited:
+        print("ERROR probe never cited: %s" % u)
+
+    expected_codes = {int(ex["code"]) for ex in exps.values()
+                      if ex.get("status") == "error" and ex.get("code", "").isdigit()}
+    covered = [c for c in sorted(cat) if c in expected_codes]
+    untest = [c for c in sorted(cat) if c not in expected_codes and cat[c][1]]
+    uncovered = [c for c in sorted(cat) if c not in expected_codes and not cat[c][1]]
+    print("\n== Catalogue coverage ==")
+    for c in uncovered:
+        print("ERROR no probe expects code %d (%s)" % (c, cat[c][0]))
+    for c in untest:
+        print("untestable: %d (%s)" % (c, cat[c][0]))
+
+    header_only = []
+    if opts["src"]:
+        print("\n== Header comparison ==")
+        try:
+            hdr = read_header(opts["src"])
+        except OSError as e:
+            usage("cannot read header: %s" % e)
+
+        def in_scope(c):
+            return scope is None or any(lo <= c <= hi for lo, hi in scope)
+        header_only = sorted(c for c in hdr if c not in cat and in_scope(c))
+        by_k = defaultdict(list)
+        for c in header_only:
+            by_k[c // 1000].append(c)
+        for k in sorted(by_k):
+            print("header codes missing from catalogue, %dxxx (%d): %s" % (k, len(by_k[k]), ", ".join(map(str, by_k[k]))))
+        out_of_scope = sum(1 for c in hdr if c not in cat and not in_scope(c))
+        if out_of_scope:
+            print("(%d header codes outside catalogue-scope not listed)" % out_of_scope)
+        for c in sorted(cat):
+            if c not in hdr:
+                print("ERROR catalogue code %d (%s) is not in the header" % (c, cat[c][0]))
+            elif hdr[c] != cat[c][0]:
+                print("ERROR mismatch for %d: catalogue %s, header %s" % (c, cat[c][0], hdr[c]))
+        for name in sorted({cat[c][0] for c in cat}):
+            nums = [c for c in hdr if hdr[c] == name]
+            if nums and not any(cat[n][0] == name for n in nums if n in cat):
+                print("ERROR name %s: catalogue number differs from header %s" % (name, nums))
+        cat_bad = [c for c in cat if c not in hdr or hdr[c] != cat[c][0]]
+    else:
+        cat_bad = []
+
+    print("\nprobes %d pass %d fail %d; citations missing %d; uncited %d; "
+          "catalogue codes %d covered %d untestable %d uncovered %d; header-only %d"
+          % (len(probes), npass, nfail, len(missing), len(uncited), len(cat), len(covered),
+             len(untest), len(uncovered), len(header_only)))
+    ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
+    if ok and opts["area"]:
+        print("no MATCH claim: --area runs part of the probes")
+        ok = False
+    if ok and not opts["src"]:
+        print("no MATCH claim: the header and pin checks need --src <parser source root>")
+        ok = False
+    if ok:
+        pin_errs = check_pin(opts["src"], opts["pin"], open(spec_path, encoding="utf-8").read())
+        for e in pin_errs:
+            print("ERROR pin: " + e)
+        ok = not pin_errs
+    if ok:
+        print("MATCH 100%")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

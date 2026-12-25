@@ -1,0 +1,4 @@
+status ok
+dump name="b" name-span=19-20 base="base" base-span=23-27
+dump text="{ y := 2; }" count=2
+dump name="x" name-span=10-11

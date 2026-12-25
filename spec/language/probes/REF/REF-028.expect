@@ -1,0 +1,6 @@
+# the same document is over a limit of 1000000, at the statement that takes the count over it
+args --max-expanded 1000000
+status error
+code 4055
+name ANVL_ERR_RESOLVER_EXPANSION_LIMIT
+at 18:1

@@ -1,0 +1,4 @@
+# comments in an object body
+status ok
+dump value type=OBJECT
+dump stmt kind=ASSIGN name="a"

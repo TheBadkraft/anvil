@@ -1,0 +1,4 @@
+status ok
+dump name="x"
+dump name="y"
+dump name="z"

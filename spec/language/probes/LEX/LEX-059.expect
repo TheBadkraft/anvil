@@ -1,0 +1,5 @@
+# attribute values never raise number errors
+status ok
+dump attr key="a" key-span=3-4 raw="1e"
+dump attr key="b" key-span=8-9 raw="5."
+dump value type=NUMERIC span=15-16 text="1"

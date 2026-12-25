@@ -1,0 +1,4 @@
+# a bare word is not a string
+status ok
+dump value type=BARE span=5-8 text="abc"
+nodump type=STRING

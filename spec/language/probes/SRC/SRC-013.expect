@@ -1,0 +1,4 @@
+# whitespace is space tab CR LF
+status ok
+dump stmt kind=ASSIGN name="x"
+dump stmt kind=ASSIGN name="y" name-span=13-14

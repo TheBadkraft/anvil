@@ -1,0 +1,3 @@
+# shebang at the very end of the input
+status ok
+dump dialect AML

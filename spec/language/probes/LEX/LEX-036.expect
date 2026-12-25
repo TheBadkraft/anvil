@@ -1,0 +1,3 @@
+# string escapes that are decoded
+status ok
+dump value type=STRING span=6-22 text="a\\nb\\tc\\rd\\\\e\\\"f" decoded="a\nb\tc\rd\\e\"f"

@@ -1,0 +1,2 @@
+status ok
+dump type=VARREF span=5-10 text="$true" target="true" public=NULL resolved=0

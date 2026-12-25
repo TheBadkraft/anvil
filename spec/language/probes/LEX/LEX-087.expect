@@ -1,0 +1,5 @@
+# counted blob longer than the input
+status error
+code 5015
+name ANVL_ERR_PARSER_BLOB_COUNT_PAST_END
+at 1:19

@@ -1,0 +1,4 @@
+status ok
+dump attrs=3
+dump attr key="A"
+dump attr key="includes"

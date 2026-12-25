@@ -1,0 +1,4 @@
+status ok
+dump text="[1]"
+dump count=2
+dump text="[2, 3]"

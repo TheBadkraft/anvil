@@ -1,0 +1,4 @@
+# shebang aml
+status ok
+dump dialect AML
+dump stmt kind=ASSIGN name="x" name-span=6-7

@@ -1,0 +1,4 @@
+status ok
+dump attrs=2
+dump-seq attr key="a"
+dump-seq attr key="b"

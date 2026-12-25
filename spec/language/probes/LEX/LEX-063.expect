@@ -1,0 +1,3 @@
+# blob holds line breaks and no escapes
+status ok
+dump value type=BLOB span=6-11 text="a\\n\nb"

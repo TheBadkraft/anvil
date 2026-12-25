@@ -1,0 +1,2 @@
+status ok
+dump value type=VARREF span=5-7 text="$x" target="x" public=NUMERIC resolved=1 resolved-doc=0

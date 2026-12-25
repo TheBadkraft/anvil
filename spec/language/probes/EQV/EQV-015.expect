@@ -1,0 +1,2 @@
+status ok
+dump kind=OBJECT_BLOCK name="a"

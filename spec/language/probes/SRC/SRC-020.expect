@@ -1,0 +1,3 @@
+# line comment ends at LF
+status ok
+dump stmt kind=ASSIGN name="y"

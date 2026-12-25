@@ -1,0 +1,4 @@
+status ok
+dump stmt kind=ASSIGN name="x"
+dump attr key="a"
+dump value type=NUMERIC

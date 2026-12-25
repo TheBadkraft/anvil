@@ -1,0 +1,3 @@
+# the declaration text of an include is the source slice
+status ok
+dump decl="include  \"i.anvl\""

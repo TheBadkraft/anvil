@@ -1,0 +1,3 @@
+status ok
+dump attrs=1
+dump value type=BARE span=6-11 text="\"s\" x"

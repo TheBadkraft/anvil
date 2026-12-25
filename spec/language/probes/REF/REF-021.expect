@@ -1,0 +1,5 @@
+status error
+code 4055
+name ANVL_ERR_RESOLVER_EXPANSION_LIMIT
+at 2:1
+args --max-expanded 6

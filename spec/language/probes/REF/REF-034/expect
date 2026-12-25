@@ -1,0 +1,6 @@
+# the root statements are counted first (m: 4), then the included ones (q: 2): over a limit of 5 at q
+args --max-expanded 5
+status error
+code 4055
+name ANVL_ERR_RESOLVER_EXPANSION_LIMIT
+at 1:1

@@ -1,0 +1,3 @@
+status ok
+dump doc 0 path="<root>" dialect=AML
+dump doc 1 path="a.amp" dialect=AMP

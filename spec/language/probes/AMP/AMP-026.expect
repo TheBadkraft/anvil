@@ -1,0 +1,4 @@
+status ok
+dump dialect AML
+dump attr key="a"
+dump attr key="b"

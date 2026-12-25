@@ -1,0 +1,4 @@
+# comment after a bare word and a space
+status ok
+dump value type=ARRAY span=5-16 text="[a //c\n, b]" count=2
+dump text="b"

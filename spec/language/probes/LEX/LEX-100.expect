@@ -1,0 +1,5 @@
+# a bare word cannot start with a non-ASCII byte
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:6

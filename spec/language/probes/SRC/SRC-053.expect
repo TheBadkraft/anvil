@@ -1,0 +1,5 @@
+# second shebang after a statement
+status error
+code 2004
+name ANVL_ERR_PARSER_MULTIPLE_SHEBANG
+at 3:1

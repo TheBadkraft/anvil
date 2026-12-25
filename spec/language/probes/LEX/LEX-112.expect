@@ -1,0 +1,4 @@
+# a number ends at the end of the input
+args --fragment
+status ok
+dump value type=NUMERIC span=0-1 text="1" kind=integer overflow=0 i64=1

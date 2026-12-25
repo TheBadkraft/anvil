@@ -1,0 +1,2 @@
+include "a.anvl";
+x := 1;

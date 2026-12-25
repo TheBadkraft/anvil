@@ -1,0 +1,6 @@
+# unknown shebang token
+status error
+code 2011
+name ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT
+at 1:1
+dump dialect ERROR

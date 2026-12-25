@@ -1,0 +1,3 @@
+status ok
+args --max-expanded 8
+dump text="$a" target="a" public=ARRAY resolved=1

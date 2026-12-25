@@ -1,0 +1,2 @@
+status ok
+dump value type=NUMERIC span=5-11 text="1e-999" kind=float overflow=0 f64=0x0000000000000000

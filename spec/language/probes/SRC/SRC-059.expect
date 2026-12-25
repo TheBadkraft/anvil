@@ -1,0 +1,3 @@
+# extension is case sensitive
+status ok
+dump dialect AML

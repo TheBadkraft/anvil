@@ -1,0 +1,4 @@
+# the same word bare and quoted differ only in kind
+status ok
+dump value type=BARE
+dump value type=STRING

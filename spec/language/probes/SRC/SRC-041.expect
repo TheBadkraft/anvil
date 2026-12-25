@@ -1,0 +1,3 @@
+# comment after the shebang
+status ok
+dump stmt kind=ASSIGN name="x" name-span=12-13

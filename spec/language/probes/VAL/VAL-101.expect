@@ -1,0 +1,4 @@
+status ok
+dump value type=TUPLE
+dump value type=VARREF
+dump target="v"

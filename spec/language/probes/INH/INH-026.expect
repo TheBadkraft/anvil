@@ -1,0 +1,9 @@
+# own fields in written order, then the inherited fields in the base's order
+status ok
+dump-seq name="b"
+dump-seq count=4
+dump-seq name="y"
+dump-seq i64=3
+dump-seq name="z"
+dump-seq name="x"
+dump-seq name="w"

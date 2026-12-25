@@ -1,0 +1,4 @@
+status ok
+dump text="{ o := { p := 9; }; }" count=1
+dump text="{ p := 9; }" count=1
+dump i64=9

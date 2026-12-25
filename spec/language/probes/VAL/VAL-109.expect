@@ -1,0 +1,4 @@
+status ok
+args --fragment
+dump value type=ARRAY
+dump count=1

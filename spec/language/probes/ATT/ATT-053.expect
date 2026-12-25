@@ -1,0 +1,4 @@
+status error
+code 4011
+name ANVL_ERR_PARSER_INVALID_ATTRIBUTE_BLOCK
+at 1:3

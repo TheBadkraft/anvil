@@ -1,0 +1,3 @@
+# line comment ends at EOF
+status ok
+dump stmt kind=ASSIGN name="x"

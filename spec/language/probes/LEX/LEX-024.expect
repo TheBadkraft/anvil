@@ -1,0 +1,4 @@
+# attribute values accept keywords
+status ok
+dump attr key="k" key-span=3-4 raw="include"
+dump value type=BARE span=5-12 text="include"

@@ -1,0 +1,6 @@
+# integer range and overflow
+status ok
+dump text="9223372036854775807" kind=integer overflow=0 i64=9223372036854775807
+dump text="9223372036854775808" kind=integer overflow=1
+dump text="-9223372036854775808" kind=integer overflow=0 i64=-9223372036854775808
+dump text="-9223372036854775809" kind=integer overflow=1

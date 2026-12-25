@@ -1,0 +1,5 @@
+status ok
+dump include decl-span=
+dump attr key="k"
+dump stmt kind=ASSIGN name="x"
+dump doc 1 path="a.anvl"

@@ -1,0 +1,4 @@
+status ok
+dump doc 1 path="a.anvl"
+dump stmt kind=ASSIGN name="o"
+dump base="b"

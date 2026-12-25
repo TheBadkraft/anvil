@@ -1,0 +1,5 @@
+# dot without a digit in an array
+status error
+code 5009
+name ANVL_ERR_PARSER_INVALID_NUMBER
+at 1:7

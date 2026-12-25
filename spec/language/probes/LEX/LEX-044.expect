@@ -1,0 +1,7 @@
+# integers
+status ok
+dump text="0" kind=integer overflow=0 i64=0
+dump text="12" kind=integer overflow=0 i64=12
+dump text="-7" kind=integer overflow=0 i64=-7
+dump text="007" kind=integer overflow=0 i64=7
+dump text="-0" kind=integer overflow=0 i64=0

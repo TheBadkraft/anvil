@@ -1,0 +1,3 @@
+# double slash inside a bare word
+status ok
+dump value type=BARE span=5-9 text="a//b"

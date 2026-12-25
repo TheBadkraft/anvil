@@ -1,0 +1,4 @@
+# double slash inside a bare word in an array
+status ok
+dump value type=ARRAY span=5-14 text="[a//b, c]" count=2
+dump value type=BARE span=6-10 text="a//b"

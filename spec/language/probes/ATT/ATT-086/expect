@@ -1,0 +1,5 @@
+status ok
+dump doc 0 path="<root>"
+dump-seq raw="1"
+dump-seq doc 1 path="a.anvl"
+dump-seq raw="2"

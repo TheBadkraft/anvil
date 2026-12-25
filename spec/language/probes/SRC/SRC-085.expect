@@ -1,0 +1,3 @@
+# extension .ASL is not .asl
+status ok
+dump dialect AML

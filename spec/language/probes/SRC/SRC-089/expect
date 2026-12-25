@@ -1,0 +1,4 @@
+# a file name with no dot is AML
+entry plain
+status ok
+dump dialect AML

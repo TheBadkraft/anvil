@@ -1,0 +1,5 @@
+# at sign then digit
+status error
+code 4019
+name ANVL_ERR_PARSER_INVALID_BLOB_TAG
+at 1:7

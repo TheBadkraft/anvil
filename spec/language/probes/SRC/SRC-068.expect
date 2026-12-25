@@ -1,0 +1,3 @@
+# comments in a tuple
+status ok
+dump value type=TUPLE span=5-19 text="(1, /* c */ 2)" count=2

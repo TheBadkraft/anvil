@@ -1,0 +1,3 @@
+# empty block comment
+status ok
+dump stmt kind=ASSIGN name="x" name-span=5-6

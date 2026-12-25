@@ -1,0 +1,3 @@
+status ok
+dump attr key="k" key-span=4-5 raw="1"
+dump attr key="k" key-span=19-20 raw="3"

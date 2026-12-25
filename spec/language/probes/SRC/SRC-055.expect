@@ -1,0 +1,5 @@
+# shebang after a statement
+status error
+code 2005
+name ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS
+at 2:1

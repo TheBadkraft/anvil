@@ -1,0 +1,3 @@
+# non-ASCII bytes inside a string
+status ok
+dump value type=STRING span=6-11 text="caf\xc3\xa9"

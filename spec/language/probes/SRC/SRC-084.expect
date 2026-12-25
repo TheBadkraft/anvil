@@ -1,0 +1,3 @@
+# an inner .amp does not count
+status ok
+dump dialect AML

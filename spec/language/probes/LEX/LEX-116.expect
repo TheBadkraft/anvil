@@ -1,0 +1,5 @@
+# dot then e then a sign is a malformed number
+status error
+code 5009
+name ANVL_ERR_PARSER_INVALID_NUMBER
+at 1:6

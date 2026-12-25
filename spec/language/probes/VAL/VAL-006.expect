@@ -1,0 +1,5 @@
+status ok
+dump value type=TUPLE
+dump count=3
+dump value type=ARRAY
+dump value type=OBJECT

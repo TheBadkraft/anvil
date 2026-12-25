@@ -1,0 +1,5 @@
+# exponent without digits in an array
+status error
+code 5008
+name ANVL_ERR_PARSER_INVALID_EXPONENT
+at 1:7

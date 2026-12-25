@@ -1,0 +1,2 @@
+status ok
+dump value type=BARE span=6-9 text="1 2"

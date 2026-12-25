@@ -1,0 +1,4 @@
+status ok
+dump doc 1 path="a.anvl"
+dump doc 2 path="c.anvl"
+dump doc 3 path="b.anvl"

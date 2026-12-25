@@ -1,0 +1,5 @@
+# a second shebang is 2004 whatever follows the #!
+status error
+code 2004
+name ANVL_ERR_PARSER_MULTIPLE_SHEBANG
+at 2:1

@@ -1,0 +1,3 @@
+# counted blob with no tag and count zero
+status ok
+dump value type=BLOB span=9-9 text="" tag="" tag-span=none bytes=

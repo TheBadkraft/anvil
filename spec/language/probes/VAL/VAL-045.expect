@@ -1,0 +1,4 @@
+status error
+code 3004
+name ANVL_ERR_PARSER_TRAILING_COMMA_IN_OBJECT
+at 1:14

@@ -1,0 +1,5 @@
+# counted blob with no digit
+status error
+code 5013
+name ANVL_ERR_PARSER_INVALID_BLOB_COUNT
+at 1:9

@@ -1,0 +1,3 @@
+# backslash before a line break stays
+status ok
+dump value type=STRING span=6-10 text="a\\\nb" decoded="a\\\nb"
