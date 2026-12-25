@@ -1,3 +1,33 @@
 #!/bin/sh
-# stub (RED)
+# check-abi-level.sh [--refresh] <libanvil.so> <include dir> <stamp file>
+#
+# FR-2612-anvl-api-006. The stamp records the public ABI as of the last time ANVL_ABI_LEVEL was set:
+# the level, a hash of the public headers (include/anvil_*.h) and the sorted export list of the
+# shared object. The check compares the tree with the stamp; --refresh rewrites the stamp.
+set -eu
+LC_ALL=C; export LC_ALL
+mode=check
+if [ "${1:-}" = "--refresh" ]; then mode=refresh; shift; fi
+so="$1"; inc="$2"; stamp="$3"
+[ -f "$so" ] || { echo "FAIL: $so not found"; exit 1; }
+
+level=$(sed -n 's/^#define ANVL_ABI_LEVEL[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' "$inc/constants.h")
+hash=$(cat "$inc"/anvil_*.h | sha256sum | awk '{print $1}')
+exports=$(nm -D --defined-only "$so" | awk '{print $3}' | grep -v '^_' | sort -u | sed 's/^/export /')
+current=$(printf 'level %s\nheaders %s\n%s\n' "$level" "$hash" "$exports")
+
+if [ "$mode" = refresh ]; then
+   printf '%s\n' "$current" > "$stamp"
+   echo "abi stamp refreshed: level $level"
+   exit 0
+fi
+if [ ! -f "$stamp" ]; then
+   echo "FAIL: no stamp at $stamp; create it with: sh scripts/check-abi-level.sh --refresh $so $inc $stamp"
+   exit 1
+fi
+if [ "$(cat "$stamp")" = "$current" ]; then
+   echo "abi level OK: level $level"
+   exit 0
+fi
+echo "FAIL: the stamp differs from the tree"
 exit 1
