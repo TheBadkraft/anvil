@@ -32,5 +32,16 @@ identical to it. `--src` and `--pin` are required for that claim. `--area LEX` r
 and never claims a match; `-v` lists every pass. The run prints the dump-format version and the
 SHA-256 of the `anvil-dump` binary it used.
 
+## Checking the current tree
+
+`make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses a
+dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile` or `spec/language/`: commit
+first), builds `anvil-dump` from `git archive HEAD` with `WITH_ASL=0` in a temporary directory it removes, and runs every probe
+and the citation, uncited, catalogue and header checks. A failing probe is listed with the sections that cite it. The last
+line is `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1) or, for a run limited by `--area`, `CURRENT PARTIAL`
+(exit 1: only part of the probes ran). It never prints `MATCH` and never touches the status line: a match against a named
+commit is still the pinned run above. `--dump <anvil-dump>` uses a binary you built and skips the build. The caller applies
+the memory cap.
+
 The probe files are byte-exact (`.gitattributes`: `-text`). INC-003 includes `/dev/null`, so the
 probes assume a POSIX system.
