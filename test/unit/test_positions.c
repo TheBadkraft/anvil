@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static void th(void) {}
 
@@ -559,6 +561,185 @@ static void test_s10_inherited_field_is_where_written(void) {
    anvil_dispose(doc);
 }
 
+/* ---- source helpers: documents written to a scratch directory -------------------------------------------------- */
+
+static char scratch[64];
+static char made[8][256];
+static int made_count;
+
+static void scratch_begin(void) {
+   snprintf(scratch, sizeof scratch, "/tmp/anvl-positions-XXXXXX");
+   if (!mkdtemp(scratch)) {
+      scratch[0] = '\0';
+   }
+   made_count = 0;
+}
+
+static void scratch_put(const char *rel, const char *text) {
+   char path[256];
+   snprintf(path, sizeof path, "%s/%s", scratch, rel);
+   char *slash = strrchr(path, '/');
+   if (strchr(rel, '/')) { /* one directory level, made once */
+      *slash = '\0';
+      if (mkdir(path, 0700) == 0) {
+         snprintf(made[made_count++], sizeof made[0], "%s", path);
+      }
+      *slash = '/';
+   }
+   FILE *f = fopen(path, "wb");
+   if (f) {
+      fputs(text, f);
+      fclose(f);
+      snprintf(made[made_count++], sizeof made[0], "%s", path);
+   }
+}
+
+static void scratch_end(void) { /* only the files and directories this test made, newest first */
+   while (made_count > 0) {
+      const char *p = made[--made_count];
+      if (remove(p) != 0) {
+         rmdir(p);
+      }
+   }
+   if (scratch[0]) {
+      rmdir(scratch);
+   }
+}
+
+static char *source_of_value(anvil_value v) {
+   static char buf[512];
+   buf[0] = '?';
+   anvil_value_get_source(v, buf, sizeof buf);
+   return buf;
+}
+
+static anvil_document first_include(anvil_document doc) {
+   anvil_document_iterator it = anvil_document_get_includes(doc);
+   anvil_document inc = NULL;
+   if (it) {
+      anvil_document_iterator_next(it, &inc);
+      anvil_document_iterator_dispose(it);
+   }
+   return inc;
+}
+
+/* ---------------------------------------------------------------------- *
+ * C02 - a node of an included document reports that document's path, as the document itself does
+ * ---------------------------------------------------------------------- */
+static void test_c02_included_document_source(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"b.anvl\";\nr := 1;\n");
+   scratch_put("b.anvl", "\n\nb1 @[m=2] := \"in b\";\n");
+   char root[256], want[256];
+   snprintf(root, sizeof root, "%s/root.anvl", scratch);
+   snprintf(want, sizeof want, "%s/b.anvl", scratch);
+   anvil_document doc = anvil_load(root);
+   TestBit.is_not_null(doc, "C02: loaded");
+   anvil_document inc = doc ? first_include(doc) : NULL;
+   TestBit.is_not_null(inc, "C02: the include is reachable");
+   if (doc && inc) {
+      char buf[256];
+      anvil_statement b1 = stmt_of(inc, "b1");
+      TestBit.is_equal_int((long long)strlen(want), (long long)anvil_statement_get_source(b1, buf, sizeof buf), "C02: statement source length");
+      TestBit.is_true(strcmp(buf, want) == 0, "C02: statement source is the include path");
+      TestBit.is_true(strcmp(source_of_value(anvil_statement_get_value(b1)), want) == 0, "C02: value source");
+      anvil_attribute_get_source(anvil_statement_get_attribute(b1, 0), buf, sizeof buf);
+      TestBit.is_true(strcmp(buf, want) == 0, "C02: attribute source");
+      anvil_document_get_path(inc, buf, sizeof buf);
+      TestBit.is_true(strcmp(buf, want) == 0, "C02: the same string the included document's path gives");
+      expect_stmt_pos("C02: positions count inside the included document", b1, 2, 3, 1);
+      TestBit.is_true(strcmp(source_of_value(value_of(doc, "r")), "") == 0, "C02: the root's own value stays empty");
+      anvil_statement r = stmt_of(doc, "r");
+      buf[0] = '?';
+      TestBit.is_equal_int(0, (long long)anvil_statement_get_source(r, buf, sizeof buf), "C02: a root statement, length 0");
+      TestBit.is_true(buf[0] == '\0', "C02: a root statement, an empty string is written");
+   }
+   if (inc) {
+      anvil_dispose(inc);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * C03 - an inherited field reports the document its text is written in
+ * ---------------------------------------------------------------------- */
+static void test_c03_inherited_field_reports_the_base_document(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"base.anvl\";\n\nd : base := { y := 2; };\n");
+   scratch_put("base.anvl", "base := {\n   x := 1;\n};\n");
+   char root[256], want[256];
+   snprintf(root, sizeof root, "%s/root.anvl", scratch);
+   snprintf(want, sizeof want, "%s/base.anvl", scratch);
+   anvil_document doc = anvil_load(root);
+   TestBit.is_not_null(doc, "C03: loaded");
+   if (doc) {
+      anvil_value d = value_of(doc, "d");
+      char buf[256];
+      anvil_statement own = anvil_value_get_statement(d, 0), inherited = anvil_value_get_statement(d, 1);
+      TestBit.is_equal_int((long long)strlen(want), (long long)anvil_statement_get_source(inherited, buf, sizeof buf), "C03: the inherited field's source length");
+      TestBit.is_true(strcmp(buf, want) == 0, "C03: the inherited field is in the base's document");
+      TestBit.is_true(strcmp(source_of_value(anvil_statement_get_value(inherited)), want) == 0, "C03: and so is its value");
+      expect_stmt_pos("C03: its position counts in the base's text", inherited, 13, 2, 4);
+      anvil_statement_get_source(own, buf, sizeof buf);
+      TestBit.is_true(strcmp(buf, "") == 0, "C03: the field written in the root is the root's");
+      anvil_statement_get_source(stmt_of(doc, "d"), buf, sizeof buf);
+      TestBit.is_true(strcmp(buf, "") == 0, "C03: so is the deriving statement");
+      anvil_dispose(doc);
+   }
+   scratch_end();
+}
+
+/* ---------------------------------------------------------------------- *
+ * C04 - the buffer convention of every text getter in the API
+ * ---------------------------------------------------------------------- */
+static void test_c04_source_buffer_convention(void) {
+   scratch_begin();
+   scratch_put("root.anvl", "include \"sub/leaf.anvl\";\nr := 1;\n");
+   scratch_put("sub/leaf.anvl", "leaf := 7;\n");
+   char root[256], want[256];
+   snprintf(root, sizeof root, "%s/root.anvl", scratch);
+   snprintf(want, sizeof want, "%s/sub/leaf.anvl", scratch);
+   anvil_document doc = anvil_load(root);
+   anvil_document inc = doc ? first_include(doc) : NULL;
+   TestBit.is_not_null(inc, "C04: the include is reachable");
+   if (inc) {
+      anvil_value leaf = value_of(inc, "leaf");
+      size_t full = strlen(want);
+      TestBit.is_equal_int((long long)full, (long long)anvil_value_get_source(leaf, NULL, 0), "C04: a NULL buffer queries the length");
+      char small[8];
+      memset(small, 'X', sizeof small);
+      TestBit.is_equal_int((long long)full, (long long)anvil_value_get_source(leaf, small, sizeof small), "C04: the full length whatever the buffer");
+      TestBit.is_true(memcmp(small, want, 7) == 0 && small[7] == '\0', "C04: copied up to buflen - 1, NUL-terminated");
+      char one[1] = {'X'};
+      TestBit.is_equal_int((long long)full, (long long)anvil_value_get_source(leaf, one, 1), "C04: a one-byte buffer still reports the length");
+      TestBit.is_true(one[0] == '\0', "C04: and holds the NUL");
+      TestBit.is_equal_int(0, (long long)anvil_value_get_source(NULL, small, sizeof small), "C04: NULL value, length 0");
+      TestBit.is_true(small[0] == '\0', "C04: NULL value writes an empty string");
+      TestBit.is_equal_int(0, (long long)anvil_statement_get_source(NULL, small, sizeof small), "C04: NULL statement");
+      TestBit.is_equal_int(0, (long long)anvil_attribute_get_source(NULL, small, sizeof small), "C04: NULL attribute");
+   }
+   const char *text = "[1, 2]"; /* a fragment is its own root: an empty source */
+   anvil_document frag = anvil_parse_value_fragment(text, strlen(text));
+   if (frag) {
+      anvil_value fv = anvil_document_get_fragment_value(frag);
+      char fb[16];
+      memset(fb, 'X', sizeof fb);
+      TestBit.is_true(anvil_value_get_span(fv, NULL, NULL) && anvil_value_get_source(fv, fb, sizeof fb) == 0 && fb[0] == '\0',
+                      "C04: a fragment's source is empty");
+      anvil_dispose(frag);
+   }
+   if (inc) {
+      anvil_dispose(inc);
+   }
+   if (doc) {
+      anvil_dispose(doc);
+   }
+   scratch_end();
+}
+
 int main(void) {
    TestBit.run_ex("V01_scalar_spans", NULL, test_v01_scalar_spans, th);
    TestBit.run_ex("V02_string_spans", NULL, test_v02_string_spans, th);
@@ -581,5 +762,8 @@ int main(void) {
    TestBit.run_ex("S08_attribute_value_handle_positions", NULL, test_s08_attribute_value_handle_positions, th);
    TestBit.run_ex("S09_attribute_bad_arguments", NULL, test_s09_attribute_bad_arguments, th);
    TestBit.run_ex("S10_inherited_field_is_where_written", NULL, test_s10_inherited_field_is_where_written, th);
+   TestBit.run_ex("C02_included_document_source", NULL, test_c02_included_document_source, th);
+   TestBit.run_ex("C03_inherited_field_reports_the_base_document", NULL, test_c03_inherited_field_reports_the_base_document, th);
+   TestBit.run_ex("C04_source_buffer_convention", NULL, test_c04_source_buffer_convention, th);
    return TestBit.report();
 }
