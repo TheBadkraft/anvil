@@ -1,0 +1,4 @@
+status ok
+dump stmt kind=OBJECT_BLOCK name="a"
+dump stmt kind=OBJECT_BLOCK name="b"
+dump stmt kind=ASSIGN name="c"

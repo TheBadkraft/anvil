@@ -1,0 +1,3 @@
+status ok
+dump stmt kind=OBJECT_BLOCK name="x"
+dump attr key="a"

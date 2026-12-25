@@ -1,0 +1,4 @@
+status ok
+dump dialect AML
+dump stmt kind=OBJECT_BLOCK name="x"
+dump base="b"

@@ -1,0 +1,4 @@
+status error
+code 2006
+name ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE
+at 1:11

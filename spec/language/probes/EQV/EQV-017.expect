@@ -1,0 +1,6 @@
+# same elements as EQV-012, other layout: the text of the array is the source slice
+status ok
+dump type=ARRAY
+dump text="[ 1,\n  2 ]" count=2
+dump i64=1
+dump i64=2

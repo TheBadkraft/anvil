@@ -1,0 +1,3 @@
+# e after a fraction then a letter is not an exponent
+status ok
+dump value type=BARE span=5-10 text="1.5ex"

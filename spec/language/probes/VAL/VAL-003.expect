@@ -1,0 +1,4 @@
+status ok
+dump value type=ARRAY
+dump count=2
+dump value type=OBJECT

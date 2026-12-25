@@ -1,0 +1,5 @@
+status ok
+dump name="b" name-span=26-27 base="a"
+dump text="{ y := 3; z := 4; }" count=3
+dump name="x" name-span=7-8
+dump i64=3

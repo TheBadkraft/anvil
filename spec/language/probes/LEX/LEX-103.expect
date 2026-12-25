@@ -1,0 +1,4 @@
+# an integer that overflows has no value
+status ok
+dump value type=NUMERIC span=5-24 text="9223372036854775808" kind=integer overflow=1
+nodump i64=

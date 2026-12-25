@@ -1,0 +1,3 @@
+# e then a letter is not an exponent
+status ok
+dump value type=BARE span=5-8 text="1ex"

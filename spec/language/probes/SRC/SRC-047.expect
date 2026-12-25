@@ -1,0 +1,6 @@
+# shebang asl without AnvilScript
+status error
+code 2012
+name ANVL_ERR_HEADER_ASL_NOT_SUPPORTED
+at 2:1
+dump dialect ASL

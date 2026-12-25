@@ -1,0 +1,3 @@
+status ok
+dump doc 1 path="/dev/null"
+dump stmt kind=ASSIGN name="x"

@@ -1,0 +1,11 @@
+# digits and dot start bare words
+status ok
+dump value type=BARE span=6-11 text="1_000"
+dump value type=BARE span=13-17 text="0x10"
+dump value type=BARE span=19-21 text=".5"
+dump value type=BARE span=23-33 text="09-02-2026"
+dump value type=BARE span=35-40 text="1.2.3"
+dump value type=BARE span=42-45 text="5.x"
+dump value type=BARE span=47-50 text="1ex"
+dump value type=BARE span=52-57 text="1e5.5"
+nodump type=NUMERIC

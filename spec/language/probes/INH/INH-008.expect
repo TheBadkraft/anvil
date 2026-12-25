@@ -1,0 +1,4 @@
+status ok
+dump name="b" name-span=27-28 base="a"
+dump text="{ y := 2; }" count=2
+dump text="$q" target="q" public=NUMERIC resolved=1

@@ -1,0 +1,3 @@
+# other escapes are kept as written
+status ok
+dump decoded="\\q\\u0041\\x41\\0\\/\\'"

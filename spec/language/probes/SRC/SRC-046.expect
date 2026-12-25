@@ -1,0 +1,5 @@
+# bad shebang after whitespace
+status error
+code 2011
+name ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT
+at 2:1

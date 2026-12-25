@@ -1,0 +1,2 @@
+status ok
+dump attr key="a" key-span=4-5 raw="" raw-span=none flag=1

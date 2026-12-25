@@ -1,0 +1,6 @@
+# keyword prefixes and quoted keywords are values
+status ok
+dump value type=BARE span=6-14 text="includes"
+dump value type=BARE span=16-22 text="vars_x"
+dump type=STRING span=25-32 text="include"
+dump value type=BARE span=35-42 text="import2"

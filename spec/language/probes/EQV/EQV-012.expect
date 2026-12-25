@@ -1,0 +1,2 @@
+status ok
+dump type=ARRAY span=5-10 text="[1,2]" count=2

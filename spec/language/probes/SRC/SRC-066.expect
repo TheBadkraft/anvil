@@ -1,0 +1,3 @@
+# non-ASCII bytes in a blob
+status ok
+dump value type=BLOB span=6-8 text="\xc3\xa9" tag="" tag-span=none bytes=c3a9

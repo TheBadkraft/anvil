@@ -1,0 +1,9 @@
+# case and suffix make bare words
+status ok
+dump value type=BARE span=6-10 text="True"
+dump value type=BARE span=12-16 text="NULL"
+dump value type=BARE span=18-26 text="nullable"
+dump value type=BARE span=28-33 text="true-"
+dump value type=BARE span=35-42 text="false.x"
+nodump type=BOOL
+nodump type=NULL

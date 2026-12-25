@@ -1,0 +1,5 @@
+# unterminated block comment inside an object
+status error
+code 4016
+name ANVL_ERR_PARSER_UNTERMINATED_COMMENT
+at 1:15

@@ -1,0 +1,4 @@
+status error
+code 4401
+name ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR
+at 1:7

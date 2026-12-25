@@ -1,0 +1,6 @@
+# a counts 2 (object and x); b counts 3 (object, y and the inherited x): 5 in all
+args --max-expanded 4
+status error
+code 4055
+name ANVL_ERR_RESOLVER_EXPANSION_LIMIT
+at 2:1

@@ -1,0 +1,3 @@
+status ok
+dump name="c"
+dump span=22-24 text="$b" target="b" public=NUMERIC resolved=1 resolved-doc=0 resolved-span=5-6

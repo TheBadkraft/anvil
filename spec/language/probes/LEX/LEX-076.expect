@@ -1,0 +1,5 @@
+# text after a blob
+status error
+code 4017
+name ANVL_ERR_PARSER_UNTERMINATED_STATEMENT
+at 1:12

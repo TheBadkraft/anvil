@@ -1,0 +1,4 @@
+status ok
+dump value type=ARRAY
+dump value type=TUPLE
+dump count=2

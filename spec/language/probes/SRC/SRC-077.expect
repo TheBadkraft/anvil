@@ -1,0 +1,5 @@
+# shebang cut short by the end of the input
+status error
+code 2011
+name ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT
+at 1:1

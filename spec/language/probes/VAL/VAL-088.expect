@@ -1,0 +1,5 @@
+status error
+args --fragment
+code 2010
+name ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT
+at 1:3

@@ -1,0 +1,4 @@
+status ok
+dump attrs=2
+dump attr key="a"
+dump attr key="b"

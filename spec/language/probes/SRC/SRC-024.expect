@@ -1,0 +1,5 @@
+# line count after a block comment
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 2:19

@@ -1,0 +1,5 @@
+# bare word before an at sign
+status error
+code 4021
+name ANVL_ERR_PARSER_INVALID_BARE_LITERAL
+at 1:7

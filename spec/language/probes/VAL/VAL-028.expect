@@ -1,0 +1,4 @@
+status error
+code 3008
+name ANVL_ERR_PARSER_EXPECTED_ARRAY_CLOSE
+at 1:7

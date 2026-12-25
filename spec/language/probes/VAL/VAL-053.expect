@@ -1,0 +1,4 @@
+status error
+code 3001
+name ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD
+at 1:7

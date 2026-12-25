@@ -1,0 +1,2 @@
+include "i.anvl";
+m := [1,2,3];

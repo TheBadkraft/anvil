@@ -1,0 +1,6 @@
+# two faults: the first one is reported
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:6
+nodump line=2

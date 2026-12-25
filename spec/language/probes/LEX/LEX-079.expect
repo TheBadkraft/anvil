@@ -1,0 +1,4 @@
+# counted blob equals the plain blob
+status ok
+dump value type=BLOB
+same-as LEX-062

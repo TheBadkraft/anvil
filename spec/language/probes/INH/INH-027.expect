@@ -1,0 +1,8 @@
+# the nearest base overrides the farther one: c holds z, then x (2, from b), then y
+status ok
+dump-seq name="c"
+dump-seq count=3
+dump-seq name="z"
+dump-seq name="x"
+dump-seq i64=2
+dump-seq name="y"

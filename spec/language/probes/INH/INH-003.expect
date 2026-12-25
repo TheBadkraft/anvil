@@ -1,0 +1,3 @@
+status ok
+dump name="c" name-span=40-41 base="b"
+dump text="{ z := 3; }" count=3

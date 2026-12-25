@@ -1,0 +1,7 @@
+# bare word start set
+status ok
+dump value type=BARE span=6-7 text="a"
+dump text="_a"
+dump text=".a"
+dump text="/a"
+dump text="1a"

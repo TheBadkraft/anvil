@@ -1,0 +1,4 @@
+# quoting keeps a decimal a string
+status ok
+dump value type=STRING span=6-9 text="1.5" decoded="1.5"
+nodump type=NUMERIC

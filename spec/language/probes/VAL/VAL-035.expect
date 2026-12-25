@@ -1,0 +1,5 @@
+status ok
+dump value type=OBJECT
+dump count=3
+dump stmt kind=ASSIGN name="a"
+dump stmt kind=ASSIGN name="c"

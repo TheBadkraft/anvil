@@ -1,0 +1,2 @@
+status ok
+dump text="$a" target="a" public=OBJECT resolved=1

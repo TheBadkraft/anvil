@@ -1,0 +1,5 @@
+# shebang asl without a line end
+status error
+code 2012
+name ANVL_ERR_HEADER_ASL_NOT_SUPPORTED
+at 1:6

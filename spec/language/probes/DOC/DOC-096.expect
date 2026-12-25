@@ -1,0 +1,5 @@
+status ok
+dump stmt kind=ASSIGN name="p"
+dump stmt kind=OBJECT_BLOCK name="q"
+dump attr key="a"
+dump attr key="b"

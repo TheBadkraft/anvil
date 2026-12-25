@@ -1,0 +1,4 @@
+#!aml
+include "a.anvl";
+@[k=1]
+x := 1;

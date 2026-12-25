@@ -1,0 +1,4 @@
+status ok
+dump name="b" name-span=18-19 base="base" base-span=22-26
+dump text="{ y := $q; }" count=2
+dump name="x" name-span=10-11

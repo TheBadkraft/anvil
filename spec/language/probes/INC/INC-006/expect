@@ -1,0 +1,3 @@
+status ok
+dump doc 2 path="d.anvl"
+nodump doc 4

@@ -1,0 +1,4 @@
+status ok
+dump name="b" name-span=18-19 base="a" base-span=22-23 attrs=1
+dump attr key="k"
+dump text="{ y := 2; }" count=2

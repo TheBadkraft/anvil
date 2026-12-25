@@ -1,0 +1,3 @@
+# tag of 31 bytes
+status ok
+dump value type=BLOB span=38-39 text="c" tag="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

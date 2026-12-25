@@ -1,0 +1,4 @@
+status ok
+dump doc 1 path="sub/a.anvl"
+dump doc 2 path="sub/b.anvl"
+dump stmt kind=ASSIGN name="y"

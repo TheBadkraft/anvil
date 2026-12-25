@@ -1,0 +1,3 @@
+status ok
+dump dialect AML
+dump value type=ARRAY span=5-31 text="[[1], (2, 3), { a := 1; }]" count=3

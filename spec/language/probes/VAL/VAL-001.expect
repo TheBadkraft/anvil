@@ -1,0 +1,7 @@
+status ok
+dump value type=NULL
+dump value type=BOOL
+dump value type=NUMERIC
+dump value type=STRING
+dump value type=BARE
+dump value type=BLOB

@@ -1,0 +1,4 @@
+status error
+code 3003
+name ANVL_ERR_PARSER_EXPECTED_OBJECT_CLOSE
+at 1:7

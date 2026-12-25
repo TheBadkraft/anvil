@@ -1,0 +1,2 @@
+status ok
+dump stmt kind=OBJECT_BLOCK name="a"

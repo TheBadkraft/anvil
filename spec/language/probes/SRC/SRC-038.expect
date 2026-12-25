@@ -1,0 +1,4 @@
+# no separator after the shebang
+status ok
+dump dialect AML
+dump stmt kind=ASSIGN name="x" name-span=5-6

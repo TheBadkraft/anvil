@@ -1,0 +1,2 @@
+status ok
+dump type=VARREF span=23-25 text="$q" target="q" public=NUMERIC resolved=1 resolved-doc=1 resolved-span=5-6

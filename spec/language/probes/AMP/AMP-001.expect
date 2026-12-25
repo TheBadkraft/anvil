@@ -1,0 +1,4 @@
+status ok
+dump dialect AMP
+dump doc 0 path="<root>" dialect=AMP
+dump stmt kind=ASSIGN name="x"

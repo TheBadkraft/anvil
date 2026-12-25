@@ -1,0 +1,6 @@
+# an ASL document is refused before its body is read
+status error
+code 2012
+name ANVL_ERR_HEADER_ASL_NOT_SUPPORTED
+at 2:1
+nodump code=2003

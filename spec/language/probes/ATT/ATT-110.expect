@@ -1,0 +1,4 @@
+status error
+code 2002
+name ANVL_ERR_PARSER_EXPECTED_ASSIGN
+at 1:15

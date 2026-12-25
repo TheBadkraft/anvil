@@ -1,0 +1,4 @@
+# a name that is only an extension is that extension
+entry .amp
+status ok
+dump dialect AMP

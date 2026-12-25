@@ -1,0 +1,3 @@
+status ok
+dump stmt kind=ASSIGN name="x"
+dump stmt kind=ASSIGN name="y"

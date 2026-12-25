@@ -1,0 +1,7 @@
+# decimals and exponents
+status ok
+dump text="1.50" kind=float overflow=0 f64=0x3ff8000000000000
+dump text="1E5" kind=float overflow=0
+dump text="1e+5" kind=float overflow=0
+dump text="1e-5" kind=float overflow=0
+dump text="-2.5e3" kind=float overflow=0

@@ -1,0 +1,4 @@
+# CRLF after the shebang
+status ok
+dump dialect AML
+dump stmt kind=ASSIGN name="x" name-span=7-8

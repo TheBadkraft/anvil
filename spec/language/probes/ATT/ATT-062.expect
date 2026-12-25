@@ -1,0 +1,4 @@
+status error
+code 2009
+name ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_ATTRIBUTE
+at 1:14

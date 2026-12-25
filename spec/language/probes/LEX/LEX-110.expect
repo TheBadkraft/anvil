@@ -1,0 +1,9 @@
+# a number ends at comma, space, tab, CR, LF and bracket
+status ok
+dump-seq value type=NUMERIC span=6-7 text="1" kind=integer overflow=0 i64=1
+dump-seq text="2" kind=integer overflow=0 i64=2
+dump-seq text="3" kind=integer overflow=0 i64=3
+dump-seq text="4" kind=integer overflow=0 i64=4
+dump-seq text="5" kind=integer overflow=0 i64=5
+dump-seq text="6" kind=integer overflow=0 i64=6
+nodump type=BARE

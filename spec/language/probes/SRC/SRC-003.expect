@@ -1,0 +1,5 @@
+# non-ASCII byte cannot start a name
+status error
+code 2001
+name ANVL_ERR_PARSER_EXPECTED_IDENTIFIER
+at 1:1

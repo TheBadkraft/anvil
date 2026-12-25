@@ -1,0 +1,5 @@
+# LF inside a string starts a line
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 2:10

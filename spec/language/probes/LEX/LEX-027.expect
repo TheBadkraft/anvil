@@ -1,0 +1,4 @@
+# quoting keeps true a string
+status ok
+dump value type=STRING span=6-10 text="true" decoded="true"
+nodump type=BOOL

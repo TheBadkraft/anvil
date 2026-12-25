@@ -1,0 +1,4 @@
+# float overflow
+status ok
+dump value type=NUMERIC span=5-10 text="1e999" kind=float overflow=1
+nodump f64=

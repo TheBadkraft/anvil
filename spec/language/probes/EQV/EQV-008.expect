@@ -1,0 +1,2 @@
+status ok
+dump text="1.50" kind=float overflow=0 f64=0x3ff8000000000000

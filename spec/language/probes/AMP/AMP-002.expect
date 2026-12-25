@@ -1,0 +1,11 @@
+status ok
+dump value type=ARRAY span=18-56 text="[1, `ab`, \"s\", true, null, bare, 1.5,]" count=7
+dump-seq value type=NUMERIC span=19-20
+dump-seq value type=BLOB
+dump-seq value type=STRING
+dump-seq value type=BOOL
+dump-seq value type=NULL
+dump-seq value type=BARE
+dump-seq value type=NUMERIC span=51-54 text="1.5" kind=float
+dump value type=TUPLE span=63-70 text="(1, 2,)" count=2
+dump name="z"

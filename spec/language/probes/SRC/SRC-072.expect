@@ -1,0 +1,5 @@
+# a CR between := and the value is an error
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:5

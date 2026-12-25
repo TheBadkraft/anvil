@@ -1,0 +1,4 @@
+status ok
+args --fragment
+dump value type=NUMERIC
+dump i64=12

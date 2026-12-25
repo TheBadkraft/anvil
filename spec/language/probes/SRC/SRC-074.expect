@@ -1,0 +1,5 @@
+# VT is not whitespace
+status error
+code 5001
+name ANVL_ERR_PARSER_UNEXPECTED_CHAR
+at 1:2

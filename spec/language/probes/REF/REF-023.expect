@@ -1,0 +1,3 @@
+# 31 statements whose expansion has about 4 billion nodes: no limit without the option
+status ok
+dump name="a30"

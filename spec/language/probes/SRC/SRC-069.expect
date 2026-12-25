@@ -1,0 +1,5 @@
+# the semicolon must stand on the line of the value
+status error
+code 4017
+name ANVL_ERR_PARSER_UNTERMINATED_STATEMENT
+at 1:7

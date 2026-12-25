@@ -1,0 +1,6 @@
+status ok
+args --fragment
+dump value type=OBJECT
+dump count=2
+dump stmt kind=ASSIGN name="a"
+dump stmt kind=OBJECT_BLOCK name="b"
