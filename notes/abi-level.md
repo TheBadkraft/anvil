@@ -7,21 +7,25 @@ consumer built for one core can check the core it runs on without parsing semver
 
 ## What the core reports
 
-- `uint32_t anvil_get_abi_level(void)` returns `ANVL_ABI_LEVEL` (`include/constants.h`).
+- `uint32_t anvil_get_abi_level(void)` returns `ANVL_ABI_LEVEL`.
 - `uint32_t anvil_get_abi_level_min(void)` returns `ANVL_ABI_LEVEL_MIN`.
-- Both are in `anvil_flat.h`, in `libanvil.exports` through the `anvil_*` pattern, and appended last
+- `ANVL_ABI_LEVEL` and `ANVL_ABI_LEVEL_MIN` are defined once, in `include/anvil_flat.h` next to the
+  getters (not in `constants.h`, which is not shipped; no alias exists). A consumer reads them from
+  the header it compiled against, so the built-for level needs no number of its own.
+- Both getters are in `anvil_flat.h`, in `libanvil.exports` through the `anvil_*` pattern, and appended last
   to the `Anvil` vtable (`get_abi_level`, `get_abi_level_min`) after `load_buffer_ex`.
 - Level 1 is the ABI that includes these two getters; nothing counted before. The minimum is 1.
 - A consumer built for level `B` runs on a core when `min <= B <= level`:
 
 ```c
-uint32_t built_for = 1; /* the level this program was compiled against */
+uint32_t built_for = ANVL_ABI_LEVEL; /* the level of the headers this program was compiled against */
 if (built_for < anvil_get_abi_level_min() || built_for > anvil_get_abi_level()) {
    /* incompatible core */
 }
 ```
 
-(Executed against the release library on 2026-12-25: `compatible: built for 1, core runs 1..1`.)
+(Executed on 2026-12-25 against the release library with only the copied `include/anvil_*.h` on the
+include path: `compatible: built for 1, core runs 1..1`.)
 
 ## Rules for maintainers
 
@@ -45,13 +49,21 @@ and the sorted export list.
 - The header hash covers `include/anvil_*.h` (the headers a release ships), through the
   preprocessor's comment-stripping mode with every blank removed. A comment-only or
   whitespace-only edit does not change it; a signature, a new declaration or an enum value does.
-  `constants.h` is not hashed: it carries the release version, which changes without the ABI.
+  `constants.h` is not hashed: it carries the release version, which changes without the ABI. The
+  level itself is read from `anvil_flat.h`, which is hashed, so a bump changes the hash; that is fine,
+  because a bump always goes with a refresh.
 - Exports are the dynamic symbols of the shared object, minus names starting with `_`.
 - It fails when the stamp differs from the tree. The message says which case it is: the ABI changed
   with the level unchanged (bump `ANVL_ABI_LEVEL`, then refresh), the level was bumped over a stale
-  stamp (refresh), or the level fell (never allowed).
-- Workflow after an ABI change: bump `ANVL_ABI_LEVEL` in `include/constants.h`, run
-  `make abi-level-refresh`, commit both.
+  stamp (refresh), the level jumped by more than 1, or the level fell (never allowed).
+- **`--refresh` cannot skip a bump.** With a stamp present it writes only when the level is exactly
+  the stamp's plus 1, or the level equals the stamp's and the exports and header hash are unchanged
+  (a no-op). It is refused, with the reason and the bump instructions, when the ABI changed at the
+  stamp's level, when the level jumps by more than 1 (one bump per merged change set), and when the
+  level is lower. With no stamp (first creation) it writes.
+- Workflow after an ABI change: bump `ANVL_ABI_LEVEL` in `include/anvil_flat.h` by 1, run
+  `make abi-level-refresh`, commit both. The `+1` is relative to the stamp on the branch's base, so
+  two branches that both bump conflict on the stamp: the second rebases its bump.
 - Tests: `test/unit/test_abi_level.c` (scratch fixtures, not the real library).
 
 ## What the gate cannot see
@@ -61,8 +73,7 @@ bump by hand, and is on the verifier's checklist for every core merge.
 
 ## Known limits
 
-- `constants.h` is not among the shipped headers (`scripts/release/package-core.sh` copies
-  `anvil_*.h` only), so a consumer built against a release package cannot read `ANVL_ABI_LEVEL`
-  from it and keeps its own built-for number. Shipping the constant in an `anvil_*.h` header would
-  be an additive follow-up.
+- The constants live in `anvil_flat.h` because `constants.h` is not shipped
+  (`scripts/release/package-core.sh` copies `anvil_*.h` only); `test_abi_level` ABL13 compiles a
+  consumer against the copied headers alone.
 - `scripts/release` does not run the gate on the packaged library.
