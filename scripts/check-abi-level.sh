@@ -29,5 +29,14 @@ if [ "$(cat "$stamp")" = "$current" ]; then
    echo "abi level OK: level $level"
    exit 0
 fi
+stamp_level=$(sed -n 's/^level //p' "$stamp")
+if [ "$level" = "$stamp_level" ]; then
+   echo "FAIL: the public ABI changed but ANVL_ABI_LEVEL is still $level (the level of the stamp)."
+   echo "To fix it, bump ANVL_ABI_LEVEL in include/constants.h (by exactly 1 per merged change set), then refresh the stamp:"
+   echo "   sh scripts/check-abi-level.sh --refresh $so $inc $stamp"
+   printf '%s\n' "$current" | diff "$stamp" - | grep '^[<>] export' | sed 's/^</   removed:/; s/^>/   added:/; s/ export / /' || true
+   [ "$(sed -n 's/^headers //p' "$stamp")" = "$hash" ] || echo "   the public headers (include/anvil_*.h) changed"
+   exit 1
+fi
 echo "FAIL: the stamp differs from the tree"
 exit 1
