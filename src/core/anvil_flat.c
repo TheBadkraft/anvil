@@ -1223,14 +1223,39 @@ size_t anvil_value_get_target_source(anvil_value val, char *buf, size_t buflen) 
    return copy_to_buffer("", 0, buf, buflen);
 }
 
+// A statement spans from its name through the end of its value (the `}` of a block form), never the `;`.
+// `*data` is the text the offsets count from. A statement with no name (VARS, IMPORT) starts at its value.
+static bool statement_extent(const anvl_statement_t *s, const char **data, const char **start, const char **end) {
+   const char *value_start = NULL, *value_end = NULL;
+   bool has_value = s && s->value && value_extent(s->value, &value_start, &value_end);
+   if (!s || (!(s->name.start && s->name.data) && !has_value)) {
+      return false;
+   }
+   bool named = s->name.start && s->name.data;
+   *data = named ? s->name.data : s->value->text.data;
+   *start = named ? s->name.start : value_start;
+   *end = has_value ? value_end : s->base.start ? s->base.end : s->name.end;
+   return true;
+}
+
 bool anvil_statement_get_span(anvil_statement stmt, size_t *out_offset, size_t *out_length) {
-   (void)stmt, (void)out_offset, (void)out_length;
-   return false;
+   const char *data = NULL, *start = NULL, *end = NULL;
+   if (!statement_extent((anvl_statement)stmt, &data, &start, &end)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)(start - data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - start);
+   }
+   return true;
 }
 
 bool anvil_statement_get_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column) {
-   (void)stmt, (void)out_offset, (void)out_line, (void)out_column;
-   return false;
+   const char *data = NULL, *start = NULL, *end = NULL;
+   return statement_extent((anvl_statement)stmt, &data, &start, &end) &&
+          locate_position(data, start, out_offset, out_line, out_column);
 }
 
 size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen) {
