@@ -1218,14 +1218,19 @@ size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen) {
    return copy_source_name(value_extent((anvl_value)val, &start, &end) ? ((anvl_value)val)->text.data : NULL, buf, buflen);
 }
 
+// The value whose text answers a target question: the end of a chain of references (resolved), or the value itself.
+// NULL for a reference with no target.
+static anvl_value target_of(anvil_value val) {
+   anvl_value v = (anvl_value)val;
+   return v && v->type == ANVL_VALUE_VARREF ? v->varref.resolved : v;
+}
+
 bool anvil_value_get_target_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
-   (void)val, (void)out_offset, (void)out_line, (void)out_column;
-   return false;
+   return anvil_value_get_position((anvil_value)target_of(val), out_offset, out_line, out_column);
 }
 
 size_t anvil_value_get_target_source(anvil_value val, char *buf, size_t buflen) {
-   (void)val;
-   return copy_to_buffer("", 0, buf, buflen);
+   return anvil_value_get_source((anvil_value)target_of(val), buf, buflen);
 }
 
 // A statement spans from its name through the end of its value (the `}` of a block form), never the `;`.
