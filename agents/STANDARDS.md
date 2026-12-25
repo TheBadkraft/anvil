@@ -51,7 +51,13 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
 5. **Run the full suite after your last commit, not just the new tests.** Report the counts.
    - **Native:** every suite in `test/unit/` (`make test_<suite>`) and each under valgrind
      (`make test_<suite> val`). Then, from the repo root: `make check-exports check-tsan
-     check-version check-reader-only check-test-release-fresh`.
+     check-version check-reader-only check-test-release-fresh check-abi-level`.
+     `check-abi-level` (FR-2612-anvl-api-006) fails when the public ABI (exports or `anvil_*.h`)
+     changed but `ANVL_ABI_LEVEL` in `include/anvil_flat.h` did not. Fix it by bumping the level
+     by exactly 1 for the change set, then `make abi-level-refresh`. Raise `ANVL_ABI_LEVEL_MIN`
+     only for a break (a removal, or a changed signature or meaning). The rules are in
+     `notes/abi-level.md`. The gate cannot see a change to documented behaviour a consumer
+     relies on: the verifier checks every core merge for one and requires the bump by hand.
    - **Bindings:** that binding's full test command.
    `make test_<suite> val` exits with valgrind's own status (`--error-exitcode=42`; since
    BR-2612-anvl-tooling-006): a nonzero exit means a memory error or a definite, indirect or
