@@ -188,7 +188,7 @@ check-exports: so-release
 
 # The public-ABI level must move with the public ABI (FR-2612-anvl-api-006): the exports of the release
 # shared object and a comment- and whitespace-blind hash of include/anvil_*.h are compared with the
-# committed stamp. A failure means: bump ANVL_ABI_LEVEL in include/constants.h, then `make abi-level-refresh`.
+# committed stamp. A failure means: bump ANVL_ABI_LEVEL in include/anvil_flat.h, then `make abi-level-refresh`.
 ABI_STAMP = scripts/abi-level.stamp
 check-abi-level: so-release
 	sh scripts/check-abi-level.sh $(SO_RELEASE) include $(ABI_STAMP)
