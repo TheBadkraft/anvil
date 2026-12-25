@@ -130,7 +130,7 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 1
+#define ANVL_ABI_LEVEL 2
 #define ANVL_ABI_LEVEL_MIN 1
 
 /**
