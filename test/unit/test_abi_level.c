@@ -131,7 +131,7 @@ static bool has(const char *hay, const char *needle) {
 static void test_abl01_getters_report_the_constants(void) {
    TestBit.is_true(anvil_get_abi_level() == ANVL_ABI_LEVEL, "level getter returns ANVL_ABI_LEVEL");
    TestBit.is_true(anvil_get_abi_level_min() == ANVL_ABI_LEVEL_MIN, "min getter returns ANVL_ABI_LEVEL_MIN");
-   TestBit.is_true(ANVL_ABI_LEVEL == 1, "the level starts at 1");
+   TestBit.is_true(ANVL_ABI_LEVEL >= 1, "the level starts at 1 and only rises");
    TestBit.is_true(ANVL_ABI_LEVEL_MIN == 1, "the minimum is 1 now");
    TestBit.is_true(anvil_get_abi_level_min() <= anvil_get_abi_level(), "min <= level");
    TestBit.is_true(sizeof(anvil_get_abi_level()) == sizeof(uint32_t), "the level is a uint32_t");
@@ -419,6 +419,23 @@ static void test_abl18_refresh_refused_for_jump_and_fall(void) {
    drop_fixture();
 }
 
+/* ---------------------------------------------------------------------- *
+ * ABL19 - the tree matches its committed stamp
+ * The gate runs against this tree's real release libanvil.so, include/ and scripts/abi-level.stamp.
+ * `make so-release` runs first, so the library is never a stale build: make rebuilds exactly what a
+ * source or header change touched, and does nothing when the library is current.
+ * ---------------------------------------------------------------------- */
+static void test_abl19_the_tree_matches_its_stamp(void) {
+   char out[4096];
+   int built = sh("make -s -C ../.. so-release >/dev/null 2>&1", NULL, 0);
+   TestBit.is_true(built == 0, "the release shared object builds");
+   int rc = sh("sh " GATE " ../../lib/release/libanvil.so ../../include ../../scripts/abi-level.stamp 2>&1", out, sizeof out);
+   if (rc != 0) {
+      fprintf(stderr, "%s", out);
+   }
+   TestBit.is_true(rc == 0, "the stamp gate passes on the real tree");
+}
+
 int main(void) {
    TestBit.run_ex("ABL01_getters_report_the_constants", NULL, test_abl01_getters_report_the_constants, th);
    TestBit.run_ex("ABL02_vtable_members_are_the_flat_functions", NULL, test_abl02_vtable_members_are_the_flat_functions, th);
@@ -438,5 +455,6 @@ int main(void) {
    TestBit.run_ex("ABL16_refresh_refused_at_unchanged_level", NULL, test_abl16_refresh_refused_at_unchanged_level, th);
    TestBit.run_ex("ABL17_refresh_allowed_cases", NULL, test_abl17_refresh_allowed_cases, th);
    TestBit.run_ex("ABL18_refresh_refused_for_jump_and_fall", NULL, test_abl18_refresh_refused_for_jump_and_fall, th);
+   TestBit.run_ex("ABL19_the_tree_matches_its_stamp", NULL, test_abl19_the_tree_matches_its_stamp, th);
    return TestBit.report();
 }

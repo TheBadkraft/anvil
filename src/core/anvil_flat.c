@@ -1136,3 +1136,60 @@ bool anvil_internal_numeric_text_is_whole(anvil_value val, bool *whole) {
    *whole = shift >= -trailing_zeros;
    return true;
 }
+
+/* ---- source positions (FR-2612-anvl-api-005): stubs until implemented ---------------------------------------------- */
+
+bool anvil_value_get_span(anvil_value val, size_t *out_offset, size_t *out_length) {
+   (void)val, (void)out_offset, (void)out_length;
+   return false;
+}
+
+bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   (void)val, (void)out_offset, (void)out_line, (void)out_column;
+   return false;
+}
+
+size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen) {
+   (void)val;
+   return copy_to_buffer("", 0, buf, buflen);
+}
+
+bool anvil_value_get_target_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   (void)val, (void)out_offset, (void)out_line, (void)out_column;
+   return false;
+}
+
+size_t anvil_value_get_target_source(anvil_value val, char *buf, size_t buflen) {
+   (void)val;
+   return copy_to_buffer("", 0, buf, buflen);
+}
+
+bool anvil_statement_get_span(anvil_statement stmt, size_t *out_offset, size_t *out_length) {
+   (void)stmt, (void)out_offset, (void)out_length;
+   return false;
+}
+
+bool anvil_statement_get_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   (void)stmt, (void)out_offset, (void)out_line, (void)out_column;
+   return false;
+}
+
+size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen) {
+   (void)stmt;
+   return copy_to_buffer("", 0, buf, buflen);
+}
+
+bool anvil_attribute_get_span(anvil_attribute attr, size_t *out_offset, size_t *out_length) {
+   (void)attr, (void)out_offset, (void)out_length;
+   return false;
+}
+
+bool anvil_attribute_get_position(anvil_attribute attr, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   (void)attr, (void)out_offset, (void)out_line, (void)out_column;
+   return false;
+}
+
+size_t anvil_attribute_get_source(anvil_attribute attr, char *buf, size_t buflen) {
+   (void)attr;
+   return copy_to_buffer("", 0, buf, buflen);
+}

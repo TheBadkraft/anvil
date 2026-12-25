@@ -66,6 +66,9 @@ typedef struct anvil_statement_i {
    size_t (*get_attribute_count)(anvil_statement stmt);
    anvil_attribute (*get_attribute)(anvil_statement stmt, size_t index);
    anvil_attribute (*find_attribute)(anvil_statement stmt, const char *key);
+   bool (*get_span)(anvil_statement stmt, size_t *out_offset, size_t *out_length);                         // appended: FR-2612-anvl-api-005
+   bool (*get_position)(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column);   // appended: FR-2612-anvl-api-005
+   size_t (*get_source)(anvil_statement stmt, char *buf, size_t buflen);                                   // appended: FR-2612-anvl-api-005
 } anvil_statement_i;
 extern const anvil_statement_i Statement;
 
@@ -99,6 +102,9 @@ typedef struct anvil_attribute_i {
    size_t (*get_key)(anvil_attribute attr, char *buf, size_t buflen);
    size_t (*get_value)(anvil_attribute attr, char *buf, size_t buflen);
    anvil_value (*get_value_handle)(anvil_attribute attr); // appended: existing offsets unchanged
+   bool (*get_span)(anvil_attribute attr, size_t *out_offset, size_t *out_length);                         // appended: FR-2612-anvl-api-005
+   bool (*get_position)(anvil_attribute attr, size_t *out_offset, size_t *out_line, size_t *out_column);   // appended: FR-2612-anvl-api-005
+   size_t (*get_source)(anvil_attribute attr, char *buf, size_t buflen);                                   // appended: FR-2612-anvl-api-005
 } anvil_attribute_i;
 extern const anvil_attribute_i Attribute;
 
@@ -126,6 +132,11 @@ typedef struct anvil_value_i {
    size_t (*get_blob_tag)(anvil_value val, char *buf, size_t buflen); // appended, same reason
    bool (*same_as)(anvil_value a, anvil_value b);                     // appended, same reason
    bool (*get_id)(anvil_value val, uint64_t *out);                    // appended last, same reason
+   bool (*get_span)(anvil_value val, size_t *out_offset, size_t *out_length);                              // appended: FR-2612-anvl-api-005
+   bool (*get_position)(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column);        // appended: FR-2612-anvl-api-005
+   size_t (*get_source)(anvil_value val, char *buf, size_t buflen);                                        // appended: FR-2612-anvl-api-005
+   bool (*get_target_position)(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column); // appended: FR-2612-anvl-api-005
+   size_t (*get_target_source)(anvil_value val, char *buf, size_t buflen);                                 // appended: FR-2612-anvl-api-005
 } anvil_value_i;
 extern const anvil_value_i Value;
 
