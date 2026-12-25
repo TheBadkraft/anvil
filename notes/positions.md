@@ -119,7 +119,7 @@ source     "" (0 bytes: the root document)
 
 Measured 2026-12-25 on P-core 3 (`taskset -c 3`, nothing else on it), `bench/parse_validate.c` (10 rounds) and `bench/include_load.c` (40 rounds), release `libanvil.a`
 built from each commit, interleaved A/B/A2 with the order rotating and reversing every round (both orders), medians per round, geometric mean over the rounds.
-**Subject = this branch (`feat/FR-2612-anvl-api-005`, 762ce62f) vs baseline = main dc22ff8b: time ratio, lower is faster.** The control column is the baseline binary copied and run
+**Subject = this branch (`feat/FR-2612-anvl-api-005`, the tip of the commits listed in the ticket) vs baseline = main dc22ff8b: time ratio, lower is faster.** The control column is the baseline binary copied and run
 against itself (self vs self, same arms and order): it is the noise floor.
 
 | workload | subject vs baseline | [per-round min..max] | control: baseline vs itself |
