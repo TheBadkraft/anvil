@@ -75,7 +75,8 @@ static void probe(const char *id, const char *expect) {
 
 static void make_fixture(void) {
    char cmd[1024];
-   snprintf(dir, sizeof dir, "/tmp/anvl_spec_check_%d_XXXXXX", (int)getpid());
+   const char *base = getenv("TMPDIR");
+   snprintf(dir, sizeof dir, "%s/anvl_spec_check_%d_XXXXXX", base && *base ? base : "/tmp", (int)getpid());
    if (!mkdtemp(dir)) {
       dir[0] = '\0';
       return;
@@ -98,7 +99,7 @@ static void make_fixture(void) {
 
 static void drop_fixture(void) {
    char cmd[600];
-   if (dir[0] && strncmp(dir, "/tmp/anvl_spec_check_", 21) == 0) {
+   if (dir[0] && strstr(dir, "/anvl_spec_check_") != NULL) {
       snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
       sh(cmd, NULL, 0);
    }
@@ -285,6 +286,49 @@ static void test_spc08_a_failed_build_fails_and_cleans_up(void) {
    drop_fixture();
 }
 
+/* ---------------------------------------------------------------------- *
+ * SPC09 - an --area run against a spec with a catalogue is partial: the
+ * codes only the other areas cover are not "uncovered" for it
+ * ---------------------------------------------------------------------- */
+static void make_catalogue_fixture(void) {
+   char cmd[1024];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p %s/spec/probes/DOC", dir);
+   sh(cmd, NULL, 0);
+   put("spec/anvl-spec.md",
+       "# Spec\n\nStatus: main commit abc1234.\n\n<!-- catalogue-scope: 4000-4099 -->\n\n## 3. Words\n\nA word. [LEX-001, DOC-001]\n\n"
+       "## 12. Error codes\n\n| Code | Name | Condition |\n|---|---|---|\n| 4017 | ANVL_ERR_A | a |\n| 4018 | ANVL_ERR_B | b |\n");
+   put("src/include/anvil_error_codes.h", "ANVL_ERR_A = 4017,\nANVL_ERR_B = 4018,\n");
+   probe("LEX-001", "status error\ncode 4017\n");
+   put("spec/probes/DOC/DOC-001.anvl", "a;\n");
+   put("spec/probes/DOC/DOC-001.expect", "status error\ncode 4018\n");
+   put("dump",
+       "#!/bin/sh\necho 'anvil-dump format 1'\necho 'status error'\n"
+       "echo 'error code=4017 name=ANVL_ERR_A message=m line=1 column=1 '\n"
+       "echo 'error code=4018 name=ANVL_ERR_B message=m line=1 column=1 '\n");
+   snprintf(cmd, sizeof cmd,
+            "cd %s/src && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "git -c user.name=t -c user.email=t@example.invalid commit -q -m catalogue",
+            dir);
+   sh(cmd, NULL, 0);
+}
+
+static void test_spc09_area_run_with_a_catalogue_is_partial(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_catalogue_fixture();
+   int rc_all = run_current(out, sizeof out);
+   TestBit.is_true(rc_all == 0 && has(out, "CURRENT OK"), "the whole run of the fixture is CURRENT OK");
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current %s/spec --src %s/src --dump %s/dump --area LEX 2>&1", CHECKER, dir,
+            dir, dir);
+   int rc = sh(cmd, out, sizeof out);
+   TestBit.is_true(rc == 1, "a passing area run exits 1");
+   TestBit.is_true(!has(out, "CURRENT OK"), "an area run never prints CURRENT OK");
+   TestBit.is_true(!has(out, "CURRENT FAIL"), "the codes the other areas cover are not uncovered");
+   TestBit.is_true(has(out, "CURRENT PARTIAL"), "a passing area run prints CURRENT PARTIAL");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -294,5 +338,6 @@ int main(void) {
    TestBit.run_ex("SPC06_without_dump_it_builds_from_head_and_cleans_up", NULL, test_spc06_without_dump_it_builds_from_head_and_cleans_up, th);
    TestBit.run_ex("SPC07_area_never_prints_current_ok", NULL, test_spc07_area_never_prints_current_ok, th);
    TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
+   TestBit.run_ex("SPC09_area_run_with_a_catalogue_is_partial", NULL, test_spc09_area_run_with_a_catalogue_is_partial, th);
    return TestBit.report();
 }
