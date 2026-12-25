@@ -1182,9 +1182,30 @@ bool anvil_value_get_span(anvil_value val, size_t *out_offset, size_t *out_lengt
    return true;
 }
 
+// Offset, line and column of `p` in the text `data` names, written only on success (the three outs may be NULL).
+static bool locate_position(const char *data, const char *p, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   usize offset = 0, line = 0, column = 0;
+   if (!anvl_source_locate(data, p, &offset, &line, &column)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)offset;
+   }
+   if (out_line) {
+      *out_line = (size_t)line;
+   }
+   if (out_column) {
+      *out_column = (size_t)column;
+   }
+   return true;
+}
+
 bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
-   (void)val, (void)out_offset, (void)out_line, (void)out_column;
-   return false;
+   const char *start = NULL, *end = NULL;
+   if (!value_extent((anvl_value)val, &start, &end)) {
+      return false;
+   }
+   return locate_position(((anvl_value)val)->text.data, start, out_offset, out_line, out_column);
 }
 
 size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen) {

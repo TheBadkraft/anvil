@@ -115,7 +115,11 @@ static void source_dispose(anvl_source src) {
       return;
    }
 
-   Allocator.dispose(src->buffer.bucket);
+   if (src->buffer.bucket) { // the text sits behind its head (anvl_source_head)
+      anvl_source_head *head = anvl_source_head_of(src->buffer.bucket);
+      Allocator.dispose(head->lf);
+      Allocator.dispose(head);
+   }
    src->buffer.bucket = NULL;
    src->buffer.end = NULL;
    Allocator.dispose(src);
@@ -193,6 +197,7 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
    // allocate a new buffer for the source object
    void *bucket = NULL;
    void *end = NULL;
+   anvl_source_head *head = NULL;
 
    if (out_err_code) {
       *out_err_code = err_code;
@@ -207,11 +212,13 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
       goto error;
    }
 
-   bucket = Allocator.alloc(len + 1); // +1 for null terminator
-   if (!bucket) {
+   head = Allocator.alloc(ANVL_SOURCE_HEAD_SIZE + len + 1); // the head, the text, a null terminator
+   if (!head) {
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
+   *head = (anvl_source_head){.src = *out_src};
+   bucket = (char *)head + ANVL_SOURCE_HEAD_SIZE;
 
    memcpy(bucket, buffer, len);
    ((char *)bucket)[len] = '\0';
@@ -239,8 +246,8 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
    return ANVL_RES_OK;
 
 error:
-   if (bucket) {
-      Allocator.dispose(bucket); // Prevent leak if alloc succeeded but function failed
+   if (head) {
+      Allocator.dispose(head); // Prevent leak if alloc succeeded but function failed
    }
    if (out_err_code) {
       *out_err_code = err_code;
@@ -866,6 +873,51 @@ static bool source_is_keyword(anvl_slice slice) {
       }
    }
    return false;
+}
+
+// Builds the head's line index: the offset of every LF. Marked built (reserved) even for a text with no LF.
+static bool source_index_lines(anvl_source_head *head, const char *text, usize length) {
+   usize count = 0;
+   for (const char *at = text, *end = text + length; (at = memchr(at, '\n', (usize)(end - at))); at++) {
+      count++;
+   }
+   usize *lf = Allocator.alloc((count ? count : 1) * sizeof *lf);
+   if (!lf) {
+      return false;
+   }
+   usize n = 0;
+   for (const char *at = text, *end = text + length; (at = memchr(at, '\n', (usize)(end - at))); at++) {
+      lf[n++] = (usize)(at - text);
+   }
+   head->lf = lf;
+   head->lf_count = count;
+   head->reserved = 1;
+   return true;
+}
+
+bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *line, usize *column) {
+   if (!data || !p || p < data) {
+      return false;
+   }
+   anvl_source_head *head = anvl_source_head_of(data);
+   usize at = (usize)(p - data);
+   if (!head->src || (const char *)head->src->buffer.bucket != data || at > head->src->length ||
+       (!head->reserved && !source_index_lines(head, data, head->src->length))) {
+      return false;
+   }
+   usize lo = 0, hi = head->lf_count; // the LFs before `at`: the line is one more
+   while (lo < hi) {
+      usize mid = lo + (hi - lo) / 2;
+      if (head->lf[mid] < at) {
+         lo = mid + 1;
+      } else {
+         hi = mid;
+      }
+   }
+   *offset = at;
+   *line = lo + 1;
+   *column = at - (lo ? head->lf[lo - 1] + 1 : 0) + 1;
+   return true;
 }
 
 const anvl_source_i Source = {

@@ -59,6 +59,32 @@ struct anvl_source_t {
                           // lookup (BR-2610-anvl-registry-001).
 };
 
+/* The head in front of every source's text (FR-2612-anvl-api-005). A slice (`data`) is the address of the text, so
+ * this is how a node reaches its source without a pointer of its own: the source (hence its document and context)
+ * and the lazily built line index of the public position getters. 32 bytes keep the text 16-byte aligned. Only
+ * Source.from_buffer allocates the text, so a slice of any source reaches its head with anvl_source_head(). */
+typedef struct anvl_source_head_t {
+   anvl_source src;
+   usize *lf;       // byte offset of every LF in the text, ascending; NULL until a position is first asked for
+   usize lf_count;  // entries in lf
+   usize reserved;
+} anvl_source_head;
+#define ANVL_SOURCE_HEAD_SIZE ((usize)sizeof(anvl_source_head))
+
+static inline anvl_source_head *anvl_source_head_of(const char *data) {
+   return (anvl_source_head *)(void *)((char *)data - ANVL_SOURCE_HEAD_SIZE);
+}
+
+/**
+ * @brief Where a pointer into a source's text is: its byte offset and its 1-based line and column (bytes since the
+ * previous LF), counted exactly as the parser counts an error position.
+ * @param data The text a slice's `data` names (its first byte).
+ * @param p A pointer into that text, or one past its end.
+ * @details Builds the source's line index on the first call and keeps it until the source is disposed; later calls
+ * are a binary search. False (nothing written) when the text is not a source's or on allocation failure.
+ */
+bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *line, usize *column);
+
 /**
  * @name Source Interface
  * @brief Function pointers for source operations.
