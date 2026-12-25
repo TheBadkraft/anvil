@@ -120,6 +120,20 @@ anvil_err_code anvil_get_error(anvil_document doc);
 const char *anvil_get_version(void);
 
 /**
+ * @def ANVL_ABI_LEVEL
+ * The public-ABI level of the headers (and core) this was compiled from. A consumer records it at
+ * build time as the level it was built for, and checks it at run time against
+ * anvil_get_abi_level() and anvil_get_abi_level_min(). It lives in this header, which ships in the
+ * release package, and is bumped by hand with every ABI change (scripts/check-abi-level.sh fails
+ * when it is not).
+ * @def ANVL_ABI_LEVEL_MIN
+ * The oldest level a consumer may have been built for and still run on this core; see
+ * anvil_get_abi_level_min().
+ */
+#define ANVL_ABI_LEVEL 1
+#define ANVL_ABI_LEVEL_MIN 1
+
+/**
  * @brief The public-ABI level of this core (FR-2612-anvl-api-006).
  * @return ANVL_ABI_LEVEL: a number that rises by exactly 1 per merged change set that changes the
  * public ABI (an export, a public type, enum value or struct member, or documented behaviour a

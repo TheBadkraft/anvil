@@ -24,15 +24,7 @@
 #include <sigma/types.h>
 
 /* ----------------------------------------------------------------------- *
- * Public-ABI level (FR-2612-anvl-api-006). Bumped by hand, never by the   *
- * release script; scripts/check-abi-level.sh fails when the public ABI    *
- * changed and this did not. Rules: notes/abi-level.md                     *
- * ----------------------------------------------------------------------- */
-#define ANVL_ABI_LEVEL 1
-#define ANVL_ABI_LEVEL_MIN 1
-
-/* ----------------------------------------------------------------------- *
- * Versioning                                                             *
+ * Versioning                                                              *
  * Update this by script for each release                                  *
  * ----------------------------------------------------------------------- */
 #define ANVL_VERSION_MAJOR 0
