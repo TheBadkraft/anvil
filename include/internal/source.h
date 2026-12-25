@@ -86,6 +86,13 @@ static inline anvl_source_head *anvl_source_head_of(const char *data) {
 bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *line, usize *column);
 
 /**
+ * @brief The name of the document a source's text belongs to, as errors report it: "" for the root document of its
+ * context (and for a text with no registered document), otherwise the document's path as it was opened.
+ * @param data The text a slice's `data` names. The result lives as long as the document.
+ */
+const char *anvl_source_name(const char *data);
+
+/**
  * @name Source Interface
  * @brief Function pointers for source operations.
  * @details This structure defines the interface for source operations, including creation,

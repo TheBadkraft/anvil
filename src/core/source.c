@@ -920,6 +920,17 @@ bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *l
    return true;
 }
 
+const char *anvl_source_name(const char *data) {
+   anvl_source_head *head = data ? anvl_source_head_of(data) : NULL;
+   module_document doc = head && head->src && (const char *)head->src->buffer.bucket == data ? head->src->owner : NULL;
+   module_document root = NULL;
+   if (!doc || !doc->context || !doc->filepath || !doc->context->docs) {
+      return "";
+   }
+   List.get(doc->context->docs, 0, (object *)&root);
+   return doc == root ? "" : (const char *)doc->filepath;
+}
+
 const anvl_source_i Source = {
    // Management
    .create = source_create,

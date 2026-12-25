@@ -1208,9 +1208,14 @@ bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_l
    return locate_position(((anvl_value)val)->text.data, start, out_offset, out_line, out_column);
 }
 
+static size_t copy_source_name(const char *data, char *buf, size_t buflen) {
+   const char *name = anvl_source_name(data);
+   return copy_to_buffer(name, strlen(name), buf, buflen);
+}
+
 size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen) {
-   (void)val;
-   return copy_to_buffer("", 0, buf, buflen);
+   const char *start = NULL, *end = NULL;
+   return copy_source_name(value_extent((anvl_value)val, &start, &end) ? ((anvl_value)val)->text.data : NULL, buf, buflen);
 }
 
 bool anvil_value_get_target_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
@@ -1259,8 +1264,8 @@ bool anvil_statement_get_position(anvil_statement stmt, size_t *out_offset, size
 }
 
 size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen) {
-   (void)stmt;
-   return copy_to_buffer("", 0, buf, buflen);
+   const char *data = NULL, *start = NULL, *end = NULL;
+   return copy_source_name(statement_extent((anvl_statement)stmt, &data, &start, &end) ? data : NULL, buf, buflen);
 }
 
 // An attribute spans from its key through the end of its value (a flag: the key alone). The value slice already
@@ -1295,6 +1300,6 @@ bool anvil_attribute_get_position(anvil_attribute attr, size_t *out_offset, size
 }
 
 size_t anvil_attribute_get_source(anvil_attribute attr, char *buf, size_t buflen) {
-   (void)attr;
-   return copy_to_buffer("", 0, buf, buflen);
+   const char *end = NULL;
+   return copy_source_name(attribute_extent((anvl_attribute)attr, &end) ? ((anvl_attribute)attr)->key.data : NULL, buf, buflen);
 }
