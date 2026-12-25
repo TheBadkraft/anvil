@@ -2,10 +2,11 @@
 
 Part I: the core language.
 
-Status: verified against the reference parser at main commit b78a6256 on 2026-12-25: every
-probe passes and every error code in scope is covered (tools/spec_check.py, MATCH 100%). From the
-merge of this document onward it is the authority over the parser: changes are made here first,
-and a parser that disagrees with it has a bug.
+Status: Part I was verified against the reference parser at main commit b78a6256 on 2026-12-25:
+every probe passes and every error code in scope is covered (tools/spec_check.py, MATCH 100%).
+From the merge of this document onward, Part I is the authority over the parser for AML and AMP
+documents: changes are made here first, and a parser that disagrees with it has a bug. Part II,
+AnvilSchema and @[types] documents, is to follow. AnvilScript is outside this document.
 
 The syntax is defined by spec/grammar/anvl.ebnf, which this document cites and does not repeat.
 Bracketed IDs such as [LEX-004] name the conformance probes under spec/language/probes/.
@@ -33,7 +34,7 @@ The syntax is given by the grammar file `anvl.ebnf`. This document does not repe
 
 A conforming reader must accept every document this specification accepts and must produce the values it describes. It must refuse every document this specification refuses, with the error code and position stated here. [SRC-036, SRC-042]
 
-When a document has several faults, the reader reports one error. Within the text of one document it is the first fault met, reading from the start, and a fault in the header comes before any fault in the body. [SRC-079, SRC-080] Across a module the order is: the loading of included documents (6.3), then the bodies in load order (6.3), then the faults found when names are resolved, such as 4053 (4.4), 4050 to 4052 (9.7) and 4054 (10.4). [INC-028, INC-029, DOC-052]
+When a document has several faults, the reader reports one error. Within the text of one document it is the first fault met, reading from the start, and a fault in the header comes before any fault in the body. [SRC-079, SRC-080] Across a module the order is: the loading of included documents (6.3), then the bodies in load order (6.3), then the faults found when names are resolved, such as 4053 (4.4), 4020, 4050 to 4052 (9.6, 9.7) and 4054 (10.4). The order among the resolver errors is given in 9.8. [INC-028, INC-029, DOC-052]
 
 A reader built without AnvilScript refuses every ASL document with `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`, before it reads the body. A reader with AnvilScript is not required to do so. [SRC-047, SRC-050, SRC-064, SRC-081]
 
@@ -198,6 +199,8 @@ x := [0, 12, -7, 007, -0];
 
 The text of a number that does not fit its kind is still a number. Its `overflow` field is 1 and it has no value. An integer outside the range of a signed 64-bit integer overflows, and so does a float that is too large (`1e999`). The limits are 9223372036854775807 and -9223372036854775808 for integers. Reading such a document is not an error. [LEX-046, LEX-047, LEX-103]
 
+A float that is too small (`1e-999`) does not overflow: its `overflow` field is 0 and its value is 0. [LEX-121]
+
 A leading `+` is not part of a number. `+1` is `2003`, at the `+`. A `-` that is not followed by a digit is `2003` at the `-`; `-.5` and `-a` are the same. [LEX-003, LEX-048, LEX-049]
 
 A `.` that is not followed by a digit is `5009 ANVL_ERR_PARSER_INVALID_NUMBER` when what follows the `.` is a boundary or an exponent mark. An exponent mark here is `e` or `E` followed by a digit, a sign or a boundary. The error is reported at the first byte of the number, including a `-`. This covers `1.`, `1.}`, `5.e3`, `1.e`, `1.e+` and `-5.`, in a statement and in an array. When a letter follows the `e`, as in `1.ex`, the text is a bare word. [LEX-050, LEX-051, LEX-052, LEX-053, LEX-113, LEX-116, LEX-117, LEX-102]
@@ -308,7 +311,7 @@ o /*c*/ : /*d*/ b /*e*/ @[a] /*f*/ { /*g*/ a := 1; /*h*/ };
 ```
 [DOC-106]
 
-A top-level statement may have a base. The base is written after the name as `:` and a second name. A base is allowed on the assign form with an object value and on the block form. The attribute block, when present, comes after the base. A base on an assign statement whose value is not an object is `4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT`, reported at the first byte of the value. What the base means is section 9. [DOC-012, DOC-013, DOC-014, DOC-015, DOC-108]
+A top-level statement may have a base. The base is written after the name as `:` and a second name. A base is allowed on the assign form with an object value and on the block form. The attribute block, when present, comes after the base. A base on an assign statement whose value is not an object is `4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT`, reported at the first byte of the value (9.6). What the base means is section 9. [DOC-012, DOC-013, DOC-014, DOC-015, DOC-108]
 
 ```anvl
 b := { k := 1; };
@@ -402,7 +405,7 @@ The bytes that give 4017 include:
 - a carriage return; [DOC-062]
 - a comment, block or line; [DOC-056, DOC-057]
 - a `}` that closes the enclosing object, or a `}` at top level; [DOC-058, DOC-059, DOC-095]
-- a `,`, including a `,` between two nested statements (but a `,` that is followed only by blanks and line breaks and then the closing `}` of an object is `3004 ANVL_ERR_PARSER_TRAILING_COMMA_IN_OBJECT`, reported at the `,`; section 8); [DOC-064, DOC-065, DOC-111]
+- a `,` after a value, as in `{a := 1, b := 2;}`, is `4017`, reported at the `,`; the one exception is a `,` that is followed only by blanks and line breaks and then the closing `}` of an object, which is `3004 ANVL_ERR_PARSER_TRAILING_COMMA_IN_OBJECT`, reported at the `,` (section 8). A `,` after a `;`, where a nested statement should start, is not this error: it is `3001`, as in `{a := 1;, b := 2;}`, or `3004` when only blanks and line breaks and then `}` follow it (8.4); [DOC-064, DOC-065, DOC-111, VAL-049, VAL-045]
 - another token glued to or following the value, such as `=` or a second value; [DOC-060, DOC-061]
 - the start of the next statement when the `;` is missing. [DOC-069]
 
@@ -659,6 +662,8 @@ include "a.anvl";
 
 The word `include` is read as a declaration only at the start of the header. A name that merely starts with it, such as `includes`, is a statement name. `include` used as a name is covered in 4.3. [DOC-021, DOC-036]
 
+The path is the raw bytes up to the next double quote. It has no escapes: a backslash is an ordinary byte and does not protect a quote, so `include "a\"b.anvl";` ends the path at the second quote and the `b` after it is `3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN`, reported at the `b`. [INC-062]
+
 A declaration whose path does not start with a double quote is `3100 ANVL_ERR_PARSER_UNEXPECTED_TOKEN`, reported at the byte after the word `include` and its blanks. A single quote does not start a path. [INC-024, INC-025, INC-053]
 
 A declaration with no `;` after the path is `3100`, reported at the first byte after the path and its blanks; at the end of the document the position is the end. [INC-023, INC-054]
@@ -708,7 +713,7 @@ include "main.anvl";
 
 ### 6.5 Missing files and where errors are reported
 
-An include whose file cannot be found is `4204`. [INC-004, INC-012]
+An include whose file cannot be found is `4204`. [INC-004, INC-012] A file that exists but cannot be read (permissions) is also `4204` (not probed: file permissions cannot be kept in the probe tree).
 
 The loading errors (4204, 4206 and 9002) are reported at the word `include` of the document that holds the declaration, and the error names that document as its source. For an include in the root, the source is the root. For an include in an included document, the source is that document and the position is in that document. [INC-012, INC-013, INC-009, INC-010, INC-011, INC-017, INC-051]
 
@@ -1057,13 +1062,13 @@ A statement inside an object must not have a base. It is reported as `4022 ANVL_
 
 `4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` has two triggers.
 
-1. The based statement itself is not an object. After `b : a :=` the value must be an object written as `{ ... }`. A number, an array or a reference there is reported at the first byte of that value, as a syntax error (category `ANVIL_ERR_SYNTAX`). [INH-009, INH-024, INH-025]
+1. The based statement itself is not an object. After `b : a :=` the value must be an object written as `{ ... }`. Anything that is not an object there (a number, an array, a reference, a bare word) is reported at the first byte of that value, as a syntax error (category `ANVIL_ERR_SYNTAX`). [INH-009, INH-024, INH-025, INH-037]
 
    ```anvl
    y : b := 1;
    ```
 
-2. The base names a statement whose value is a number, a string or an array. It is reported at the first byte of the base name, as a resolve error (category `ANVIL_ERR_RESOLVE`). [INH-010, INH-029, INH-031]
+2. The base names a statement whose value is anything that is not an object: a number, a string, an array, a tuple, `true`, `null` or a bare word. It is reported at the first byte of the base name, as a resolve error (category `ANVIL_ERR_RESOLVE`). [INH-010, INH-029, INH-031, INH-033, INH-034, INH-035, INH-036]
 
    ```anvl
    a := 1;
@@ -1088,6 +1093,17 @@ b : a := { y := 2; };
 ```
 
 [INH-017]
+
+### 9.8 Order of resolver errors
+
+When a module has several of the errors 4020 (second trigger), 4050, 4051, 4052, 4053 and 4054, the reader reports one of them. The rule has four steps, taken in this order; the first step that finds a fault decides.
+
+1. Duplicate top-level names (4053) are found first, over the whole module. A duplicate is reported before any base error, base cycle or reference cycle. [INH-038, INH-039, INH-040, INH-041, INH-042]
+2. Then each based statement is checked, in text order (the root document and its included documents in load order, 6.3). A base that names no statement is 4051, a base that names a block-form statement is 4052, and a base that names a statement whose value is not an object is 4020. The first based statement that fails decides; the three errors have no order among themselves other than the text order of the based statements. [INH-043, INH-044, INH-045, INH-046, INH-047, INH-048]
+3. Then, only when every base passed step 2, base cycles (4050) are found. A base cycle that comes earlier in the text than a statement with a bad base does not change this: the bad base is reported. [INH-049, INH-050, INH-051]
+4. Last, reference cycles (4054, 10.4), only when steps 1 to 3 found nothing. A base cycle is reported before a reference cycle, wherever each stands in the text. [INH-052, INH-053, INH-054, INH-055, INH-056]
+
+The first trigger of 4020 (9.6) is found while the document is read, so it comes before all of the above. [INH-057]
 
 ## 10. References
 
@@ -1143,7 +1159,7 @@ A top-level statement that refers to itself, and two top-level statements that r
 
 ### 10.4 Reference cycles
 
-`4054 ANVL_ERR_RESOLVER_REFERENCE_CYCLE`: a reference leads back to an object or array value that contains the reference. It is reported at the `$` of a reference on the cycle, at any depth in the value. [REF-016, REF-018, REF-037]
+`4054 ANVL_ERR_RESOLVER_REFERENCE_CYCLE`: a reference leads back to an object, array or tuple value that contains the reference. It is reported at the `$` of a reference on the cycle, at any depth in the value. [REF-016, REF-018, REF-037, REF-038] When a module also has other resolver errors, the order is given in 9.8.
 
 When the cycle runs through several references, the error is at the first of them in the text. A reference that is the whole value of a top-level statement is not one of them: in `a := $b; b := [ $c ]; c := { y := $a; };` the error is at the `$c`. [REF-017, REF-036]
 
@@ -1209,7 +1225,7 @@ At L3 the kind or the meaning differs. Only the author may choose such a rewrite
 
 A bare word and the same text in quotes have different kinds: `abc` is of type `BARE`, `"abc"` is of type `STRING`. They are L3-different. [EQV-004, EQV-005]
 
-A quoted number is a string, not a number: `"1"` is `STRING`, `1` is `NUMERIC`. [EQV-006, EQV-007]
+A quoted number is a string, not a number: `"1"` is `STRING` [EQV-007], and `1` is `NUMERIC` [EQV-006].
 
 An array and a tuple with the same elements differ in type: `[1,2]` is `ARRAY`, `(1,2)` is `TUPLE`. [EQV-012, EQV-013]
 
@@ -1257,7 +1273,7 @@ of further probes.
 | 3014 | ANVL_ERR_PARSER_MISSING_COMMA_IN_ATTRIBUTES | Two attribute keys in a block with no comma between them, when the first is a flag (after a value the next key is part of the value). | 5 | [ATT-033, ATT-034, ATT-076, ATT-107] | tested |
 | 3015 | ANVL_ERR_PARSER_UNEXPECTED_MODULE_ATTRIBUTES | In AML, a module attribute block where a statement should start, after the first statement (AMP gives 2001). | 4, 5, 7 | [AMP-031, ATT-079, ATT-080, ATT-081] +1 | tested |
 | 3016 | ANVL_ERR_PARSER_EXPECTED_COLON | Reserved: declared and never reported. |  |  | untestable (reserved) |
-| 3100 | ANVL_ERR_PARSER_UNEXPECTED_TOKEN | A token that no rule allows at this point: a malformed include declaration, an unclosed attribute block, a byte after an attribute key that no rule allows, input left over after a fragment, and the constructs AMP refuses. | 4, 5, 6, 7, 8 | [AMP-007, AMP-008, AMP-009, AMP-010] +27 | tested |
+| 3100 | ANVL_ERR_PARSER_UNEXPECTED_TOKEN | A token that no rule allows at this point: a malformed include declaration, an unclosed attribute block, a byte after an attribute key that no rule allows, input left over after a fragment, and the constructs AMP refuses. | 4, 5, 6, 7, 8 | [AMP-007, AMP-008, AMP-009, AMP-010] +28 | tested |
 | 4001 | ANVL_ERR_PARSER_DUPLICATE_FIELD_IN_OBJECT | Two statements in one object body (any depth) have the same name. | 4 | [DOC-043, DOC-044, DOC-045, DOC-046] +2 | tested |
 | 4002 | ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT | A statement inside an object starts with a digit, a string, `-`, `#`, `!`, `.`, `$` or `@[`. | 4, 5, 8 | [ATT-063, VAL-056, VAL-057, VAL-058] +5 | tested |
 | 4003 | ANVL_ERR_PARSER_IDENTIFIER_IS_KEYWORD | A statement name, a nested statement name or a base is one of the six keywords; at top level `include` gives 3100 or 4201 instead (AML). | 3, 4, 7 | [AMP-006, AMP-039, AMP-046, DOC-028] +22 | tested |
@@ -1277,15 +1293,15 @@ of further probes.
 | 4017 | ANVL_ERR_PARSER_UNTERMINATED_STATEMENT | After the value of a statement, at any depth (including the closing `}` of a block statement or an object value), the next byte after spaces and tabs is not `;`. | 2, 3, 4, 8 | [DOC-053, DOC-054, DOC-055, DOC-056] +36 | tested |
 | 4018 | ANVL_ERR_PARSER_VALUE_IS_KEYWORD | A bare value is exactly the word `include`, `import` or `vars`. | 3 | [LEX-017, LEX-018, LEX-019, LEX-106] | tested |
 | 4019 | ANVL_ERR_PARSER_INVALID_BLOB_TAG | An `@` where a value starts is followed by a byte that cannot start a tag and is not `#`. | 3 | [LEX-067, LEX-068, LEX-069, LEX-070] +1 | tested |
-| 4020 | ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT | A based statement's value is not an object written in braces, or its base names a statement whose value is not an object. | 4, 9 | [DOC-108, INH-009, INH-010, INH-011] +4 | tested |
+| 4020 | ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT | The value of a based statement is anything but an object written in braces, or its base names a statement whose value is not an object (a number, string, array, tuple, `true`, `null`, a bare word, a reference). | 1, 4, 9 | [DOC-108, INH-009, INH-010, INH-011] +14 | tested |
 | 4021 | ANVL_ERR_PARSER_INVALID_BARE_LITERAL | A bare word is immediately followed by `@` or a backtick. | 3 | [LEX-015, LEX-016] | tested |
 | 4022 | ANVL_ERR_PARSER_NESTED_BASE | A statement nested in an object has a base, in the assign or the block form. | 4, 9 | [DOC-097, DOC-116, INH-012, INH-013] +1 | tested |
 | 4023 | ANVL_ERR_PARSER_NESTING_TOO_DEEP | Arrays, tuples and objects nest deeper than 256 levels. | 8 | [VAL-067, VAL-069, VAL-071, VAL-073] +3 | tested |
-| 4050 | ANVL_ERR_RESOLVER_CYCLE_DETECTED | The bases form a cycle, including a statement that names itself as its base. | 1, 9 | [INH-014, INH-015, INH-028] | tested |
-| 4051 | ANVL_ERR_RESOLVER_MISSING_BASE | A statement's base names no top-level statement. | 9 | [INH-016, INH-020, INH-023] | tested |
-| 4052 | ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS | A base names a block-form (anonymous) statement. | 9 | [INH-017, INH-018, INH-019] | tested |
-| 4053 | ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER | Two top-level statements, in one document or across includes, have the same name. | 1, 4, 6, 7 | [AMP-037, DOC-050, DOC-051, DOC-121] +5 | tested |
-| 4054 | ANVL_ERR_RESOLVER_REFERENCE_CYCLE | A `$` reference leads back to an object or array value that contains the reference. A cycle made only of top-level references (`a := $b; b := $a;`) is not an error. | 1, 10 | [REF-016, REF-017, REF-018, REF-035] +2 | tested |
+| 4050 | ANVL_ERR_RESOLVER_CYCLE_DETECTED | The bases form a cycle, including a statement that names itself as its base. | 1, 9 | [INH-014, INH-015, INH-028, INH-052] +1 | tested |
+| 4051 | ANVL_ERR_RESOLVER_MISSING_BASE | A statement's base names no top-level statement. | 9 | [INH-016, INH-020, INH-023, INH-043] +3 | tested |
+| 4052 | ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS | A base names a block-form (anonymous) statement. | 9 | [INH-017, INH-018, INH-019, INH-045] +3 | tested |
+| 4053 | ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER | Two top-level statements, in one document or across includes, have the same name. | 1, 4, 6, 7, 9 | [AMP-037, DOC-050, DOC-051, DOC-121] +10 | tested |
+| 4054 | ANVL_ERR_RESOLVER_REFERENCE_CYCLE | A `$` reference leads back to an object, array or tuple value that contains the reference. A cycle made only of top-level references (`a := $b; b := $a;`) is not an error. | 1, 9, 10 | [REF-016, REF-017, REF-018, REF-035] +3 | tested |
 | 4055 | ANVL_ERR_RESOLVER_EXPANSION_LIMIT | When the loader sets an expansion limit: the document, with every reference expanded, has more value nodes than the limit allows. | 10 | [REF-019, REF-021, REF-028, REF-029] +3 | tested |
 | 4101 | ANVL_ERR_VARS_BLOCK_ALREADY_DEFINED | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4102 | ANVL_ERR_VARS_NOT_FIRST | Reserved: declared and never reported. |  |  | untestable (reserved) |
@@ -1295,7 +1311,7 @@ of further probes.
 | 4201 | ANVL_ERR_INCLUDE_NOT_FIRST | An include declaration after a module attribute block or after the first statement, or in AML `include` as a statement name after the first statement. | 4, 5, 6, 7 | [AMP-030, ATT-087, DOC-035, INC-027] | tested |
 | 4202 | ANVL_ERR_INCLUDE_AMP_FORBIDDEN | An `include` declaration in the header of an AMP document. | 7 | [AMP-004, AMP-005, INC-046] | tested |
 | 4203 | ANVL_ERR_INCLUDE_DUPLICATE_ALIAS | Reserved: declared and never reported. |  |  | untestable (reserved) |
-| 4204 | ANVL_ERR_INCLUDE_FILE_NOT_FOUND | An include names a file that does not exist, a directory, or an empty path. | 4, 6 | [DOC-103, DOC-120, INC-004, INC-012] +8 | tested |
+| 4204 | ANVL_ERR_INCLUDE_FILE_NOT_FOUND | An include names a file that does not exist, a directory, an empty path, or a file that cannot be read. | 4, 6 | [DOC-103, DOC-120, INC-004, INC-012] +8 | tested |
 | 4206 | ANVL_ERR_INCLUDE_CYCLIC | Includes lead back to a file that is still being loaded. | 6 | [INC-009, INC-010, INC-011, INC-056] | tested |
 | 4305 | ANVL_ERR_IMPORT_MODULE_NOT_FOUND | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4306 | ANVL_ERR_IMPORT_IN_AMP | Reserved: declared and never reported. |  |  | untestable (reserved) |
@@ -1318,4 +1334,43 @@ of further probes.
 | 5015 | ANVL_ERR_PARSER_BLOB_COUNT_PAST_END | A counted blob has fewer than count+1 bytes after the opening backtick. | 3 | [LEX-087, LEX-108] | tested |
 | 5016 | ANVL_ERR_PARSER_BLOB_COUNT_MISMATCH | The byte after the payload of a counted blob is not a backtick. | 3 | [LEX-088, LEX-089] | tested |
 | 9002 | ANVL_ERR_INVALID_ARGUMENT | An include's joined path is 1024 bytes or more. | 6 | [INC-017, INC-019, INC-049, INC-051] +1 | tested |
+
+## Appendix A. Grammar
+
+The syntax of Part I is defined by spec/grammar/anvl.ebnf, which is normative for syntax. This
+document adds the error codes, their positions and the meaning of what is read. The table lists,
+for each section, the productions and constraints of anvl.ebnf that the section cites.
+
+| Section | Productions | Constraints |
+|---|---|---|
+| 1. Scope and conformance | `bare-word` | C14 |
+| 2. Source text and dialects |  | C13, C14 |
+| 3. Lexical elements | `bare-word`, `blob`, `number`, `reserved`, `scalar`, `string` | C18 |
+| 4. Documents and statements | `body`, `header`, `nested-statement`, `tail`, `top-statement` | C05, C10, C11, C12, C13, C14, C33, C34 |
+| 5. Attributes | `attr-block`, `attr-key`, `attr-raw`, `attribute` | C07, C08 |
+| 6. Includes | `include-decl` | C05, C06 |
+| 7. The AMP dialect |  | C26 |
+| 8. Values and collections | `array`, `fragment`, `object-body`, `object-value`, `tuple`, `value` | C14, C15, C16, C17, C33, C39 |
+| 9. Inheritance | `base-clause`, `based-tail`, `top-statement` | C12 |
+| 10. References | `varref` | C23 |
+| 11. Equivalence and canonical form |  | C40 |
+
+## Appendix B. Probe index
+
+The probes are under spec/language/probes/, one folder per area. The probe format is defined in
+the docstring of spec/language/tools/spec_check.py. The table gives, for each area, the sections
+whose sentences cite its probes, the number of probes and the first and last ID (numbers may skip).
+
+| Area | Cited in sections | Probes | IDs |
+|---|---|---|---|
+| AMP | 7 | 47 | AMP-001 to AMP-047 |
+| ATT | 4, 5, 6, 10 | 116 | ATT-001 to ATT-116 |
+| DOC | 1, 4, 5, 6 | 120 | DOC-001 to DOC-122 |
+| EQV | 11 | 18 | EQV-001 to EQV-018 |
+| INC | 1, 4, 6, 7, 8 | 62 | INC-001 to INC-062 |
+| INH | 9, 11 | 57 | INH-001 to INH-057 |
+| LEX | 1, 2, 3, 5 | 120 | LEX-001 to LEX-121 |
+| REF | 10 | 38 | REF-001 to REF-038 |
+| SRC | 1, 2, 3, 4 | 91 | SRC-001 to SRC-091 |
+| VAL | 4, 8, 10 | 114 | VAL-001 to VAL-114 |
 

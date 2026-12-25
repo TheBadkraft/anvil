@@ -1,0 +1,4 @@
+status error
+code 4052
+name ANVL_ERR_CANNOT_INHERIT_FROM_ANONYMOUS
+at 0:0

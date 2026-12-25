@@ -80,6 +80,8 @@ vgcore.*
 
 # Temp / scratch files
 *.txt
+# the specification probes are data, whatever their extension (FR-2612-anvl-spec-001)
+!spec/language/probes/**
 debug_parser.c
 diagnose_tests.c
 

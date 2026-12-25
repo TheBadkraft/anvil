@@ -23,9 +23,14 @@ from the repository root:
     make anvil-dump
     python3 spec/language/tools/spec_check.py spec/language build/tools/anvil-dump --src . --pin <commit>
 
-The run ends in `MATCH 100%` (exit 0) only when every probe passes, no citation is missing, every
-catalogue code is covered, and every header code in the catalogue scope is in the catalogue.
-`--src` is required for that claim. `--area LEX` runs one area; `-v` lists every pass.
+The run ends in `MATCH 100%` (exit 0) only when every probe passes, no citation is missing, no
+probe is uncited, every catalogue code is covered or marked untestable, the catalogue agrees with
+`include/anvil_error_codes.h` for every code in the catalogue scope, and the pin holds: `--pin`
+is the commit named in the specification's status line, and `--src` is a git checkout at that
+commit, or at a commit whose reader sources (`src/`, `include/`, `tools/`, `Makefile`) are
+identical to it. `--src` and `--pin` are required for that claim. `--area LEX` runs one area
+and never claims a match; `-v` lists every pass. The run prints the dump-format version and the
+SHA-256 of the `anvil-dump` binary it used.
 
 The probe files are byte-exact (`.gitattributes`: `-text`). INC-003 includes `/dev/null`, so the
 probes assume a POSIX system.

@@ -34,11 +34,20 @@ blanked; `path="./x"` becomes `path="x"`. Value/structure lines remain, so input
 only in layout (spacing, comments, quoting) compare equal. A probe that itself passes
 `args --identity` keeps its id=N fields, so identity-equivalence can be compared the same way.
 
+MATCH. A run ends in `MATCH 100%` only when every probe passes, no citation is missing, no probe
+is uncited, every catalogue code is covered or untestable, the catalogue agrees with the header,
+and the pin holds: --src and --pin are given, --pin names the commit in the spec's status line
+("main commit <hex>"), and --src is a git checkout whose HEAD is that commit, or a commit whose
+reader sources (src/, include/, tools/, Makefile) are identical to it. A run with --area never
+claims a match. anvil-dump reports no build commit; the run prints its dump-format version and the
+binary's SHA-256, so a report names the reader it used.
+
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
 last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
 `<!-- catalogue-scope: 2000-4499,5000-5099 -->` limits the header-completeness check.
 """
+import hashlib
 import os
 import re
 import subprocess
@@ -216,6 +225,43 @@ def read_spec(spec_path):
     return cites, scope, cat
 
 
+READER_PATHS = ["src", "include", "tools", "Makefile"]
+
+
+def git(src, *args):
+    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def check_pin(src, pin, spec_text):
+    """Returns a list of error strings; empty means the pin holds."""
+    errs = []
+    m = re.search(r"main\s+commit\s+([0-9a-f]{7,40})", spec_text)
+    spec_pin = m.group(1) if m else None
+    if not spec_pin:
+        errs.append("the spec's status line names no 'main commit <hex>'")
+    if pin == "(none)":
+        return errs + ["--pin is required for a match"]
+    if spec_pin and not (pin.startswith(spec_pin) or spec_pin.startswith(pin)):
+        errs.append("--pin %s is not the spec's commit %s" % (pin, spec_pin))
+    head = git(src, "rev-parse", "HEAD")
+    full = git(src, "rev-parse", "--verify", "--quiet", pin + "^{commit}")
+    if head is None:
+        errs.append("--src %s is not a git checkout" % src)
+    elif full is None:
+        errs.append("--pin %s is not a commit in --src" % pin)
+    elif head == full:
+        print("pin: --src HEAD is %s" % full[:12])
+    else:
+        diff = git(src, "diff", "--name-only", full, head, "--", *READER_PATHS)
+        if diff is None or diff:
+            errs.append("--src HEAD %s differs from the pin in reader sources: %s"
+                        % (head[:12], " ".join((diff or "(git diff failed)").split()[:8])))
+        else:
+            print("pin: --src HEAD %s has the reader sources of %s" % (head[:12], full[:12]))
+    return errs
+
+
 def read_header(src):
     path = os.path.join(src, "include", "anvil_error_codes.h")
     codes = {}
@@ -231,6 +277,11 @@ def main():
         usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
     dump = os.path.abspath(dump)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
+    with open(dump, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    first = subprocess.run([dump, "-"], input=b"", capture_output=True).stdout
+    first = first.decode("utf-8", "replace").split("\n")[0] or "(no version line)"
+    print("anvil-dump: %s, sha256 %s" % (first, digest))
 
     probes = find_probes(os.path.join(spec_dir, "probes"), opts["area"])
     exps = {pid: parse_expect(p["expect"]) for pid, p in probes.items()}
@@ -279,7 +330,7 @@ def main():
     for c in missing:
         print("ERROR cited probe does not exist: %s" % c)
     for u in uncited:
-        print("warning: probe never cited: %s" % u)
+        print("ERROR probe never cited: %s" % u)
 
     expected_codes = {int(ex["code"]) for ex in exps.values()
                       if ex.get("status") == "error" and ex.get("code", "").isdigit()}
@@ -328,10 +379,18 @@ def main():
           "catalogue codes %d covered %d untestable %d uncovered %d; header-only %d"
           % (len(probes), npass, nfail, len(missing), len(uncited), len(cat), len(covered),
              len(untest), len(uncovered), len(header_only)))
-    ok = nfail == 0 and not missing and not uncovered and not header_only and not cat_bad
-    if ok and not opts["src"]:
-        print("no MATCH claim: the header check needs --src <parser source root>")
+    ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
+    if ok and opts["area"]:
+        print("no MATCH claim: --area runs part of the probes")
         ok = False
+    if ok and not opts["src"]:
+        print("no MATCH claim: the header and pin checks need --src <parser source root>")
+        ok = False
+    if ok:
+        pin_errs = check_pin(opts["src"], opts["pin"], open(spec_path, encoding="utf-8").read())
+        for e in pin_errs:
+            print("ERROR pin: " + e)
+        ok = not pin_errs
     if ok:
         print("MATCH 100%")
     sys.exit(0 if ok else 1)
