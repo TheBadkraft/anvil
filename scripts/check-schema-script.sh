@@ -7,7 +7,7 @@ dump=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root/test/infra/schema-script" || exit 2
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 n=0; bad=0
 fail() { echo "FAIL $1: $2"; bad=$((bad + 1)); }
 for s in *.sscript; do

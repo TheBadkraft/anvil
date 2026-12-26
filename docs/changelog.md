@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An INT or TERM now stops the gate scripts (BR-2612-anvl-tooling-019; tooling only, no product code).**
+  Twelve `scripts/check-*.sh` gates set one trap for `EXIT INT TERM` that removed the temp dir and did not exit, so an interrupted run carried on and reported every later input as failed (`check-dump-valgrind.sh`: 3282 of 5019), and an interrupted `check-walk-corpus.sh` could end with OK and exit 0. Cleanup now runs on `EXIT` only, and INT and TERM exit with 130 and 143. A signal sent to the shell alone takes effect when the running command returns; no further input is started. `check-drift-tables.sh` also removes its `.old` and `.new` scratch files. The scripts are the builder (script, gen, round-trip), writer (script, gen, round-trip), schema (script, gen), conformance, walk-corpus, drift-tables and dump-valgrind checks. Tests SIG01 to SIG12 in `test/unit/test_script_traps.c`.
+
 - **check-tdd: an ordinary GREEN's 150-line limit weighs lines as the `[enabling]` limit does (BR-2612-anvl-tooling-010; tooling only, owner ruling 2026-12-22).**
   The limit read `git --numstat`, which counts LF-terminated lines only: 400 statements separated by bare CRs counted 2 lines, and 400 statements on one long LF line counted 3, while the same statements on 400 LF lines failed. Each changed product line now counts max(1, ceil(characters / 120)) and a bare CR is a line break (CRLF is one), read by the same byte reader as `[enabling]` (whose behaviour is unchanged). The limit still counts only the adapter's product lines. A binary product file weighs 0, as before. `--max-green-lines` help and STANDARDS section 3 say so.
 

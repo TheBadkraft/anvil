@@ -8,7 +8,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root/conformance/cases" || exit 2
 if [ $# -eq 0 ]; then set -- $(find . -type f ! -name '*.dump' | sed 's|^\./||' | sort); fi
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 n=0; bad=0
 for input in "$@"; do
    opts=$(conformance_opts "$input")

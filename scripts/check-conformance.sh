@@ -17,7 +17,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 . "$root/scripts/conformance-opts.sh"
 cd "$root/conformance/cases" || exit 2
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 total=0; bad=0; changed=0
 
 # the fixtures are seeded verbatim from test/fixtures and must stay identical to it
