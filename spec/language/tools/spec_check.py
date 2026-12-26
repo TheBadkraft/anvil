@@ -346,10 +346,21 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def find_spec(spec_dir):
+    """The spec dir's one *-spec.md; none, or more than one, is a usage error naming what was found."""
+    names = sorted(n for n in os.listdir(spec_dir)
+                   if n.endswith("-spec.md") and os.path.isfile(os.path.join(spec_dir, n)))
+    if not names:
+        usage("spec dir %s holds no *-spec.md" % spec_dir)
+    if len(names) > 1:
+        usage("spec dir %s holds more than one *-spec.md: %s" % (spec_dir, ", ".join(names)))
+    return os.path.join(spec_dir, names[0])
+
+
 def run(spec_dir, dump, opts):
-    spec_path = os.path.join(spec_dir, "anvl-spec.md")
-    if not os.path.isfile(spec_path) or not os.access(dump, os.X_OK):
+    if not os.path.isdir(spec_dir) or not os.access(dump, os.X_OK):
         usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
+    spec_path = find_spec(spec_dir)
     dump = os.path.abspath(dump)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
     with open(dump, "rb") as f:
