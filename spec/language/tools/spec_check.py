@@ -49,9 +49,11 @@ in the built tree; default build/tools/anvil-dump; a given --dump wins) and `hea
 addition to include/anvil_error_codes.h; one code number with two names across the headers fails the run). Refused with
 exit 2, naming check.conf and the line: an unknown key, a key without a value, a second target or tool, another target
 word, and a tool or header path that is absolute, holds `..`, or (with --src) resolves outside --src, and (with --src) a
-header that is missing, not a regular file or not UTF-8, all before any build; also a check.conf that is not a regular
-file or cannot be read. --check-current includes the header files of check.conf in its dirty check. A dump tool that is
-not a regular, executable file (from check.conf or --dump) is refused with exit 2.
+header path that goes through a symlink or a header that is missing, not a regular file or not UTF-8, all before any
+build; also a check.conf that is a symlink, is not a regular file or cannot be read. --check-current includes the header
+files of check.conf in its dirty check, and refuses one that git does not track, as it refuses an untracked check.conf
+in a spec dir inside --src. A dump tool that is not a regular, executable file (from check.conf or --dump) is refused
+with exit 2.
 
 CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
@@ -151,14 +153,23 @@ def header_fault(src, rel):
     return None
 
 
-def read_conf(spec_dir, src):
+def untracked(src, rel):
+    """True when git does not track the file rel of src: the dirty check never sees an ignored one."""
+    return git(src, "ls-files", "--error-unmatch", "--", ":(literal)" + rel) is None
+
+
+def read_conf(spec_dir, src, current):
     """The settings of <spec dir>/check.conf over CONF_DEFAULTS; anything wrong in the file is a usage error."""
     conf = dict(CONF_DEFAULTS)
     path = os.path.join(spec_dir, "check.conf")
     if not os.path.lexists(path):
         return conf
-    if not os.path.isfile(path):
+    if os.path.islink(path) or not os.path.isfile(path):
         usage("%s: not a regular file" % path)
+    if current:
+        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(src))
+        if rel.split(os.sep)[0] != os.pardir and untracked(src, rel):
+            usage("%s: not tracked in --src" % path)
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")
@@ -189,9 +200,15 @@ def read_conf(spec_dir, src):
         if leaves_src(value, src):
             usage(at + "%s path %s leaves --src" % (key, value))
         if key == "header" and src:
+            # git sees a symlink, not what is read through it: neither the dirty nor the tracked check would hold
+            root = os.path.realpath(src)
+            if os.path.realpath(os.path.join(root, value)) != os.path.normpath(os.path.join(root, value)):
+                usage(at + "header path %s goes through a symlink" % value)
             fault = header_fault(src, value)
             if fault:
                 usage(at + "header %s %s" % (value, fault))
+            if current and untracked(src, value):
+                usage(at + "header %s is not tracked in --src" % value)
         conf[key] = value if key == "tool" else conf[key] + (value,)
     return conf
 
@@ -436,7 +453,8 @@ def main():
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))  # so the finally below runs on SIGTERM
     try:
         # read before the dirty check and the build; run() refuses a spec dir that is no directory
-        conf = read_conf(spec_dir, opts["src"]) if os.path.isdir(spec_dir) else dict(CONF_DEFAULTS)
+        current = bool(opts["check-current"])
+        conf = read_conf(spec_dir, opts["src"], current) if os.path.isdir(spec_dir) else dict(CONF_DEFAULTS)
         if opts["check-current"]:
             paths = list(CURRENT_PATHS)
             spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
