@@ -58,23 +58,31 @@ per line; blank lines and lines starting with `#` are ignored:
     header src/asl/include/anvil_asl.h
 
 - `target`: the make arguments of the `--check-current` build, default `anvil-dump WITH_ASL=0`. Each word is a make
-  target or `NAME=value` (the value limited to letters, digits and `_./+-`, because make expands `$(...)` in a
-  command-line value); at least one word is a target.
+  target or a feature switch `WITH_<NAME>=0` or `=1`; at least one word is a target. No other make variable is taken:
+  building a dump tool needs none, and `SHELL`, `CC` or a source directory would run or compile something else.
 - `tool`: the dump tool's path in the built tree, default `build/tools/anvil-dump`. A `--dump` given on the command
   line wins.
 - `header`: repeatable; a header read in addition to `include/anvil_error_codes.h` (always read) for the catalogue and
   header comparison. One code number with two names across the headers fails the run. Under `--check-current` the
-  named headers are part of the dirty check.
+  named headers are part of the dirty check. With `--src` each named header must exist, be a regular file and be UTF-8;
+  under `--check-current` git must also track it, because the dirty check never sees an ignored file. With `--src` a
+  header path may not go through a symlink, at any component: git would check the link, not the file that is read.
 
-The checker refuses, with exit 2 and the file and line named, an unknown key, a key with no value, a second `target`
-or `tool`, any other `target` word, and a `tool` or `header` path that is absolute, holds `..`, or (with `--src`)
-resolves outside `--src`; also a `check.conf` that is not a regular file or is not UTF-8. A dump tool that is not a
-regular file is refused like one that is not executable.
+The checker refuses, with exit 2 and before any build:
 
-Known limits: a `header` that is a symlink to another file inside `--src` is dirty-checked at the link only; a symlink
-the build itself creates is not checked (the build is of `HEAD`); the pinned `MATCH` run compares only `src/`,
-`include/`, `tools/` and `Makefile`, so it does not cover a `header` outside them (Part I, the one pinned
-specification, has no `check.conf`).
+- naming the file and line: an unknown key, a key with no value, a second `target` or `tool`, any other `target` word, a
+  `tool` or `header` path that is absolute, holds `..`, or (with `--src`) resolves outside `--src`, a `header` path that
+  (with `--src`) goes through a symlink, a `header` that (with `--src`) is missing, is not a regular file or is not
+  UTF-8, and, under `--check-current`, a `header` that git does not track;
+- naming the file: a `check.conf` that is a symlink (also to a regular file), is not a regular file or is not UTF-8,
+  and, under `--check-current`, one in a spec dir inside `--src` that git does not track.
+
+A dump tool that is not a regular file is refused like one that is not executable.
+
+Known limits: a symlink the build itself creates is not checked (the build is of `HEAD`); the pinned `MATCH` run
+compares only `src/`, `include/`, `tools/` and `Makefile`, so it does not cover a `header` outside them (Part I, the one
+pinned specification, has no `check.conf`); if `--src/build` is a symlink to somewhere outside `--src`, `tool build/...`
+is refused (a false refusal).
 
 The probe files are byte-exact (`.gitattributes`: `-text`). INC-003 includes `/dev/null`, so the
 probes assume a POSIX system.
