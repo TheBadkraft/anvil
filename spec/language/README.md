@@ -7,7 +7,9 @@
 - `tools/spec_check.py`: runs every probe against `anvil-dump` and cross-checks the text: every
   citation names a probe, every probe is cited, every error code in the catalogue (section 12)
   has a probe or is marked untestable, and the catalogue agrees with
-  `include/anvil_error_codes.h`. Its docstring defines the probe format.
+  `include/anvil_error_codes.h`. Its docstring defines the probe format. A spec dir holds exactly
+  one file named `*-spec.md` (here `anvl-spec.md`) and its `probes/`; the checker refuses a dir with
+  none or with more than one, so another specification can use the same tool from its own dir.
 
 ## Status
 

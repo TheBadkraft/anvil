@@ -2,7 +2,7 @@
 """spec_check.py - runs the ANVL Language Specification probes and cross-checks the spec text.
 
 Usage: spec_check.py <spec dir> <anvil-dump> [--src <parser source root>] [--pin <commit>] [--area AREA] [-v]
-  <spec dir> holds anvl-spec.md and probes/.   Exit: 0 = MATCH 100%, 1 = not, 2 = usage error.
+  <spec dir> holds one *-spec.md (Part I: anvl-spec.md) and probes/.   Exit: 0 = MATCH 100%, 1 = not, 2 = usage error.
 
 PROBE FORMAT. Probes live in probes/<AREA>/ (AREA = uppercase word); an ID is AREA-NNN (e.g. LEX-012).
   1. Single file:  probes/LEX/LEX-012.anvl (input, byte for byte) + probes/LEX/LEX-012.expect.
@@ -52,7 +52,7 @@ line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --are
 
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
-last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
+last column contains `untestable` needs no probe. Optional line in the spec file:
 `<!-- catalogue-scope: 2000-4499,5000-5099 -->` limits the header-completeness check.
 """
 import hashlib
@@ -359,7 +359,7 @@ def find_spec(spec_dir):
 
 def run(spec_dir, dump, opts):
     if not os.path.isdir(spec_dir) or not os.access(dump, os.X_OK):
-        usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
+        usage("spec dir is not a directory, or anvil-dump is not executable")
     spec_path = find_spec(spec_dir)
     dump = os.path.abspath(dump)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
