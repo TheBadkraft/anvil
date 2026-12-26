@@ -1495,10 +1495,13 @@ static void test_spc62_other_define_values_are_ignored(void) {
    make_define_fixture(CORE_AB,
                        "| 4019 | ANVL_ERR_C | untestable |\n| 4020 | ANVL_ERR_D | untestable |\n"
                        "| 4021 | ANVL_ERR_E | untestable |\n| 4022 | ANVL_ERR_F | untestable |\n"
-                       "| 4023 | ANVL_ERR_G | untestable |\n| 5121 | ANVL_ERR_H | untestable |\n",
+                       "| 4023 | ANVL_ERR_G | untestable |\n| 5121 | ANVL_ERR_H | untestable |\n"
+                       "| 4024 | ANVL_ERR_I | untestable |\n| 4025 | ANVL_ERR_J | untestable |\n"
+                       "| 10 | ANVL_ERR_K | untestable |\n",
                        "#define ANVL_ERR_C 4019 + 0\n#define OTHER_CODE 4020\n#define ANVL_ERR_D OTHER_CODE\n"
                        "#define ANVL_ERR_E 0xFB5\n#define ANVL_ERR_F ((int)4022)\n"
-                       "#define ANVL_ERR_G ((anvl_err_code)4023) + 1\n#define ANVL_ERR_H (5100 + 21)\n");
+                       "#define ANVL_ERR_G ((anvl_err_code)4023) + 1\n#define ANVL_ERR_H (5100 + 21)\n"
+                       "// #define ANVL_ERR_I 4024\nint a; #define ANVL_ERR_J 4025\n#define ANVL_ERR_K 010\n");
    int rc = run_current(out, sizeof out);
    TestBit.is_true(rc == 1, "the catalogue codes are missing, so the run exits 1");
    expect_not_read(out, "4019 (ANVL_ERR_C)");
@@ -1507,6 +1510,9 @@ static void test_spc62_other_define_values_are_ignored(void) {
    expect_not_read(out, "4022 (ANVL_ERR_F)");
    expect_not_read(out, "4023 (ANVL_ERR_G)");
    expect_not_read(out, "5121 (ANVL_ERR_H)");
+   expect_not_read(out, "4024 (ANVL_ERR_I)"); /* a #define after // */
+   expect_not_read(out, "4025 (ANVL_ERR_J)"); /* a #define that does not start its line */
+   expect_not_read(out, "10 (ANVL_ERR_K)");   /* a leading zero is octal to C */
    TestBit.is_true(has(out, "header-only 0"), "no number is made up from an ignored line");
    drop_fixture();
 }
@@ -1551,6 +1557,37 @@ static void test_spc64_a_pin_is_whole_tokens_and_never_nodump(void) {
    probe("LEX-001", "status error\ncode 4017\ndump code=5121 name=ANVL_ERR_Y\n");
    rc = run_current(out, sizeof out);
    TestBit.is_true(has(out, "ERROR no probe expects code 512 (ANVL_ERR_Y)"), "code=5121 does not cover 512");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC65 - one number with two names in two lines of one form fails; the
+ * same name again does not
+ * ---------------------------------------------------------------------- */
+static void expect_twice(int rc, const char *out, const char *names) {
+   TestBit.is_true(rc == 1, "two names for one number exit 1");
+   TestBit.is_true(has(out, "ERROR code 5121 is defined twice: "), "the report says 5121 is defined twice");
+   TestBit.is_true(has(out, names), "the report names both names and the header");
+   TestBit.is_true(has(out, "CURRENT FAIL"), "the last line says CURRENT FAIL");
+}
+
+#define IN_CORE " (include/anvil_error_codes.h)"
+
+static void test_spc65_one_number_two_names_in_one_form_fails(void) {
+   static char out[16384];
+   make_split_header_fixture(CORE_AB "#define ANVL_ERR_P 5121\n#define ANVL_ERR_Q 5121\n", "/* unused */\n");
+   int rc = run_current(out, sizeof out);
+   expect_twice(rc, out, "ANVL_ERR_P" IN_CORE ", ANVL_ERR_Q" IN_CORE);
+   put("src/include/anvil_error_codes.h", CORE_AB "ANVL_ERR_R = 5121,\nANVL_ERR_S = 5121,\n");
+   commit_src("two enum lines");
+   rc = run_current(out, sizeof out);
+   expect_twice(rc, out, "ANVL_ERR_R" IN_CORE ", ANVL_ERR_S" IN_CORE);
+   put("src/include/anvil_error_codes.h",
+       CORE_AB "#define ANVL_ERR_P 5121\n#define ANVL_ERR_P 5121\nANVL_ERR_Q = 5122,\nANVL_ERR_Q = 5122,\n");
+   commit_src("the same names again");
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the same name for a number again is CURRENT OK");
+   TestBit.is_true(!has(out, "defined twice"), "nothing is called defined twice");
    drop_fixture();
 }
 
@@ -1631,5 +1668,7 @@ int main(void) {
    TestBit.run_ex("SPC62_other_define_values_are_ignored", NULL, test_spc62_other_define_values_are_ignored, th);
    TestBit.run_ex("SPC63_another_prefix_is_never_read", NULL, test_spc63_another_prefix_is_never_read, th);
    TestBit.run_ex("SPC64_a_pin_is_whole_tokens_and_never_nodump", NULL, test_spc64_a_pin_is_whole_tokens_and_never_nodump, th);
+   TestBit.run_ex("SPC65_one_number_two_names_in_one_form_fails", NULL,
+                  test_spc65_one_number_two_names_in_one_form_fails, th);
    return TestBit.report();
 }
