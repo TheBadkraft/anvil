@@ -44,13 +44,14 @@ binary's SHA-256, so a report names the reader it used.
 
 CONF. A spec dir may hold `check.conf`: UTF-8, one `key value` per line, blank lines and `#` lines ignored. Keys:
 `target <words>` (the make arguments of the CURRENT build; default `anvil-dump WITH_ASL=0`; each word is a target name
-or NAME=value, at least one target name), `tool <path>` (the dump tool in the built tree; default
-build/tools/anvil-dump; a given --dump wins) and `header <path>` (repeatable; read in addition to
-include/anvil_error_codes.h; one code number with two names across the headers fails the run). Refused with exit 2,
-naming check.conf and the line: an unknown key, a key without a value, a second target or tool, another target word, and
-a tool or header path that is absolute, holds `..`, or (with --src) resolves outside --src; also a check.conf that is
-not a regular file or cannot be read. --check-current includes the header files of check.conf in its dirty check. A dump
-tool that is not a regular, executable file (from check.conf or --dump) is refused with exit 2.
+or a feature switch WITH_<NAME>=0 or =1, at least one target name; no other make variable), `tool <path>` (the dump tool
+in the built tree; default build/tools/anvil-dump; a given --dump wins) and `header <path>` (repeatable; read in
+addition to include/anvil_error_codes.h; one code number with two names across the headers fails the run). Refused with
+exit 2, naming check.conf and the line: an unknown key, a key without a value, a second target or tool, another target
+word, and a tool or header path that is absolute, holds `..`, or (with --src) resolves outside --src, and (with --src) a
+header that is missing, not a regular file or not UTF-8, all before any build; also a check.conf that is not a regular
+file or cannot be read. --check-current includes the header files of check.conf in its dirty check. A dump tool that is
+not a regular, executable file (from check.conf or --dump) is refused with exit 2.
 
 CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
@@ -83,8 +84,9 @@ ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) "
 CORE_HEADER = "include/anvil_error_codes.h"
 # what a spec dir without check.conf (or without a key in it) gets
 CONF_DEFAULTS = {"target": ("anvil-dump", "WITH_ASL=0"), "tool": "build/tools/anvil-dump", "header": ()}
-# make expands `$(...)` in command-line values and takes `-x` as an option, so a target word is one of these only
-ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./+-]*")
+# A target word is one of these only. Building a dump tool needs feature switches, no other variable: SHELL, CC or a
+# source dir would run or compile something else; make expands `$(...)` in a value and takes `-x` as an option.
+ASSIGN_RE = re.compile(r"WITH_[A-Z0-9_]+=[01]")
 TARGET_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
@@ -132,6 +134,23 @@ def leaves_src(path, src):
     return os.path.commonpath([root, os.path.realpath(os.path.join(root, path))]) != root
 
 
+def header_fault(src, rel):
+    """Why the header rel of src cannot be read, or None."""
+    path = os.path.join(src, rel)
+    if not os.path.exists(path):
+        return "is missing"
+    if not os.path.isfile(path):
+        return "is not a regular file"
+    try:
+        with open(path, encoding="utf-8") as f:
+            f.read()
+    except UnicodeDecodeError:
+        return "is not UTF-8"
+    except OSError as e:
+        return "cannot be read: %s" % e.strerror
+    return None
+
+
 def read_conf(spec_dir, src):
     """The settings of <spec dir>/check.conf over CONF_DEFAULTS; anything wrong in the file is a usage error."""
     conf = dict(CONF_DEFAULTS)
@@ -163,12 +182,16 @@ def read_conf(spec_dir, src):
             conf[key] = value.split()
             bad = [w for w in conf[key] if not (ASSIGN_RE.fullmatch(w) or TARGET_RE.fullmatch(w))]
             if bad:
-                usage(at + "target word %r is neither NAME=value nor a target name" % bad[0])
+                usage(at + "target word %r is neither WITH_<NAME>=0|1 nor a target name" % bad[0])
             if not any(TARGET_RE.fullmatch(w) for w in conf[key]):
                 usage(at + "target names no make target")
             continue
         if leaves_src(value, src):
             usage(at + "%s path %s leaves --src" % (key, value))
+        if key == "header" and src:
+            fault = header_fault(src, value)
+            if fault:
+                usage(at + "header %s %s" % (value, fault))
         conf[key] = value if key == "tool" else conf[key] + (value,)
     return conf
 
@@ -418,8 +441,8 @@ def main():
             paths = list(CURRENT_PATHS)
             spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
             if spec_rel != os.curdir and not spec_rel.startswith(os.pardir):
-                paths.append(spec_rel)  # the given spec dir, when it lies inside --src
-            paths.extend(conf["header"])
+                paths.append(":(literal)" + spec_rel)  # the given spec dir, when it lies inside --src
+            paths.extend(":(literal)" + h for h in conf["header"])  # a name such as `:!src` is a file, not magic
             dirty = git(opts["src"], "status", "--porcelain", "--", *paths)
             if dirty is None or dirty:
                 print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
@@ -526,7 +549,7 @@ def run(spec_dir, dump, opts, conf):
         print("\n== Header comparison ==")
         try:
             hdr, twice = read_headers(opts["src"], conf["header"])
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             usage("cannot read header: %s" % e)
         for line in twice:
             print("ERROR " + line)
