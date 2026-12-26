@@ -223,7 +223,7 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
    ((char *)bucket)[len] = '\0';
 
    (*out_src)->buffer.bucket = bucket;
-   (*out_src)->buffer.block = NULL; // stub
+   (*out_src)->buffer.block = head; // the start of the allocation: a leak check finds the block through it
    (*out_src)->length = len;
    (*out_src)->stride = 1;                 // byte buffer stride
    (*out_src)->dialect = ANVL_DIALECT_AML; // default dialect after refactor
