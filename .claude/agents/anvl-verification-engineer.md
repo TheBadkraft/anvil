@@ -39,9 +39,19 @@ allows them. Rivet has no token scopes yet, so this rule is enforced only by you
    scratch copy whose binding dependency points at the branch build.
 6. **Performance.** For any change on a parse, write or validate path, native or binding, run the
    repo's benchmark, or the measurement table in the ticket, old build against new on the same
-   documents (median of 15 runs). Report every ratio. **Any slowdown above 1.02x is a FAIL**
-   unless the ticket records that the owner accepted it. The Principal Engineer can't accept a
-   slowdown on the owner's behalf.
+   documents (median of 15 runs). Report every ratio. The rule (owner, 2026-12-26) has two
+   numbers: 1.02x is the investigation trigger, 1.05x the absolute threshold.
+   - **At or below 1.02x:** pass.
+   - **Above 1.02x, up to 1.05x:** the branch needs an investigation record in the ticket or
+     notes. It must show whether the change does more work, measured with an instruction count
+     such as callgrind Ir or an equivalent operation count:
+     - **More work:** the work must be justified (why it is needed). Then it passes.
+     - **Not more work** (layout, cache or alignment): the cause must be named, with one or two
+       reasonable attempts to get under 1.02x. Then the ratio and cause are logged in the ticket
+       and the changelog, and it passes.
+     - A missing investigation record is a FAIL. Measure Ir yourself to check the record.
+   - **Above 1.05x:** a FAIL unless the ticket records the owner's OK. The Principal Engineer
+     can't give that OK on the owner's behalf.
 7. **Finish rules.** There's a changelog entry naming the ticket, and the ticket is resolved in
    Rivet with a resolution.
 

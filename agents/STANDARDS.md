@@ -304,6 +304,16 @@ deliberate marketing. `docs/` and `notes/` are internal and may name anything.
   run grew to 28 GB, and the out-of-memory killer took VS Code and every agent down with it, twice. Never
   start background jobs (`&`, `nohup`, `setsid`) that outlive your command; run in the foreground under the
   cap, in bounded chunks. Generators must cap the size of each case, and drivers must stream results.
+- **Speed gate: 1.02x triggers an investigation, 1.05x needs the owner (owner policy, 2026-12-26).** For
+  any slowdown of a gated comparison (native vs native, a port or binding vs its previous release):
+  - **At or below 1.02x:** pass.
+  - **Above 1.02x, up to 1.05x:** investigate. Compare instruction counts (callgrind Ir, or an equivalent
+    operation count) to decide whether the change does more work.
+    - **More work:** validate and justify it in the ticket. Then pass, and accept it.
+    - **Not more work:** find the cause, then make one or two reasonable attempts to get below 1.02x. If
+      it is still above, log the ratio and the cause in the ticket and the changelog and move on. The
+      Principal Engineer notifies the owner of the cause and, where there is one, the fix.
+  - **Above 1.05x:** needs the owner's OK, recorded in the ticket.
 - **Every speed figure names both sides and the direction.** Write ratios as "<subject> vs <baseline>
   (<version or commit>)", in time taken, and say which way is better: "anvil.js vs anvil-node v0.10.0-rc:
   0.26x time (lower is faster)", or "native acb4602 vs native v0.11.0-rc: 1.007x". Never give a bare "1.02x" or

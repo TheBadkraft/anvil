@@ -24,9 +24,9 @@ in your report.
    - anvil.js: `bench/compare.js`, `write-compare.js`, `rawvalue-compare.js`, `validate-compare.js`,
      `schema-compare.js`.
    - The gates:
-     - native vs the previous native release, at or below 1.02x time;
+     - native vs the previous native release, at or below 1.02x time (above 1.02x: investigate; above 1.05x: the owner; STANDARDS "Speed gate");
      - anvil.js vs anvil-node v0.10.0-rc and 0.11.0-rc, at or below 1.00x;
-     - anvil.js vs the previous anvil.js release, at or below 1.02x.
+     - anvil.js vs the previous anvil.js release, at or below 1.02x (the same 1.02x/1.05x rule).
    - Report gaps against JSON.parse and JSON.stringify as targets only.
 2. **Hot-path coverage.** Every API a downstream team uses on its hot path must be in a gate, measured **cold**
    (fresh process, first call) and **warm** (warm-up, then median of 101).
