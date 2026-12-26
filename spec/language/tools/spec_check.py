@@ -2,7 +2,7 @@
 """spec_check.py - runs the ANVL Language Specification probes and cross-checks the spec text.
 
 Usage: spec_check.py <spec dir> <anvil-dump> [--src <parser source root>] [--pin <commit>] [--area AREA] [-v]
-  <spec dir> holds anvl-spec.md and probes/.   Exit: 0 = MATCH 100%, 1 = not, 2 = usage error.
+  <spec dir> holds one *-spec.md (Part I: anvl-spec.md) and probes/.   Exit: 0 = MATCH 100%, 1 = not, 2 = usage error.
 
 PROBE FORMAT. Probes live in probes/<AREA>/ (AREA = uppercase word); an ID is AREA-NNN (e.g. LEX-012).
   1. Single file:  probes/LEX/LEX-012.anvl (input, byte for byte) + probes/LEX/LEX-012.expect.
@@ -44,7 +44,8 @@ binary's SHA-256, so a report names the reader it used.
 
 CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
-untracked change under src, include, tools, Makefile or spec/language: exit 2, the paths named). Without --dump it builds
+untracked change under src, include, tools, Makefile, spec/language or the given spec dir when it lies inside --src:
+exit 2, the paths named). Without --dump it builds
 anvil-dump from `git archive HEAD` of --src (`make anvil-dump WITH_ASL=0` in a temporary directory, removed afterwards,
 --src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never touches the status
 line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes, `CURRENT PARTIAL`
@@ -52,7 +53,7 @@ line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --are
 
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
-last column contains `untestable` needs no probe. Optional line in anvl-spec.md:
+last column contains `untestable` needs no probe. Optional line in the spec file:
 `<!-- catalogue-scope: 2000-4499,5000-5099 -->` limits the header-completeness check.
 """
 import hashlib
@@ -73,7 +74,7 @@ ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) "
 def usage(msg=None):
     if msg:
         print("spec_check: " + msg, file=sys.stderr)
-    print(__doc__.split("\n")[1], file=sys.stderr)
+    print(next(line for line in __doc__.split("\n") if line.startswith("Usage:")), file=sys.stderr)
     sys.exit(2)
 
 
@@ -332,7 +333,11 @@ def main():
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))  # so the finally below runs on SIGTERM
     try:
         if opts["check-current"]:
-            dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
+            paths = list(CURRENT_PATHS)
+            spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
+            if spec_rel != os.curdir and not spec_rel.startswith(os.pardir):
+                paths.append(spec_rel)  # the given spec dir, when it lies inside --src
+            dirty = git(opts["src"], "status", "--porcelain", "--", *paths)
             if dirty is None or dirty:
                 print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
                 sys.exit(2)
@@ -346,10 +351,21 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def find_spec(spec_dir):
+    """The spec dir's one *-spec.md; none, or more than one, is a usage error naming what was found."""
+    names = sorted(n for n in os.listdir(spec_dir)
+                   if n.endswith("-spec.md") and os.path.isfile(os.path.join(spec_dir, n)))
+    if not names:
+        usage("spec dir %s holds no *-spec.md" % spec_dir)
+    if len(names) > 1:
+        usage("spec dir %s holds more than one *-spec.md: %s" % (spec_dir, ", ".join(names)))
+    return os.path.join(spec_dir, names[0])
+
+
 def run(spec_dir, dump, opts):
-    spec_path = os.path.join(spec_dir, "anvl-spec.md")
-    if not os.path.isfile(spec_path) or not os.access(dump, os.X_OK):
-        usage("spec dir has no anvl-spec.md, or anvil-dump is not executable")
+    if not os.path.isdir(spec_dir) or not os.access(dump, os.X_OK):
+        usage("spec dir is not a directory, or anvil-dump is not executable")
+    spec_path = find_spec(spec_dir)
     dump = os.path.abspath(dump)
     print("spec_check  pin=%s  anvil-dump=%s" % (opts["pin"], dump))
     with open(dump, "rb") as f:

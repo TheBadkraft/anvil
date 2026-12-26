@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <string.h>
@@ -430,6 +431,147 @@ static void test_spc10_sigterm_during_the_build_cleans_up(void) {
    drop_fixture();
 }
 
+/* ---------------------------------------------------------------------- *
+ * SPC12 - a spec dir whose one spec file is asl-spec.md is checked
+ * (FR-2612-anvl-spec-005): the spec file is the dir's one *-spec.md, so
+ * the AnvilScript companion can share the checker with Part I.
+ * ---------------------------------------------------------------------- */
+static void test_spc12_any_one_spec_file_is_checked(void) {
+   static char out[8192];
+   char from[600], to[600];
+   make_fixture();
+   snprintf(from, sizeof from, "%s/spec/anvl-spec.md", dir);
+   snprintf(to, sizeof to, "%s/spec/asl-spec.md", dir);
+   TestBit.is_true(rename(from, to) == 0, "the fixture's spec file is renamed to asl-spec.md");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0, "a passing spec dir with asl-spec.md exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC13 - two *-spec.md files in one spec dir are refused with exit 2,
+ * naming both, in sorted order
+ * ---------------------------------------------------------------------- */
+static void test_spc13_two_spec_files_are_refused(void) {
+   static char out[8192];
+   make_fixture();
+   put("spec/zz-spec.md", SPEC_PLAIN);
+   int rc = run_current(out, sizeof out);
+   const char *first = strstr(out, "anvl-spec.md");
+   const char *second = strstr(out, "zz-spec.md");
+   TestBit.is_true(rc == 2, "two spec files exit 2");
+   TestBit.is_true(first != NULL && second != NULL, "the message names both spec files");
+   TestBit.is_true(first != NULL && second != NULL && first < second, "the names are in sorted order");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
+/* --check-current with a given spec dir and anvil-dump (relative to the fixture dir) */
+static int run_current_with(const char *spec_rel, const char *dump_rel, char *out, size_t cap) {
+   char cmd[1400];
+   snprintf(cmd, sizeof cmd, "python3 %s --check-current '%s/%s' --src '%s/src' --dump '%s/%s' 2>&1", CHECKER, dir, spec_rel,
+            dir, dir, dump_rel);
+   return sh(cmd, out, cap);
+}
+
+#define USAGE_LINE "Usage: spec_check.py"
+
+/* ---------------------------------------------------------------------- *
+ * SPC14 - a spec dir with no *-spec.md exits 2 with the usage line
+ * ---------------------------------------------------------------------- */
+static void test_spc14_no_spec_file_is_a_usage_error(void) {
+   static char out[8192];
+   char path[600];
+   make_fixture();
+   snprintf(path, sizeof path, "%s/spec/anvl-spec.md", dir);
+   TestBit.is_true(remove(path) == 0, "the fixture's spec file is removed");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 2, "a spec dir with no spec file exits 2");
+   TestBit.is_true(has(out, "holds no *-spec.md"), "the message says the dir holds no *-spec.md");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC15 - a spec dir that does not exist exits 2 with the usage line
+ * ---------------------------------------------------------------------- */
+static void test_spc15_a_missing_spec_dir_is_a_usage_error(void) {
+   static char out[8192];
+   make_fixture();
+   int rc = run_current_with("no-such-spec-dir", "dump", out, sizeof out);
+   TestBit.is_true(rc == 2, "a missing spec dir exits 2");
+   TestBit.is_true(has(out, "spec dir is not a directory"), "the message says the spec dir is not a directory");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC16 - an anvil-dump that is not executable exits 2 with the usage line
+ * ---------------------------------------------------------------------- */
+static void test_spc16_a_non_executable_dump_is_a_usage_error(void) {
+   static char out[8192];
+   char cmd[700];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "chmod -x '%s/dump'", dir);
+   sh(cmd, NULL, 0);
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 2, "a non-executable anvil-dump exits 2");
+   TestBit.is_true(has(out, "anvil-dump is not executable"), "the message names anvil-dump");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC17 - a directory named x-spec.md is not a spec file
+ * ---------------------------------------------------------------------- */
+static void test_spc17_a_directory_is_not_a_spec_file(void) {
+   static char out[8192];
+   char path[600];
+   make_fixture();
+   snprintf(path, sizeof path, "%s/spec/anvl-spec.md", dir);
+   TestBit.is_true(remove(path) == 0, "the fixture's spec file is removed");
+   snprintf(path, sizeof path, "%s/spec/x-spec.md", dir);
+   TestBit.is_true(mkdir(path, 0700) == 0, "a directory x-spec.md is made in the spec dir");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 2, "a spec dir holding only a directory x-spec.md exits 2");
+   TestBit.is_true(has(out, "holds no *-spec.md"), "the directory does not count as a spec file");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC18 - --check-current refuses an uncommitted edit inside the given
+ * spec dir, also when it is not spec/language
+ * ---------------------------------------------------------------------- */
+static void test_spc18_a_dirty_spec_dir_outside_spec_language_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/spec/anvilscript/probes/LEX' && cp -R '%s/spec/probes/LEX/.' '%s/src/spec/anvilscript/probes/LEX/'",
+            dir, dir, dir);
+   sh(cmd, NULL, 0);
+   put("src/spec/anvilscript/asl-spec.md", SPEC_PLAIN);
+   snprintf(cmd, sizeof cmd,
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "git -c user.name=t -c user.email=t@example.invalid commit -q -m companion",
+            dir);
+   sh(cmd, NULL, 0);
+   int rc_clean = run_current_with("src/spec/anvilscript", "dump", out, sizeof out);
+   TestBit.is_true(rc_clean == 0 && has(out, "CURRENT OK"), "the committed companion spec dir is CURRENT OK");
+   put("src/spec/anvilscript/asl-spec.md", "# Spec\n\nStatus: main commit abc1234.\n\nEdited, not committed. [LEX-001]\n");
+   int rc = run_current_with("src/spec/anvilscript", "dump", out, sizeof out);
+   TestBit.is_true(rc == 2, "an uncommitted edit in the spec dir exits 2");
+   TestBit.is_true(has(out, "dirty"), "the message says the tree is dirty");
+   TestBit.is_true(has(out, "spec/anvilscript/asl-spec.md"), "the message names the dirty path");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -441,5 +583,13 @@ int main(void) {
    TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
    TestBit.run_ex("SPC09_area_run_with_a_catalogue_is_partial", NULL, test_spc09_area_run_with_a_catalogue_is_partial, th);
    TestBit.run_ex("SPC10_sigterm_during_the_build_cleans_up", NULL, test_spc10_sigterm_during_the_build_cleans_up, th);
+   TestBit.run_ex("SPC12_any_one_spec_file_is_checked", NULL, test_spc12_any_one_spec_file_is_checked, th);
+   TestBit.run_ex("SPC13_two_spec_files_are_refused", NULL, test_spc13_two_spec_files_are_refused, th);
+   TestBit.run_ex("SPC14_no_spec_file_is_a_usage_error", NULL, test_spc14_no_spec_file_is_a_usage_error, th);
+   TestBit.run_ex("SPC15_a_missing_spec_dir_is_a_usage_error", NULL, test_spc15_a_missing_spec_dir_is_a_usage_error, th);
+   TestBit.run_ex("SPC16_a_non_executable_dump_is_a_usage_error", NULL, test_spc16_a_non_executable_dump_is_a_usage_error, th);
+   TestBit.run_ex("SPC17_a_directory_is_not_a_spec_file", NULL, test_spc17_a_directory_is_not_a_spec_file, th);
+   TestBit.run_ex("SPC18_a_dirty_spec_dir_outside_spec_language_is_refused", NULL,
+                  test_spc18_a_dirty_spec_dir_outside_spec_language_is_refused, th);
    return TestBit.report();
 }
