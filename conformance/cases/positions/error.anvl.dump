@@ -1,0 +1,5 @@
+anvil-positions 1
+mode document
+input-bytes 15
+status error
+error code=2003 name=ANVL_ERR_PARSER_EXPECTED_VALUE category=4 category-name=ANVIL_ERR_SYNTAX line=2 column=6 source="" message="Expected content"

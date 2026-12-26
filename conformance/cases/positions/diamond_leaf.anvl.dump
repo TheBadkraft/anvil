@@ -1,0 +1,7 @@
+anvil-positions 1
+mode document
+input-bytes 29
+status ok
+doc 0 path="<root>"
+  stmt name="leaf" span=0+27 pos=0:1:1 source=""
+    value type=STRING span=8+19 pos=8:1:9 source="" target=8:1:9 target-source=""

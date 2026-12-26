@@ -299,6 +299,17 @@ const struct vt_entry VT_TABLE[] = { // automatic: vtable members are not consta
    VT_MEMBER(anvil_attribute_get_key, Attribute.get_key),
    VT_MEMBER(anvil_attribute_get_value, Attribute.get_value),
    VT_MEMBER(anvil_attribute_get_value_handle, Attribute.get_value_handle),
+   VT_MEMBER(anvil_value_get_span, Value.get_span),
+   VT_MEMBER(anvil_value_get_position, Value.get_position),
+   VT_MEMBER(anvil_value_get_source, Value.get_source),
+   VT_MEMBER(anvil_value_get_target_position, Value.get_target_position),
+   VT_MEMBER(anvil_value_get_target_source, Value.get_target_source),
+   VT_MEMBER(anvil_statement_get_span, Statement.get_span),
+   VT_MEMBER(anvil_statement_get_position, Statement.get_position),
+   VT_MEMBER(anvil_statement_get_source, Statement.get_source),
+   VT_MEMBER(anvil_attribute_get_span, Attribute.get_span),
+   VT_MEMBER(anvil_attribute_get_position, Attribute.get_position),
+   VT_MEMBER(anvil_attribute_get_source, Attribute.get_source),
    // Flat-only functions go here as VT_FLAT_ONLY(anvil_x, "why a binding doesn't need it").
 };
    char *header = test_read_whole_file("../../include/anvil_flat.h");

@@ -1,0 +1,7 @@
+
+// the base lives here; its fields are written in this file
+base @[bk=1] := {
+   x := 1;
+   w @[wk=2] := [ 2, 3 ];
+   nested := { deep := "d"; };
+};

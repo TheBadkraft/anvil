@@ -1,0 +1,5 @@
+anvil-positions 1
+mode fragment
+input-bytes 9
+status ok
+value type=BLOB span=0+9 pos=0:1:1 source="" target=0:1:1 target-source=""

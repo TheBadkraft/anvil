@@ -1,0 +1,15 @@
+anvil-positions 1
+mode document
+input-bytes 50
+status ok
+doc 0 path="<root>"
+  stmt name="r" span=32+16 pos=32:3:1 source=""
+    value type=BLOB span=37+11 pos=37:3:6 source="" target=14:1:15 target-source="sub/nested_leaf.anvl"
+doc 1 path="sub/nested_mid.anvl"
+  stmt name="mid" span=29+31 pos=29:3:1 source="sub/nested_mid.anvl"
+    value type=OBJECT span=36+24 pos=36:3:8 source="sub/nested_mid.anvl" target=36:3:8 target-source="sub/nested_mid.anvl"
+      stmt name="from" span=38+19 pos=38:3:10 source="sub/nested_mid.anvl"
+        value type=BLOB span=46+11 pos=46:3:18 source="sub/nested_mid.anvl" target=14:1:15 target-source="sub/nested_leaf.anvl"
+doc 2 path="sub/nested_leaf.anvl"
+  stmt name="leaf_value" span=0+20 pos=0:1:1 source="sub/nested_leaf.anvl"
+    value type=BLOB span=14+6 pos=14:1:15 source="sub/nested_leaf.anvl" target=14:1:15 target-source="sub/nested_leaf.anvl"

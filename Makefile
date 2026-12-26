@@ -297,9 +297,9 @@ check-valgrind-gate:
 DUMP_BIN = build/tools/anvil-dump
 anvil-dump: $(DUMP_BIN)
 
-$(DUMP_BIN): tools/anvil-dump.c tools/writer-script.c tools/writer-script.h tools/builder-script.c tools/builder-script.h tools/schema-script.c tools/schema-script.h tools/script-common.c tools/script-common.h $(DEBUG_OBJS)
+$(DUMP_BIN): tools/anvil-dump.c tools/writer-script.c tools/writer-script.h tools/builder-script.c tools/builder-script.h tools/schema-script.c tools/schema-script.h tools/script-common.c tools/script-common.h tools/positions-dump.c tools/positions-dump.h $(DEBUG_OBJS)
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -MMD -MP,$(DEBUG_CFLAGS)) tools/anvil-dump.c tools/writer-script.c tools/builder-script.c tools/schema-script.c tools/script-common.c $(DEBUG_OBJS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(DEBUG_CFLAGS)) tools/anvil-dump.c tools/writer-script.c tools/builder-script.c tools/schema-script.c tools/script-common.c tools/positions-dump.c $(DEBUG_OBJS) -o $@
 
 # anvil-walk (tools/anvil-walk.c): loads files and walks every document that loads clean through the public, transparent
 # accessors with a depth and a visit cap (BR-2611-anvl-resolver-002). anvil-dump does not follow resolved references.

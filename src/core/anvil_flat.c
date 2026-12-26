@@ -1136,3 +1136,175 @@ bool anvil_internal_numeric_text_is_whole(anvil_value val, bool *whole) {
    *whole = shift >= -trailing_zeros;
    return true;
 }
+
+/* ---- source positions (FR-2612-anvl-api-005) ---------------------------------------------------------------------- */
+
+// Where the first byte of a blob is written: its tag's `@`, the `@` of an untagged counted blob (`@#3` then the
+// backtick), or else the opening backtick. The slices hold the payload only; the tag slice excludes the `@`.
+static const char *blob_start(const anvl_value_t *v) {
+   if (v->blob.tag.start && v->blob.tag.end > v->blob.tag.start) {
+      return v->blob.tag.start - 1;
+   }
+   const char *backtick = v->text.start - 1, *q = backtick;
+   while (q > v->text.data && q[-1] >= '0' && q[-1] <= '9') {
+      q--;
+   }
+   return q != backtick && q - 2 >= v->text.data && q[-1] == '#' && q[-2] == '@' ? q - 2 : backtick;
+}
+
+// The token as written: [*start, *end). Deliberately no deref_varref: a reference handle reports its own `$name`.
+static bool value_extent(const anvl_value_t *v, const char **start, const char **end) {
+   if (!v || v->type == ANVL_VALUE_NONE || !v->text.data || !v->text.start || v->text.end < v->text.start) {
+      return false;
+   }
+   *start = v->text.start;
+   *end = v->text.end;
+   if (v->type == ANVL_VALUE_STRING) {
+      (*start)--, (*end)++; // the slice is the content; the quotes are written around it
+   } else if (v->type == ANVL_VALUE_BLOB) {
+      *start = blob_start(v);
+      (*end)++;
+   }
+   return true;
+}
+
+bool anvil_value_get_span(anvil_value val, size_t *out_offset, size_t *out_length) {
+   const char *start = NULL, *end = NULL;
+   if (!value_extent((anvl_value)val, &start, &end)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)(start - ((anvl_value)val)->text.data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - start);
+   }
+   return true;
+}
+
+// Offset, line and column of `p` in the text `data` names, written only on success (the three outs may be NULL).
+static bool locate_position(const char *data, const char *p, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   usize offset = 0, line = 0, column = 0;
+   if (!anvl_source_locate(data, p, &offset, &line, &column)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)offset;
+   }
+   if (out_line) {
+      *out_line = (size_t)line;
+   }
+   if (out_column) {
+      *out_column = (size_t)column;
+   }
+   return true;
+}
+
+bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   const char *start = NULL, *end = NULL;
+   if (!value_extent((anvl_value)val, &start, &end)) {
+      return false;
+   }
+   return locate_position(((anvl_value)val)->text.data, start, out_offset, out_line, out_column);
+}
+
+static size_t copy_source_name(const char *data, char *buf, size_t buflen) {
+   const char *name = anvl_source_name(data);
+   return copy_to_buffer(name, strlen(name), buf, buflen);
+}
+
+size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen) {
+   const char *start = NULL, *end = NULL;
+   return copy_source_name(value_extent((anvl_value)val, &start, &end) ? ((anvl_value)val)->text.data : NULL, buf, buflen);
+}
+
+// The value whose text answers a target question: the end of a chain of references (resolved), or the value itself.
+// NULL for a reference with no target.
+static anvl_value target_of(anvil_value val) {
+   anvl_value v = (anvl_value)val;
+   return v && v->type == ANVL_VALUE_VARREF ? v->varref.resolved : v;
+}
+
+bool anvil_value_get_target_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   return anvil_value_get_position((anvil_value)target_of(val), out_offset, out_line, out_column);
+}
+
+size_t anvil_value_get_target_source(anvil_value val, char *buf, size_t buflen) {
+   return anvil_value_get_source((anvil_value)target_of(val), buf, buflen);
+}
+
+// A statement spans from its name through the end of its value (the `}` of a block form), never the `;`.
+// `*data` is the text the offsets count from. A statement with no name (VARS, IMPORT) starts at its value.
+static bool statement_extent(const anvl_statement_t *s, const char **data, const char **start, const char **end) {
+   const char *value_start = NULL, *value_end = NULL;
+   bool has_value = s && s->value && value_extent(s->value, &value_start, &value_end);
+   if (!s || (!(s->name.start && s->name.data) && !has_value)) {
+      return false;
+   }
+   bool named = s->name.start && s->name.data;
+   *data = named ? s->name.data : s->value->text.data;
+   *start = named ? s->name.start : value_start;
+   *end = has_value ? value_end : s->base.start ? s->base.end : s->name.end;
+   return true;
+}
+
+bool anvil_statement_get_span(anvil_statement stmt, size_t *out_offset, size_t *out_length) {
+   const char *data = NULL, *start = NULL, *end = NULL;
+   if (!statement_extent((anvl_statement)stmt, &data, &start, &end)) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)(start - data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - start);
+   }
+   return true;
+}
+
+bool anvil_statement_get_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   const char *data = NULL, *start = NULL, *end = NULL;
+   return statement_extent((anvl_statement)stmt, &data, &start, &end) &&
+          locate_position(data, start, out_offset, out_line, out_column);
+}
+
+size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen) {
+   const char *data = NULL, *start = NULL, *end = NULL;
+   return copy_source_name(statement_extent((anvl_statement)stmt, &data, &start, &end) ? data : NULL, buf, buflen);
+}
+
+// An attribute spans from its key through the end of its value (a flag: the key alone). The value slice already
+// holds the text as written, a quoted value's closing quote included.
+static bool attribute_extent(const anvl_attribute_t *a, const char **end) {
+   if (!a || !a->key.data || !a->key.start) {
+      return false;
+   }
+   *end = a->value.start && a->value.end > a->value.start ? a->value.end : a->key.end;
+   return true;
+}
+
+bool anvil_attribute_get_span(anvil_attribute attr, size_t *out_offset, size_t *out_length) {
+   const char *end = NULL;
+   if (!attribute_extent((anvl_attribute)attr, &end)) {
+      return false;
+   }
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   if (out_offset) {
+      *out_offset = (size_t)(a->key.start - a->key.data);
+   }
+   if (out_length) {
+      *out_length = (size_t)(end - a->key.start);
+   }
+   return true;
+}
+
+bool anvil_attribute_get_position(anvil_attribute attr, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   const char *end = NULL;
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   return attribute_extent(a, &end) && locate_position(a->key.data, a->key.start, out_offset, out_line, out_column);
+}
+
+size_t anvil_attribute_get_source(anvil_attribute attr, char *buf, size_t buflen) {
+   const char *end = NULL;
+   return copy_source_name(attribute_extent((anvl_attribute)attr, &end) ? ((anvl_attribute)attr)->key.data : NULL, buf, buflen);
+}

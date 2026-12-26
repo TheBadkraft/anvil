@@ -20,6 +20,8 @@
 #pragma once
 
 #include "anvil.h"
+#include <assert.h>
+#include <stdint.h>
 #include "std.h"
 #include "internal/module.h"
 // -----------------------------------------------------------------
@@ -37,7 +39,7 @@ struct anvl_source_t {
    // farray-compatible buffer structure
    struct {
       void *bucket; // pointer to first element (raw bytes)
-      void *end;    // one past allocated memory
+      void *block;  // start of the allocation that holds the head and the text (FR-2612-anvl-api-005): the pointer valgrind and a leak check see
    } buffer;
 
    // metadata for source content
@@ -58,6 +60,50 @@ struct anvl_source_t {
                           // how Source.* reaches its document and context: there is no global
                           // lookup (BR-2610-anvl-registry-001).
 };
+
+/* The head in front of every source's text (FR-2612-anvl-api-005). A slice's `data` is the address of the text, so
+ * this is how a node reaches its source without a pointer of its own: the source (hence its document and context)
+ * and the lazily built line index of the public position getters. On a 64-bit target the head is 64 bytes (52 on a
+ * 32-bit one). Its size is a multiple of 16, so the text keeps the allocation's 16-byte alignment on 64-bit; text needs
+ * no alignment. The padding is a layout choice for speed, not data: see notes/positions.md, "Speed".
+ *
+ * INVARIANT: every `anvl_slice.data` that can reach the public position getters is the text of a source made by
+ * Source.from_buffer, the only allocator of a text, so the head sits right before it. A node whose text.data is some
+ * other address (for example the static "1" of the AnvilScript sugar literal, src/asl/asl_body_parser.c) has no head
+ * and must never be handed to a public handle. Debug builds check a magic word in the head. */
+#define ANVL_SOURCE_HEAD_MAGIC 0x414e564cu /* "ANVL" */
+typedef struct anvl_source_head_t {
+   anvl_source src;
+   usize *lf;         // byte offset of every LF in the text, ascending; NULL until a position is first asked for
+   usize lf_count;    // entries in lf
+   uint32_t built;    // 1 once the index is built (even for a text with no LF)
+   uint32_t magic;    // ANVL_SOURCE_HEAD_MAGIC
+   uint8_t pad[32];   // layout: see notes/positions.md, "Speed"
+} anvl_source_head;
+#define ANVL_SOURCE_HEAD_SIZE ((usize)sizeof(anvl_source_head))
+
+static inline anvl_source_head *anvl_source_head_of(const char *data) {
+   anvl_source_head *head = (anvl_source_head *)(void *)((char *)data - ANVL_SOURCE_HEAD_SIZE);
+   assert(head->magic == ANVL_SOURCE_HEAD_MAGIC && "anvl_source_head_of: not the text of a source (see the invariant above)");
+   return head;
+}
+
+/**
+ * @brief Where a pointer into a source's text is: its byte offset and its 1-based line and column (bytes since the
+ * previous LF), counted exactly as the parser counts an error position.
+ * @param data The text a slice's `data` names (its first byte).
+ * @param p A pointer into that text, or one past its end.
+ * @details Builds the source's line index on the first call and keeps it until the source is disposed; later calls
+ * are a binary search. False (nothing written) when the text is not a source's or on allocation failure.
+ */
+bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *line, usize *column);
+
+/**
+ * @brief The name of the document a source's text belongs to, as errors report it: "" for the root document of its
+ * context (and for a text with no registered document), otherwise the document's path as it was opened.
+ * @param data The text a slice's `data` names. The result lives as long as the document.
+ */
+const char *anvl_source_name(const char *data);
 
 /**
  * @name Source Interface

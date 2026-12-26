@@ -1,0 +1,7 @@
+anvil-positions 1
+mode document
+input-bytes 22
+status ok
+doc 0 path="<root>"
+  stmt name="leaf_value" span=0+20 pos=0:1:1 source=""
+    value type=BLOB span=14+6 pos=14:1:15 source="" target=14:1:15 target-source=""

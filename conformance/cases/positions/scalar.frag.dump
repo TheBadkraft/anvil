@@ -1,0 +1,5 @@
+anvil-positions 1
+mode fragment
+input-bytes 9
+status ok
+value type=NUMERIC span=2+7 pos=2:1:3 source="" target=2:1:3 target-source=""

@@ -6,5 +6,7 @@ conformance/cases/counted-blob/ok/all_bytes_x16.anvl binary
 conformance/cases/counted-blob/ok/nul_and_high_bytes.anvl binary
 conformance/cases/counted-blob/ok/lf_and_crlf.anvl binary
 conformance/cases/counted-blob/errors/e5016_crlf_inside.anvl binary
+# the positions corpus holds NUL bytes in a string and a counted blob (FR-2612-anvl-api-005)
+conformance/cases/positions/nul_bytes.anvl binary
 # the specification probes are byte-exact: no line-ending or text normalization (FR-2612-anvl-spec-001)
 spec/language/probes/** -text

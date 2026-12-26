@@ -1,0 +1,17 @@
+anvil-positions 1
+mode document
+input-bytes 93
+status ok
+doc 0 path="<root>"
+  stmt name="shared" span=1+28 pos=1:2:1 source=""
+    value type=STRING span=11+18 pos=11:2:11 source="" target=11:2:11 target-source=""
+  stmt name="nums" span=31+18 pos=31:3:1 source=""
+    value type=ARRAY span=39+10 pos=39:3:9 source="" target=39:3:9 target-source=""
+      value type=NUMERIC span=41+2 pos=41:3:11 source="" target=41:3:11 target-source=""
+      value type=NUMERIC span=45+2 pos=45:3:15 source="" target=45:3:15 target-source=""
+  stmt name="onward" span=51+17 pos=51:4:1 source=""
+    value type=STRING span=61+7 pos=61:4:11 source="" target=11:2:11 target-source=""
+  stmt name="cfg" span=70+21 pos=70:5:1 source=""
+    value type=OBJECT span=74+17 pos=74:5:5 source="" target=74:5:5 target-source=""
+      stmt name="port" span=76+12 pos=76:5:7 source=""
+        value type=NUMERIC span=84+4 pos=84:5:15 source="" target=84:5:15 target-source=""

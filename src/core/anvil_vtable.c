@@ -40,6 +40,9 @@ const anvil_statement_i Statement = {
    .get_attribute_count = anvil_statement_get_attribute_count,
    .get_attribute = anvil_statement_get_attribute,
    .find_attribute = anvil_statement_find_attribute,
+   .get_span = anvil_statement_get_span,
+   .get_position = anvil_statement_get_position,
+   .get_source = anvil_statement_get_source,
 };
 
 const anvil_document_i Document = {
@@ -68,6 +71,9 @@ const anvil_attribute_i Attribute = {
    .get_key = anvil_attribute_get_key,
    .get_value = anvil_attribute_get_value,
    .get_value_handle = anvil_attribute_get_value_handle,
+   .get_span = anvil_attribute_get_span,
+   .get_position = anvil_attribute_get_position,
+   .get_source = anvil_attribute_get_source,
 };
 
 const anvil_error_i Error = {
@@ -92,4 +98,9 @@ const anvil_value_i Value = {
    .get_blob_tag = anvil_value_get_blob_tag,
    .same_as = anvil_value_same_as,
    .get_id = anvil_value_get_id,
+   .get_span = anvil_value_get_span,
+   .get_position = anvil_value_get_position,
+   .get_source = anvil_value_get_source,
+   .get_target_position = anvil_value_get_target_position,
+   .get_target_source = anvil_value_get_target_source,
 };

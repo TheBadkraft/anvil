@@ -1,0 +1,7 @@
+#!aml
+x @[flag, k=1, s="a b", t = bare , u=1.5, n=null, b=true] := 1;
+y @[range=1..5, odd=1 2] := "attrs";
+base := { v := 0; };
+d : base @[a=1,
+   b="two"] := { w := 1; };
+blk : base @[m=1] { q := 2; };

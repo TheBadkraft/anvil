@@ -130,7 +130,7 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 1
+#define ANVL_ABI_LEVEL 2
 #define ANVL_ABI_LEVEL_MIN 1
 
 /**
@@ -586,6 +586,178 @@ size_t anvil_attribute_get_value(anvil_attribute attr, char *buf, size_t buflen)
  * long as the document the attribute came from; never dispose it.
  */
 anvil_value anvil_attribute_get_value_handle(anvil_attribute attr);
+
+/**
+ * @name Source positions (FR-2612-anvl-api-005)
+ * Where a value, a statement or an attribute is written in its source text. All of them follow one
+ * convention, the one the AnvilScript body positions use too:
+ * - an offset is a count of bytes from the start of the document's source (0 is its first byte);
+ * - a line is 1-based, and only LF (`\n`) starts a new line: a bare CR (`\r`) is an ordinary byte, the CR of
+ *   a CRLF line end is the last byte of its line, and there is no UTF-8 or BOM awareness;
+ * - a column is 1-based and counts bytes since the previous LF, so a tab is one column and a two-byte
+ *   character is two. This is exactly how anvil_error_get_line and anvil_error_get_column count.
+ *
+ * A span covers the token as written, whatever the document's dialect:
+ * - a string, from its opening quote through its closing quote (`"hi"`);
+ * - a blob, from its `@` (the tag's own, or the `@` of an untagged counted blob) through its closing backtick;
+ *   a blob with no tag and no count starts at its opening backtick. A counted blob (`@tag#3` and a backtick)
+ *   spans the whole of `@tag#3`, the payload and the closing backtick;
+ * - an array or tuple, from its opening bracket to its closing one, and an object (written `:= { ... }` or as a
+ *   block form), from `{` through `}`;
+ * - a reference, from `$` through the end of the name;
+ * - every other scalar (a number, `true`, `false`, `null`, a bare word), its own text;
+ * - a statement, from the first byte of its name through the end of its value, or through the `}` of a block
+ *   form; the `;` is not part of it, and its base and attributes lie inside it;
+ * - an attribute, from its key through the end of its value (a flag attribute: the key alone; a quoted value:
+ *   through the closing quote).
+ *
+ * A node has one position: an inherited field is the base statement's own node, so it reports where its text is
+ * written (the base, possibly in another document), never the deriving statement. The deriving statement's own
+ * position is the other location.
+ *
+ * Nothing is paid until a position is asked for: no parse or load step records one, and a node does not grow.
+ * Offsets come from the text already held; the first line or column request in a document builds that
+ * document's line index (the offset of each LF), kept until the document is disposed, and later requests are a
+ * binary search. Like every handle of a document, these calls are not synchronised: do not use handles of one
+ * document from several threads at once (build the index with one call first, or serialise the calls).
+ *
+ * A fragment (anvil_parse_value_fragment) is its own source: its offsets are relative to the fragment text.
+ * @{
+ */
+
+/**
+ * @brief Where a value's text lies in its source: the offset of its first byte and its length in bytes. The
+ * span is the token as written (see "Source positions"), so a string is reported with its quotes, a blob with
+ * its tag and backticks, and a collection from bracket to bracket.
+ *
+ * A reference handle (`$name`) reports the reference's own site, `$` through the end of the name, never its
+ * target: use anvil_value_get_target_position for the target. Unlike the other value getters it does not see
+ * through a resolved reference. An element or field of a collection reports where it is written.
+ * @param val The value. NULL, or a placeholder with no text, writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the value's source; may be NULL.
+ * @param out_length Receives the length in bytes; may be NULL.
+ * @return true when the span was found (the out parameters were written).
+ */
+bool anvil_value_get_span(anvil_value val, size_t *out_offset, size_t *out_length);
+
+/**
+ * @brief Where a value starts: byte offset, line and column, counted as described in "Source positions". The
+ * start of the span anvil_value_get_span reports. A reference handle reports its own `$` (the reference site),
+ * not its target.
+ * @param val The value. NULL or a value with no text writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the value's source (0-based); may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found. The first call for a document builds its line index, so it can
+ * fail (returning false, with nothing written) only on an allocation failure.
+ */
+bool anvil_value_get_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column);
+
+/**
+ * @brief The document a value is written in, as anvil_error_get_source names a document: empty for the root
+ * document, otherwise the path it was opened by (the including document's directory, a `/`, and the include
+ * string as written, not normalised). A value inherited from a base in another document, and a value of an
+ * included document, report that document. A fragment is its own root: empty. Same buffer-sizing convention
+ * as anvil_error_get_message: the full length is returned whatever the buffer size, and the text is copied
+ * NUL-terminated up to buflen - 1 bytes. The offset and line of anvil_value_get_position count from the start
+ * of this source.
+ * @param val The value. NULL, or a value with no text, writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, with room for the NUL terminator.
+ * @return The full length of the source name, excluding the NUL.
+ */
+size_t anvil_value_get_source(anvil_value val, char *buf, size_t buflen);
+
+/**
+ * @brief Where the value a reference points at is written: for a `$name` handle that resolved, the position
+ * (offset, line, column, as anvil_value_get_position) of the target statement's value, which may be in another
+ * document (see anvil_value_get_target_source). A chain of references (`a := $b; b := $c;`) gives the end of
+ * the chain, the value the reference denotes everywhere else in the API. For any value that is not a reference
+ * it gives the same result as anvil_value_get_position.
+ * @param val The value. NULL, a value with no text, or a reference with no target (the name is not declared,
+ * or the reference does not end in a value) writes nothing and returns false.
+ * @param out_offset Receives the byte offset in the target's source; may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found.
+ */
+bool anvil_value_get_target_position(anvil_value val, size_t *out_offset, size_t *out_line, size_t *out_column);
+
+/**
+ * @brief The document the target of a reference is written in, with the conventions of
+ * anvil_value_get_source. For a value that is not a reference it is the same as anvil_value_get_source.
+ * @param val The value. NULL, a value with no text, or a reference with no target writes an empty string and
+ * returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, with room for the NUL terminator.
+ * @return The full length of the source name, excluding the NUL.
+ */
+size_t anvil_value_get_target_source(anvil_value val, char *buf, size_t buflen);
+
+/**
+ * @brief Where a statement lies in its source: the offset of the first byte of its name and the length through
+ * the end of its value, or through the `}` of a block form, excluding the `;`. Its base and attributes lie
+ * inside the span.
+ * @param stmt The statement. NULL writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the statement's source; may be NULL.
+ * @param out_length Receives the length in bytes; may be NULL.
+ * @return true when the span was found.
+ */
+bool anvil_statement_get_span(anvil_statement stmt, size_t *out_offset, size_t *out_length);
+
+/**
+ * @brief Where a statement starts (the first byte of its name): byte offset, line and column, as
+ * anvil_value_get_position.
+ * @param stmt The statement. NULL writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the statement's source (0-based); may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found.
+ */
+bool anvil_statement_get_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column);
+
+/**
+ * @brief The document a statement is written in, with the conventions of anvil_value_get_source: empty for the
+ * root, otherwise its include path. A statement a derived object inherits is reported where it is written.
+ * @param stmt The statement. NULL writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, with room for the NUL terminator.
+ * @return The full length of the source name, excluding the NUL.
+ */
+size_t anvil_statement_get_source(anvil_statement stmt, char *buf, size_t buflen);
+
+/**
+ * @brief Where an attribute lies in its source: the offset of the first byte of its key and the length through
+ * the end of its value (a flag attribute: through the end of the key; a quoted value includes its closing
+ * quote). Document-level attributes are reported too.
+ * @param attr The attribute. NULL writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the attribute's source; may be NULL.
+ * @param out_length Receives the length in bytes; may be NULL.
+ * @return true when the span was found.
+ */
+bool anvil_attribute_get_span(anvil_attribute attr, size_t *out_offset, size_t *out_length);
+
+/**
+ * @brief Where an attribute starts (the first byte of its key): byte offset, line and column, as
+ * anvil_value_get_position.
+ * @param attr The attribute. NULL writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the attribute's source (0-based); may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found.
+ */
+bool anvil_attribute_get_position(anvil_attribute attr, size_t *out_offset, size_t *out_line, size_t *out_column);
+
+/**
+ * @brief The document an attribute is written in, with the conventions of anvil_value_get_source.
+ * @param attr The attribute. NULL writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, with room for the NUL terminator.
+ * @return The full length of the source name, excluding the NUL.
+ */
+size_t anvil_attribute_get_source(anvil_attribute attr, char *buf, size_t buflen);
+
+/** @} */
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility pop

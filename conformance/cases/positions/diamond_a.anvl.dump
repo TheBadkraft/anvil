@@ -1,0 +1,10 @@
+anvil-positions 1
+mode document
+input-bytes 47
+status ok
+doc 0 path="<root>"
+  stmt name="from_a" span=30+15 pos=30:3:1 source=""
+    value type=STRING span=40+5 pos=40:3:11 source="" target=8:1:9 target-source="diamond_leaf.anvl"
+doc 1 path="diamond_leaf.anvl"
+  stmt name="leaf" span=0+27 pos=0:1:1 source="diamond_leaf.anvl"
+    value type=STRING span=8+19 pos=8:1:9 source="diamond_leaf.anvl" target=8:1:9 target-source="diamond_leaf.anvl"

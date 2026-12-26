@@ -1,0 +1,19 @@
+anvil-positions 1
+mode document
+input-bytes 74
+status ok
+doc 0 path="<root>"
+  stmt name="a" span=0+9 pos=0:1:1 source=""
+    value type=STRING span=5+4 pos=5:1:6 source="" target=5:1:6 target-source=""
+  stmt name="a2" span=11+7 pos=11:1:12 source=""
+    value type=NUMERIC span=17+1 pos=17:1:18 source="" target=17:1:18 target-source=""
+  stmt name="b" span=20+13 pos=20:2:1 source=""
+    value type=STRING span=25+8 pos=25:2:6 source="" target=25:2:6 target-source=""
+  stmt name="b2" span=35+7 pos=35:2:16 source=""
+    value type=NUMERIC span=41+1 pos=41:2:22 source="" target=41:2:22 target-source=""
+  stmt name="c" span=44+11 pos=44:3:1 source=""
+    value type=STRING span=49+6 pos=49:3:6 source="" target=49:3:6 target-source=""
+  stmt name="c2" span=57+7 pos=57:3:14 source=""
+    value type=NUMERIC span=63+1 pos=63:3:20 source="" target=63:3:20 target-source=""
+  stmt name="d" span=66+6 pos=66:4:1 source=""
+    value type=NUMERIC span=71+1 pos=71:4:6 source="" target=71:4:6 target-source=""

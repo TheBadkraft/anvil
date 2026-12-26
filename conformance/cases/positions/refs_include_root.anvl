@@ -1,0 +1,9 @@
+include "refs_include_target.anvl";
+
+local := 1;
+a := $shared;
+b := $nums;
+c := $onward;
+d := $cfg;
+e := [ $shared, $local ];
+f := { g := $nums; };

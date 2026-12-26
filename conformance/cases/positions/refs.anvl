@@ -1,0 +1,17 @@
+n := 12345;
+s := "a string";
+arr := [1, 2];
+obj := { x := 1; };
+blk { q := 1; };
+r_num := $n;
+r_str := $s;
+r_arr := $arr;
+r_obj := $obj;
+r_blk := $blk;
+chain_b := $n;
+chain_c := $chain_b;
+holder := { inner := $n; list := [ $arr, $s, 7 ]; };
+elements := [ $n, [ $s ], { f := $obj; } ];
+missing := $nowhere;
+loop_a := $loop_b;
+loop_b := $loop_a;

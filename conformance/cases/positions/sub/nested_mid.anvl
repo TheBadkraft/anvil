@@ -1,0 +1,3 @@
+include "nested_leaf.anvl";
+
+mid := { from := $leaf_value; };

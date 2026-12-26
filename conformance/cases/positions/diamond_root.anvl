@@ -1,0 +1,4 @@
+include "diamond_a.anvl";
+include "diamond_b.anvl";
+
+top := $leaf;

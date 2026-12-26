@@ -1,5 +1,5 @@
-level 1
-headers c67fd0c3db3da0bc8653d326e0e39f87e133aba5ab267fa86bb25d5897ddf787
+level 2
+headers 78d3827f3cf9067a1bcd479357906d2a7dbb6a49f5fcf74d77775d6ba9632d63
 export Anvil
 export Attribute
 export Builder
@@ -13,6 +13,9 @@ export TypeRegistry
 export Value
 export Writer
 export anvil_attribute_get_key
+export anvil_attribute_get_position
+export anvil_attribute_get_source
+export anvil_attribute_get_span
 export anvil_attribute_get_value
 export anvil_attribute_get_value_handle
 export anvil_builder_add
@@ -121,6 +124,9 @@ export anvil_statement_find_attribute
 export anvil_statement_get_attribute
 export anvil_statement_get_attribute_count
 export anvil_statement_get_name
+export anvil_statement_get_position
+export anvil_statement_get_source
+export anvil_statement_get_span
 export anvil_statement_get_value
 export anvil_statement_iterator_dispose
 export anvil_statement_iterator_next
@@ -156,7 +162,12 @@ export anvil_value_get_count
 export anvil_value_get_element
 export anvil_value_get_id
 export anvil_value_get_numeric
+export anvil_value_get_position
+export anvil_value_get_source
+export anvil_value_get_span
 export anvil_value_get_statement
+export anvil_value_get_target_position
+export anvil_value_get_target_source
 export anvil_value_get_text
 export anvil_value_get_type
 export anvil_value_same_as
