@@ -69,6 +69,15 @@ Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
 last column contains `untestable` needs no probe. Optional line in the spec file:
 `<!-- catalogue-scope: 2000-4499,5000-5099 -->` limits the header-completeness check.
+
+Header codes are `ANVL_ERR_<NAME> = <N>`, `#define ANVL_ERR_<NAME> <N>` or
+`#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)`, <N> decimal, each `#define` alone on its line but for a comment; a
+`#define` with any other value, and any other prefix, is not read. One number with two
+names, in two headers or in the two forms of one header, fails the run.
+
+Coverage. A catalogue code is covered by a probe that expects it (`status error` + `code`), or that has a `dump` or
+`dump-seq` line with the tokens `code=<N> name=<NAME>`, NAME being the catalogue's; another NAME fails the run. `nodump`
+lines cover nothing.
 """
 import hashlib
 import os
@@ -83,6 +92,12 @@ from collections import defaultdict
 
 ID_RE = re.compile(r"^([A-Z]+)-(\d{3})$")
 ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) ")
+PIN_RE = re.compile(r"(?<!\S)code=([0-9]+)[ \t]+name=(\S+)")  # an error record in a dump line, as whole tokens
+# the header forms of a code: an enum line, and a #define of a decimal number, bare or cast, alone but for a comment
+ENUM_RE = re.compile(r"\b(ANVL_ERR_[A-Z0-9_]+)\s*=\s*(\d+)")
+DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(ANVL_ERR_[A-Z0-9_]+)[ \t]+"
+                       r"(?:(0|[1-9][0-9]*)|\([ \t]*\([ \t]*anvl_err_code[ \t]*\)[ \t]*(0|[1-9][0-9]*)[ \t]*\))"
+                       r"[ \t]*(?://.*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/[ \t]*)?$", re.M)
 CORE_HEADER = "include/anvil_error_codes.h"
 # what a spec dir without check.conf (or without a key in it) gets
 CONF_DEFAULTS = {"target": ("anvil-dump", "WITH_ASL=0"), "tool": "build/tools/anvil-dump", "header": ()}
@@ -334,6 +349,11 @@ def check_probe(pid, probe, ex, out):
     return diffs
 
 
+def dump_pins(ex):
+    """The (code, name) error records that the probe's dump and dump-seq lines require; nodump lines require none."""
+    return {(int(code), name) for line in ex["dump"] + ex["dump-seq"] for code, name in PIN_RE.findall(line)}
+
+
 def read_spec(spec_path):
     text = open(spec_path, encoding="utf-8").read()
     cites = set()
@@ -407,22 +427,23 @@ def check_pin(src, pin, spec_text):
 
 
 def read_header(src, rel):
-    path = os.path.join(src, rel)
-    codes = {}
-    for m in re.finditer(r"\b(ANVL_ERR_[A-Z0-9_]+)\s*=\s*(\d+)", open(path, encoding="utf-8").read()):
-        codes[int(m.group(2))] = m.group(1)
-    return codes
+    """The header's codes, {number: name}, for its enum lines and for its #define lines."""
+    text = open(os.path.join(src, rel), encoding="utf-8").read()
+    enum = {int(m.group(2)): m.group(1) for m in ENUM_RE.finditer(text)}
+    define = {int(m.group(2) or m.group(3)): m.group(1) for m in DEFINE_RE.finditer(text)}
+    return enum, define
 
 
 def read_headers(src, extra):
     """The codes of the core header and the extra ones, and a line for each number that two of them name differently."""
     codes, origin, twice = {}, {}, []
     for rel in (CORE_HEADER,) + extra:
-        for code, name in read_header(src, rel).items():
-            if codes.setdefault(code, name) != name:
-                twice.append("code %d is defined twice: %s (%s), %s (%s)"
-                             % (code, codes[code], origin[code], name, rel))
-            origin.setdefault(code, rel)
+        for form in read_header(src, rel):
+            for code, name in form.items():
+                if codes.setdefault(code, name) != name:
+                    twice.append("code %d is defined twice: %s (%s), %s (%s)"
+                                 % (code, codes[code], origin[code], name, rel))
+                origin.setdefault(code, rel)
     return codes, twice
 
 
@@ -564,10 +585,22 @@ def run(spec_dir, dump, opts, conf):
                                            find_probes(os.path.join(spec_dir, "probes"), None).items()}
     expected_codes = {int(ex["code"]) for ex in every.values()
                       if ex.get("status") == "error" and ex.get("code", "").isdigit()}
+    misnamed = []
+    for pid in sorted(every):
+        for code, name in sorted(dump_pins(every[pid])):
+            if code not in cat:
+                continue
+            if name == cat[code][0]:
+                expected_codes.add(code)
+            else:
+                misnamed.append("probe %s pins code %d as %s, the catalogue says %s"
+                                % (pid, code, name, cat[code][0]))
     covered = [c for c in sorted(cat) if c in expected_codes]
     untest = [c for c in sorted(cat) if c not in expected_codes and cat[c][1]]
     uncovered = [c for c in sorted(cat) if c not in expected_codes and not cat[c][1]]
     print("\n== Catalogue coverage ==")
+    for line in misnamed:
+        print("ERROR " + line)
     for c in uncovered:
         print("ERROR no probe expects code %d (%s)" % (c, cat[c][0]))
     for c in untest:
@@ -612,7 +645,8 @@ def run(spec_dir, dump, opts, conf):
           "catalogue codes %d covered %d untestable %d uncovered %d; header-only %d"
           % (len(probes), npass, nfail, len(missing), len(uncited), len(cat), len(covered),
              len(untest), len(uncovered), len(header_only)))
-    ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad and not twice
+    ok = (nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
+          and not twice and not misnamed)
     if opts["check-current"]:
         partial = ok and opts["area"]
         print("CURRENT PARTIAL" if partial else "CURRENT OK" if ok else "CURRENT FAIL")
