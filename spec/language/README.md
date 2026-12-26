@@ -76,6 +76,7 @@ A header gives a code as `ANVL_ERR_<NAME> = <N>`, `#define ANVL_ERR_<NAME> <N>` 
 `#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)`, with `<N>` decimal and nothing but a comment after a `#define`. A
 `#define` with any other value (an expression, a macro, hex, another cast) and any other prefix are not read. One number
 with two names, in two headers or in the two forms of one header, fails the run.
+Known limit: the reader does not strip comments, so a `#define` or enum line inside a block comment is still read.
 
 A catalogue code is covered by a probe that expects it (`status error` and `code`), or by a probe whose `dump` or
 `dump-seq` line holds the tokens `code=<N> name=<NAME>`, as in a body error of a probe that is `status ok`. `<NAME>` must
