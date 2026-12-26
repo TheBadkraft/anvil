@@ -73,7 +73,7 @@ last column contains `untestable` needs no probe. Optional line in the spec file
 Header codes are `ANVL_ERR_<NAME> = <N>`, `#define ANVL_ERR_<NAME> <N>` or
 `#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)`, <N> decimal, each `#define` alone on its line but for a comment; a
 `#define` with any other value, and any other prefix, is not read. One number with two
-names, in two headers or in the two forms of one header, fails the run.
+names, in two headers or in one, fails the run.
 
 Coverage. A catalogue code is covered by a probe that expects it (`status error` + `code`), or that has a `dump` or
 `dump-seq` line with the tokens `code=<N> name=<NAME>`, NAME being the catalogue's; another NAME fails the run. `nodump`
@@ -427,23 +427,21 @@ def check_pin(src, pin, spec_text):
 
 
 def read_header(src, rel):
-    """The header's codes, {number: name}, for its enum lines and for its #define lines."""
+    """The header's codes as (number, name) pairs: those of its enum lines, then those of its #define lines."""
     text = open(os.path.join(src, rel), encoding="utf-8").read()
-    enum = {int(m.group(2)): m.group(1) for m in ENUM_RE.finditer(text)}
-    define = {int(m.group(2) or m.group(3)): m.group(1) for m in DEFINE_RE.finditer(text)}
-    return enum, define
+    return ([(int(m.group(2)), m.group(1)) for m in ENUM_RE.finditer(text)]
+            + [(int(m.group(2) or m.group(3)), m.group(1)) for m in DEFINE_RE.finditer(text)])
 
 
 def read_headers(src, extra):
     """The codes of the core header and the extra ones, and a line for each number that two of them name differently."""
     codes, origin, twice = {}, {}, []
     for rel in (CORE_HEADER,) + extra:
-        for form in read_header(src, rel):
-            for code, name in form.items():
-                if codes.setdefault(code, name) != name:
-                    twice.append("code %d is defined twice: %s (%s), %s (%s)"
-                                 % (code, codes[code], origin[code], name, rel))
-                origin.setdefault(code, rel)
+        for code, name in read_header(src, rel):
+            if codes.setdefault(code, name) != name:
+                twice.append("code %d is defined twice: %s (%s), %s (%s)"
+                             % (code, codes[code], origin[code], name, rel))
+            origin.setdefault(code, rel)
     return codes, twice
 
 
