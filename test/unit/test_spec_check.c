@@ -934,6 +934,8 @@ static void test_spc36_only_feature_switches_reach_make(void) {
    expect_refused_before_the_build("target anvil-dump CC=gcc\n", "check.conf:1:");
    expect_refused_before_the_build("target anvil-dump SIGMA_CORE=x\n", "check.conf:1:");
    expect_refused_before_the_build("target anvil-dump WITH_ASL=2\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump SHELL=1\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump CC=0\n", "check.conf:1:");
 }
 
 /* ---------------------------------------------------------------------- *
@@ -1161,6 +1163,196 @@ static void test_spc47_a_header_through_a_symlink_is_refused(void) {
    drop_fixture();
 }
 
+/* ---- the dirty check: the environment and where the spec dir really is (BR-2612-anvl-spec-001) --------------------------- */
+
+/* a passing spec dir at <dir>/src/<rel> ("" is the --src root itself), committed */
+static void make_companion(const char *rel) {
+   char cmd[1400];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/%s' && cp -R '%s/spec/.' '%s/src/%s'", dir, rel, dir, dir, rel);
+   sh(cmd, NULL, 0);
+   commit_src("companion");
+}
+
+/* --check-current with --dump, an environment prefix, and --src and the spec dir relative to the fixture dir */
+static int run_current_env(const char *env, const char *src_rel, const char *spec_rel, char *out, size_t cap) {
+   char cmd[1800];
+   snprintf(cmd, sizeof cmd, "%s python3 %s --check-current '%s/%s' --src '%s/%s' --dump '%s/dump' 2>&1", env, CHECKER, dir,
+            spec_rel, dir, src_rel, dir);
+   return sh(cmd, out, cap);
+}
+
+static void expect_dirty(int rc, const char *out, const char *path) {
+   TestBit.is_true(rc == 2, "an uncommitted change exits 2");
+   TestBit.is_true(has(out, "dirty --src"), "the message says the tree is dirty");
+   TestBit.is_true(has(out, path), "the message names the dirty path");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+}
+
+#define LITERAL_ENV "GIT_LITERAL_PATHSPECS=1"
+#define PROBE_EDIT "status ok\n# edited, not committed\n"
+
+/* ---------------------------------------------------------------------- *
+ * SPC48 - GIT_LITERAL_PATHSPECS, which git hooks inherit, does not hide a
+ * dirty probe in the spec dir
+ * ---------------------------------------------------------------------- */
+static void test_spc48_literal_pathspecs_env_hides_no_dirty_probe(void) {
+   static char out[16384];
+   make_companion("spec/anvilscript");
+   int rc = run_current_env(LITERAL_ENV, "src", "src/spec/anvilscript", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed spec dir is CURRENT OK");
+   put("src/spec/anvilscript/probes/LEX/LEX-001.expect", PROBE_EDIT);
+   rc = run_current_env(LITERAL_ENV, "src", "src/spec/anvilscript", out, sizeof out);
+   expect_dirty(rc, out, "spec/anvilscript/probes/LEX/LEX-001.expect");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC49 - GIT_LITERAL_PATHSPECS does not make a tracked check.conf
+ * "not tracked"
+ * ---------------------------------------------------------------------- */
+static void test_spc49_literal_pathspecs_env_keeps_a_tracked_conf(void) {
+   static char out[16384];
+   make_companion("spec/anvilscript");
+   put("src/spec/anvilscript/check.conf", "# nothing set\n");
+   commit_src("conf");
+   int rc = run_current_env(LITERAL_ENV, "src", "src/spec/anvilscript", out, sizeof out);
+   TestBit.is_true(rc == 0, "a tracked, clean check.conf exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(!has(out, "not tracked"), "the tracked check.conf is not called untracked");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC50 - --src given through a symlink still dirty-checks the spec dir
+ * ---------------------------------------------------------------------- */
+static void test_spc50_a_symlinked_src_still_checks_the_spec_dir(void) {
+   static char out[16384];
+   char cmd[700];
+   make_companion("spec/anvilscript");
+   snprintf(cmd, sizeof cmd, "ln -s src '%s/srclink'", dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "a symlink to the repo is made");
+   int rc = run_current_env("", "srclink", "src/spec/anvilscript", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed spec dir is CURRENT OK");
+   put("src/spec/anvilscript/asl-note.md", "not committed\n");
+   rc = run_current_env("", "srclink", "src/spec/anvilscript", out, sizeof out);
+   expect_dirty(rc, out, "spec/anvilscript/asl-note.md");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC51 - a spec dir that is the --src root has the whole tree checked
+ * ---------------------------------------------------------------------- */
+static void test_spc51_a_spec_dir_at_the_src_root_checks_the_tree(void) {
+   static char out[16384];
+   char cmd[700];
+   make_companion("");
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/other'", dir);
+   sh(cmd, NULL, 0);
+   put("src/other/y.txt", "committed\n");
+   commit_src("other");
+   int rc = run_current_env("", "src", "src", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed tree is CURRENT OK");
+   put("src/other/y.txt", "edited, not committed\n");
+   rc = run_current_env("", "src", "src", out, sizeof out);
+   expect_dirty(rc, out, "other/y.txt");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC52 - a spec dir named ..x lies inside --src
+ * ---------------------------------------------------------------------- */
+static void test_spc52_a_spec_dir_named_dot_dot_x_is_inside_src(void) {
+   static char out[16384];
+   make_companion("..x");
+   int rc = run_current_env("", "src", "src/..x", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed spec dir is CURRENT OK");
+   put("src/..x/probes/LEX/LEX-001.expect", PROBE_EDIT);
+   rc = run_current_env("", "src", "src/..x", out, sizeof out);
+   expect_dirty(rc, out, "..x/probes/LEX/LEX-001.expect");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC53 - a tool path through a symlinked directory that leads out of
+ * --src is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc53_a_tool_through_a_symlink_out_of_src_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_conf_build_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir '%s/outside' && cp '%s/dump' '%s/outside/t' && ln -s '%s/outside' '%s/src/ol'", dir, dir,
+            dir, dir, dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "a directory symlink out of --src is made");
+   commit_src("outward link");
+   put_conf("tool ol/t\n");
+   int rc = run_current_building(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   TestBit.is_true(!build_ran(), "no build ran");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC54 - a header whose name is a glob is looked up literally: a tracked
+ * file it would match does not make it tracked
+ * ---------------------------------------------------------------------- */
+static void test_spc54_a_glob_header_name_is_looked_up_literally(void) {
+   static char out[16384];
+   char cmd[700];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/extra'", dir);
+   sh(cmd, NULL, 0);
+   put("src/.gitignore", "g\\*.h\n");
+   put("src/extra/gg.h", "/* no codes */\n");
+   commit_src("gg");
+   put("src/extra/g*.h", "/* no codes */\n");
+   put_conf("header extra/g*.h\n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   TestBit.is_true(has(out, "is not tracked"), "the message says the header is not tracked");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC55 - a core header that is not UTF-8 is a usage error
+ * ---------------------------------------------------------------------- */
+static void test_spc55_a_core_header_that_is_not_utf8_is_a_usage_error(void) {
+   static char out[16384];
+   make_fixture();
+   put("src/include/anvil_error_codes.h", "/* \xff\xfe */\n");
+   commit_src("bad core header");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 2, "a core header that is not UTF-8 exits 2");
+   TestBit.is_true(has(out, "cannot read header"), "the message says the header cannot be read");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC56 - a spec dir that is a symlink inside --src is dirty-checked at
+ * the link too: pointing it elsewhere is an uncommitted change
+ * ---------------------------------------------------------------------- */
+static void test_spc56_a_symlinked_spec_dir_is_dirty_checked(void) {
+   static char out[16384];
+   char cmd[2600];
+   make_fixture();
+   snprintf(cmd, sizeof cmd,
+            "cp -R '%s/spec' '%s/outside1' && cp -R '%s/spec' '%s/outside2' && mkdir '%s/src/spec' && "
+            "ln -s '%s/outside1' '%s/src/spec/anvilscript'",
+            dir, dir, dir, dir, dir, dir, dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "the spec dir is a symlink to a directory outside --src");
+   commit_src("linked spec dir");
+   int rc = run_current_env("", "src", "src/spec/anvilscript", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed link is CURRENT OK");
+   snprintf(cmd, sizeof cmd, "ln -sfn '%s/outside2' '%s/src/spec/anvilscript'", dir, dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "the link is pointed elsewhere and not committed");
+   rc = run_current_env("", "src", "src/spec/anvilscript", out, sizeof out);
+   expect_dirty(rc, out, "spec/anvilscript");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -1213,5 +1405,22 @@ int main(void) {
    TestBit.run_ex("SPC46_a_fifo_conf_is_refused", NULL, test_spc46_a_fifo_conf_is_refused, th);
    TestBit.run_ex("SPC47_a_header_through_a_symlink_is_refused", NULL,
                   test_spc47_a_header_through_a_symlink_is_refused, th);
+   TestBit.run_ex("SPC48_literal_pathspecs_env_hides_no_dirty_probe", NULL,
+                  test_spc48_literal_pathspecs_env_hides_no_dirty_probe, th);
+   TestBit.run_ex("SPC49_literal_pathspecs_env_keeps_a_tracked_conf", NULL,
+                  test_spc49_literal_pathspecs_env_keeps_a_tracked_conf, th);
+   TestBit.run_ex("SPC50_a_symlinked_src_still_checks_the_spec_dir", NULL,
+                  test_spc50_a_symlinked_src_still_checks_the_spec_dir, th);
+   TestBit.run_ex("SPC51_a_spec_dir_at_the_src_root_checks_the_tree", NULL,
+                  test_spc51_a_spec_dir_at_the_src_root_checks_the_tree, th);
+   TestBit.run_ex("SPC52_a_spec_dir_named_dot_dot_x_is_inside_src", NULL,
+                  test_spc52_a_spec_dir_named_dot_dot_x_is_inside_src, th);
+   TestBit.run_ex("SPC53_a_tool_through_a_symlink_out_of_src_is_refused", NULL,
+                  test_spc53_a_tool_through_a_symlink_out_of_src_is_refused, th);
+   TestBit.run_ex("SPC54_a_glob_header_name_is_looked_up_literally", NULL,
+                  test_spc54_a_glob_header_name_is_looked_up_literally, th);
+   TestBit.run_ex("SPC55_a_core_header_that_is_not_utf8_is_a_usage_error", NULL,
+                  test_spc55_a_core_header_that_is_not_utf8_is_a_usage_error, th);
+   TestBit.run_ex("SPC56_a_symlinked_spec_dir_is_dirty_checked", NULL, test_spc56_a_symlinked_spec_dir_is_dirty_checked, th);
    return TestBit.report();
 }
