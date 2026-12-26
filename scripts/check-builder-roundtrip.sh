@@ -8,7 +8,7 @@ dump=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root/conformance/cases/builder" || exit 2
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 known="$root/conformance/builder-roundtrip-known.txt"
 n=0; bad=0; known_n=0; scripts=0
 for s in $(find . -type f -name '*.bscript' | sed 's|^\./||' | LC_ALL=C sort); do

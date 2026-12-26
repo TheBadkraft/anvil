@@ -5,7 +5,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 tmp=$(mktemp) || exit 2
-trap 'rm -f "$tmp"' EXIT INT TERM
+trap 'rm -f "$tmp" "$tmp.old" "$tmp.new"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 sh scripts/gen-drift-tables.sh > "$tmp" || { echo "FAIL gen-drift-tables"; exit 1; }
 # A code in the committed table that the headers no longer declare with the same number was changed or removed.
 # The codes are stable public ABI: this is refused, also in write mode, and the table is never regenerated over it.
