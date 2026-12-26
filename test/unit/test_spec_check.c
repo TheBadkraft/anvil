@@ -572,6 +572,357 @@ static void test_spc18_a_dirty_spec_dir_outside_spec_language_is_refused(void) {
    drop_fixture();
 }
 
+/* ---- check.conf fixtures (FR-2612-anvl-spec-005) ------------------------------------------------------------------------ *
+ * A spec dir may hold a check.conf that names the make target, the dump tool and extra headers.  The build fixture's Makefile
+ * has two targets: anvil-dump, as before, and asl, which installs a second fake whose first line says asl-tool.  Both leave
+ * the marker <dir>/built, so a case can tell that no build ran even though the temporary directory is removed afterwards.
+ * ------------------------------------------------------------------------------------------------------------------------- */
+static void put_conf(const char *text) {
+   put("spec/check.conf", text);
+}
+
+static void commit_src(const char *msg) {
+   char cmd[1024];
+   snprintf(cmd, sizeof cmd,
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "git -c user.name=t -c user.email=t@example.invalid commit -q -m '%s'",
+            dir, msg);
+   sh(cmd, NULL, 0);
+}
+
+static void make_conf_build_fixture(void) {
+   char cmd[1024], makefile[2048];
+   make_build_fixture(false);
+   snprintf(makefile, sizeof makefile,
+            "anvil-dump:\n\t@touch '%s/built'\n\t@mkdir -p build/tools\n\t@cp tools/fake-dump.sh build/tools/anvil-dump\n"
+            "\t@echo \"with_asl=$(WITH_ASL)\" > build/tools/asl.txt\n"
+            "asl:\n\t@touch '%s/built'\n\t@mkdir -p build/tools\n\t@cp tools/fake-asl-dump.sh build/tools/anvil-asl-dump\n",
+            dir, dir);
+   put("src/Makefile", makefile);
+   put("src/tools/fake-asl-dump.sh",
+       "#!/bin/sh\necho 'anvil-dump format 1 asl-tool'\necho 'status ok'\necho 'value type=BARE text=\"a\"'\n");
+   snprintf(cmd, sizeof cmd, "chmod +x '%s/src/tools/fake-asl-dump.sh'", dir);
+   sh(cmd, NULL, 0);
+   commit_src("asl target");
+}
+
+static bool build_ran(void) {
+   char path[600];
+   snprintf(path, sizeof path, "%s/built", dir);
+   return access(path, F_OK) == 0;
+}
+
+/* a refusal of check.conf: a usage error that names the file (and the line, when at is "check.conf:N:") */
+static void expect_refusal(int rc, const char *out, const char *at) {
+   TestBit.is_true(rc == 2, "a refused check.conf exits 2");
+   TestBit.is_true(has(out, at), "the message names check.conf and the line");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+}
+
+/* writes the conf into a fresh build fixture, runs without --dump and expects a refusal before any build */
+static void expect_refused_before_the_build(const char *conf, const char *at) {
+   static char out[16384], tmp[1024];
+   make_conf_build_fixture();
+   put_conf(conf);
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   expect_refusal(rc, out, at);
+   TestBit.is_true(!build_ran(), "no build ran");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC19 - with no check.conf the build is the one it has always been
+ * ---------------------------------------------------------------------- */
+static void test_spc19_no_conf_builds_anvil_dump_as_before(void) {
+   static char out[16384], tmp[1024];
+   make_conf_build_fixture();
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   TestBit.is_true(rc == 0, "a passing tree with no check.conf exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(has(out, "with_asl=0"), "the anvil-dump target ran with WITH_ASL=0");
+   TestBit.is_true(has(out, "build/tools/anvil-dump\n"), "the tool run is build/tools/anvil-dump");
+   TestBit.is_true(!has(out, "asl-tool"), "the other target's tool is not run");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC20 - with no check.conf only include/anvil_error_codes.h is read
+ * ---------------------------------------------------------------------- */
+static void make_split_header_fixture(const char *core, const char *extra) {
+   make_catalogue_fixture();
+   put("src/include/anvil_error_codes.h", core);
+   put("src/src/extra.h", extra);
+   commit_src("split header");
+}
+
+static void test_spc20_no_conf_reads_only_the_core_header(void) {
+   static char out[16384];
+   make_split_header_fixture("ANVL_ERR_A = 4017,\n", "ANVL_ERR_B = 4018,\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "a code defined only in another header exits 1");
+   TestBit.is_true(has(out, "catalogue code 4018 (ANVL_ERR_B) is not in the header"), "the report says 4018 is not in the header");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC21 - check.conf names the make target and the tool it builds; a
+ * given --dump still wins over the tool
+ * ---------------------------------------------------------------------- */
+static void test_spc21_conf_target_and_tool_are_used(void) {
+   static char out[16384], tmp[1024], status[1024];
+   make_conf_build_fixture();
+   put_conf("# the companion's reader\n\n  target   asl  \ntool build/tools/anvil-asl-dump\n");
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   src_status(status, sizeof status);
+   TestBit.is_true(rc == 0, "a passing tree exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(has(out, "asl-tool"), "the conf's target was built and its tool run");
+   TestBit.is_true(has(out, "build/tools/anvil-asl-dump\n"), "the report names the conf's tool");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   TestBit.is_true(status[0] == '\0', "git status --ignored of --src is empty");
+   TestBit.is_true(!src_has_build(), "no build/ appears in --src");
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "with --dump the run is CURRENT OK");
+   TestBit.is_true(!has(out, "asl-tool"), "a given --dump wins over the conf's tool");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC22 - a target line may set make variables
+ * ---------------------------------------------------------------------- */
+static void test_spc22_conf_target_carries_make_variables(void) {
+   static char out[16384];
+   make_conf_build_fixture();
+   put_conf("target anvil-dump WITH_ASL=1\n");
+   int rc = run_current_building(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "a passing tree is CURRENT OK");
+   TestBit.is_true(has(out, "with_asl=1"), "the build saw WITH_ASL=1");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC23 - header lines name headers read in addition to the core one
+ * ---------------------------------------------------------------------- */
+static void test_spc23_conf_headers_are_read_in_addition(void) {
+   static char out[16384];
+   make_split_header_fixture("ANVL_ERR_A = 4017,\n", "ANVL_ERR_B = 4018,\nANVL_ERR_A = 4017,\n");
+   put_conf("header src/extra.h\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "codes of the core header and of the extra header both count");
+   TestBit.is_true(!has(out, "defined twice"), "the same name for a number in two headers is no error");
+   drop_fixture();
+
+   make_split_header_fixture("/* no codes */\n", "ANVL_ERR_A = 4017,\n");
+   put("src/src/more.h", "ANVL_ERR_B = 4018,\n");
+   commit_src("second header");
+   put_conf("header src/extra.h\nheader src/more.h\n");
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "header is repeatable: every named header counts");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC24 - one code number with two names across the headers fails
+ * ---------------------------------------------------------------------- */
+static void test_spc24_a_code_defined_twice_fails(void) {
+   static char out[16384];
+   make_split_header_fixture("ANVL_ERR_A = 4017,\nANVL_ERR_B = 4018,\n", "ANVL_ERR_OTHER = 4018,\n");
+   put_conf("header src/extra.h\n");
+   int rc = run_current(out, sizeof out);
+   const char *line = strstr(out, "ERROR code 4018 is defined twice: ");
+   TestBit.is_true(rc == 1, "a code defined with two names exits 1");
+   TestBit.is_true(line != NULL, "the report has the defined-twice line");
+   TestBit.is_true(line != NULL && has(line, "ANVL_ERR_B (include/anvil_error_codes.h)"), "it names the first name and its file");
+   TestBit.is_true(line != NULL && has(line, "ANVL_ERR_OTHER (src/extra.h)"), "it names the second name and its file");
+   TestBit.is_true(has(out, "CURRENT FAIL"), "the last line says CURRENT FAIL");
+   TestBit.is_true(!has(out, USAGE_LINE), "it is a failed check, not a usage error");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC25 - an unknown key is a usage error, in either mode
+ * ---------------------------------------------------------------------- */
+static void test_spc25_an_unknown_key_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   put_conf("# settings\ntool-path build/tools/x\n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:2:");
+   snprintf(cmd, sizeof cmd, "python3 %s '%s/spec' '%s/dump' --src '%s/src' 2>&1", CHECKER, dir, dir, dir);
+   rc = sh(cmd, out, sizeof out);
+   expect_refusal(rc, out, "check.conf:2:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC26 - a key with no value is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc26_a_key_without_a_value_is_refused(void) {
+   static char out[16384];
+   make_fixture();
+   put_conf("# settings\ntool   \n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:2:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC27 - target given twice is refused at the second line
+ * ---------------------------------------------------------------------- */
+static void test_spc27_target_twice_is_refused(void) {
+   static char out[16384];
+   make_fixture();
+   put_conf("target asl\n# again\ntarget anvil-dump\n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:3:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC28 - tool given twice is refused at the second line
+ * ---------------------------------------------------------------------- */
+static void test_spc28_tool_twice_is_refused(void) {
+   static char out[16384];
+   make_fixture();
+   put_conf("tool build/tools/a\n# again\ntool build/tools/b\n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:3:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC29 - a tool path that leaves --src is refused before any build
+ * ---------------------------------------------------------------------- */
+static void test_spc29_a_tool_path_leaving_src_is_refused(void) {
+   expect_refused_before_the_build("tool ../dump\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump\ntool build/../../dump\n", "check.conf:2:");
+   expect_refused_before_the_build("tool /bin/true\n", "check.conf:1:");
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC30 - a header path that leaves --src, by a symlink, an absolute
+ * path or .., is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc30_a_header_path_leaving_src_is_refused(void) {
+   static char out[16384];
+   char cmd[1400], conf[600];
+   make_fixture();
+   put("outside.h", "/* no codes */\n");
+   snprintf(cmd, sizeof cmd, "ln -s ../../outside.h '%s/src/include/out.h'", dir);
+   sh(cmd, NULL, 0);
+   commit_src("symlink");
+   put_conf("# leaves --src through a symlink\nheader include/out.h\n");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:2:");
+   snprintf(conf, sizeof conf, "header %s/outside.h\n", dir);
+   put_conf(conf);
+   rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   put_conf("header ../outside.h\n");
+   rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC31 - a target word that make would expand is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc31_a_target_word_make_would_expand_is_refused(void) {
+   expect_refused_before_the_build("target anvil-dump X=$(HOME)\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump $(HOME)\n", "check.conf:1:");
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC32 - an option as a target word, or a target line with no target
+ * name, is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc32_an_option_or_no_target_name_is_refused(void) {
+   expect_refused_before_the_build("target -B anvil-dump\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump --eval=x\n", "check.conf:1:");
+   expect_refused_before_the_build("target WITH_ASL=0\n", "check.conf:1:");
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC33 - a check.conf that is no regular file, or is not UTF-8, is
+ * refused
+ * ---------------------------------------------------------------------- */
+static void test_spc33_an_unreadable_conf_is_refused(void) {
+   static char out[16384];
+   char path[600];
+   make_fixture();
+   snprintf(path, sizeof path, "%s/spec/check.conf", dir);
+   TestBit.is_true(mkdir(path, 0700) == 0, "a directory check.conf is made in the spec dir");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf");
+   TestBit.is_true(rmdir(path) == 0, "the directory is removed");
+   put_conf("# \xff\xfe not UTF-8\n");
+   rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC34 - a tool that is not a regular file is a usage error, whether it
+ * comes from check.conf or from --dump
+ * ---------------------------------------------------------------------- */
+static void expect_not_a_tool(int rc, const char *out) {
+   TestBit.is_true(rc == 2, "a tool that is a directory exits 2");
+   TestBit.is_true(has(out, "anvil-dump is not executable"), "the message names anvil-dump");
+   TestBit.is_true(has(out, USAGE_LINE), "the usage line is printed");
+   TestBit.is_true(!has(out, "Traceback"), "no traceback");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+}
+
+static void test_spc34_a_tool_that_is_no_regular_file_is_refused(void) {
+   static char out[16384], tmp[1024];
+   char cmd[1400];
+   make_conf_build_fixture();
+   put_conf("tool build/tools\n");
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   expect_not_a_tool(rc, out);
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+   drop_fixture();
+
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "python3 %s '%s/spec' '%s/src' --src '%s/src' 2>&1", CHECKER, dir, dir, dir);
+   rc = sh(cmd, out, sizeof out);
+   expect_not_a_tool(rc, out);
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC35 - --check-current refuses an uncommitted edit in a header that
+ * check.conf names, also outside the reader paths
+ * ---------------------------------------------------------------------- */
+static void test_spc35_a_dirty_conf_header_is_refused(void) {
+   static char out[16384];
+   char cmd[700];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/extra'", dir);
+   sh(cmd, NULL, 0);
+   put("src/extra/codes.h", "/* no codes */\n");
+   commit_src("extra header");
+   put_conf("header extra/codes.h\n");
+   int rc_clean = run_current(out, sizeof out);
+   TestBit.is_true(rc_clean == 0 && has(out, "CURRENT OK"), "the committed header is CURRENT OK");
+   put("src/extra/codes.h", "/* edited, not committed */\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 2, "an uncommitted edit in a conf header exits 2");
+   TestBit.is_true(has(out, "dirty --src"), "the message says the tree is dirty");
+   TestBit.is_true(has(out, "extra/codes.h"), "the message names the dirty header");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -591,5 +942,24 @@ int main(void) {
    TestBit.run_ex("SPC17_a_directory_is_not_a_spec_file", NULL, test_spc17_a_directory_is_not_a_spec_file, th);
    TestBit.run_ex("SPC18_a_dirty_spec_dir_outside_spec_language_is_refused", NULL,
                   test_spc18_a_dirty_spec_dir_outside_spec_language_is_refused, th);
+   TestBit.run_ex("SPC19_no_conf_builds_anvil_dump_as_before", NULL, test_spc19_no_conf_builds_anvil_dump_as_before, th);
+   TestBit.run_ex("SPC20_no_conf_reads_only_the_core_header", NULL, test_spc20_no_conf_reads_only_the_core_header, th);
+   TestBit.run_ex("SPC21_conf_target_and_tool_are_used", NULL, test_spc21_conf_target_and_tool_are_used, th);
+   TestBit.run_ex("SPC22_conf_target_carries_make_variables", NULL, test_spc22_conf_target_carries_make_variables, th);
+   TestBit.run_ex("SPC23_conf_headers_are_read_in_addition", NULL, test_spc23_conf_headers_are_read_in_addition, th);
+   TestBit.run_ex("SPC24_a_code_defined_twice_fails", NULL, test_spc24_a_code_defined_twice_fails, th);
+   TestBit.run_ex("SPC25_an_unknown_key_is_refused", NULL, test_spc25_an_unknown_key_is_refused, th);
+   TestBit.run_ex("SPC26_a_key_without_a_value_is_refused", NULL, test_spc26_a_key_without_a_value_is_refused, th);
+   TestBit.run_ex("SPC27_target_twice_is_refused", NULL, test_spc27_target_twice_is_refused, th);
+   TestBit.run_ex("SPC28_tool_twice_is_refused", NULL, test_spc28_tool_twice_is_refused, th);
+   TestBit.run_ex("SPC29_a_tool_path_leaving_src_is_refused", NULL, test_spc29_a_tool_path_leaving_src_is_refused, th);
+   TestBit.run_ex("SPC30_a_header_path_leaving_src_is_refused", NULL, test_spc30_a_header_path_leaving_src_is_refused, th);
+   TestBit.run_ex("SPC31_a_target_word_make_would_expand_is_refused", NULL,
+                  test_spc31_a_target_word_make_would_expand_is_refused, th);
+   TestBit.run_ex("SPC32_an_option_or_no_target_name_is_refused", NULL, test_spc32_an_option_or_no_target_name_is_refused, th);
+   TestBit.run_ex("SPC33_an_unreadable_conf_is_refused", NULL, test_spc33_an_unreadable_conf_is_refused, th);
+   TestBit.run_ex("SPC34_a_tool_that_is_no_regular_file_is_refused", NULL,
+                  test_spc34_a_tool_that_is_no_regular_file_is_refused, th);
+   TestBit.run_ex("SPC35_a_dirty_conf_header_is_refused", NULL, test_spc35_a_dirty_conf_header_is_refused, th);
    return TestBit.report();
 }
