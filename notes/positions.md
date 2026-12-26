@@ -149,6 +149,11 @@ schema and document in a tight loop (about 0.13 microseconds a call): it calls n
 orders, the same control) it is **0.996x** (0.979..1.010; control 0.999x), so what moved is where the heap put the documents after the earlier workloads (the text now sits behind a
 32-byte head), the layout effect `notes/source-identity-registry.md` already records for the document struct. It is reported, not accepted: the owner decides.
 
+**Second measurement** (after the verifier's fix, `buffer.block` keeping the block start; branch vs main dc22ff8b, time ratio, lower is faster, same method, core 3, both orders, self-vs-self control):
+`parse_validate` 10 rounds: every row 0.987x to 1.016x (controls 0.994x to 1.006x) except **validate_small 1.040x** (1.032..1.052; control 1.000x); `include_load` 40 rounds: 0.993x to 1.000x (controls 0.999x to 1.002x);
+validate_small run alone, 30 rounds: **1.000x** (0.978..1.017; control 1.003x). Callgrind instructions for validate_small alone: main 1,817,535,153 Ir, branch 1,817,535,209 Ir, 1.00000003x (branch vs main, instructions, lower is fewer).
+The instruction counts are equal and the isolated time is equal, so the full-run 1.04x is the heap layout that the head gives the documents the earlier workloads leave behind. Not chased further; the owner decides.
+
 ## Decisions and what the code showed
 
 - **Blob starts.** The blob slice is the payload only, and the tag slice excludes the `@`. A tagged blob starts one byte before the tag slice (the `@`). An
