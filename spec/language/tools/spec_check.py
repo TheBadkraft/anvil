@@ -73,7 +73,7 @@ ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) "
 def usage(msg=None):
     if msg:
         print("spec_check: " + msg, file=sys.stderr)
-    print(__doc__.split("\n")[1], file=sys.stderr)
+    print(next(line for line in __doc__.split("\n") if line.startswith("Usage:")), file=sys.stderr)
     sys.exit(2)
 
 
@@ -332,7 +332,11 @@ def main():
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))  # so the finally below runs on SIGTERM
     try:
         if opts["check-current"]:
-            dirty = git(opts["src"], "status", "--porcelain", "--", *CURRENT_PATHS)
+            paths = list(CURRENT_PATHS)
+            spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
+            if spec_rel != os.curdir and not spec_rel.startswith(os.pardir):
+                paths.append(spec_rel)  # the given spec dir, when it lies inside --src
+            dirty = git(opts["src"], "status", "--porcelain", "--", *paths)
             if dirty is None or dirty:
                 print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
                 sys.exit(2)
