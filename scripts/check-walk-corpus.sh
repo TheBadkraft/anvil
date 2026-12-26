@@ -10,7 +10,7 @@ walk=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root/conformance/cases" || exit 2
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 find . -type f ! -name '*.dump' ! -name '*.frag' ! -name '*.wscript' ! -name '*.bscript' ! -name '*.sscript' | sed 's|^\./||' | LC_ALL=C sort > "$tmp/inputs"
 "$walk" < "$tmp/inputs" > "$tmp/out" 2>&1
 rc=$?

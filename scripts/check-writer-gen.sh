@@ -7,7 +7,7 @@ set -u
 dump=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d) || exit 2
-trap 'rm -rf "$tmp"' EXIT INT TERM
+trap 'rm -rf "$tmp"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 bad=0
 mkdir -p "$tmp/root/conformance/cases" && ln -s "$root/src" "$tmp/root/src"
 python3 "$root/conformance/seed/gen_writer.py" "$tmp/root" > "$tmp/gen.out" 2>&1 || { echo "FAIL gen_writer.py: $(tail -2 "$tmp/gen.out")"; bad=$((bad + 1)); }
