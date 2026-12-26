@@ -1353,6 +1353,207 @@ static void test_spc56_a_symlinked_spec_dir_is_dirty_checked(void) {
    drop_fixture();
 }
 
+/* ---- #define error codes and coverage from dump lines (FR-2612-anvl-spec-005) ------------------------------------------- *
+ * The AnvilScript companion's header writes its codes as #define, and its body errors are dump lines of status-ok probes.
+ * ------------------------------------------------------------------------------------------------------------------------- */
+
+/* the catalogue fixture's spec text with 4017, 4018 and the given rows; the scope covers 4000-4099 and 5100-5199 */
+static void put_catalogue(const char *rows) {
+   char text[2048];
+   snprintf(text, sizeof text,
+            "# Spec\n\nStatus: main commit abc1234.\n\n<!-- catalogue-scope: 4000-4099,5100-5199 -->\n\n## 3. Words\n\n"
+            "A word. [LEX-001, DOC-001]\n\n## 12. Error codes\n\n| Code | Name | Condition |\n|---|---|---|\n"
+            "| 4017 | ANVL_ERR_A | a |\n| 4018 | ANVL_ERR_B | b |\n%s",
+            rows);
+   put("spec/anvl-spec.md", text);
+}
+
+/* the catalogue fixture with the given rows and extra header, which check.conf names */
+static void make_define_fixture(const char *core, const char *rows, const char *extra) {
+   make_split_header_fixture(core, extra);
+   put_catalogue(rows);
+   put_conf("header src/extra.h\n");
+}
+
+#define CORE_A "ANVL_ERR_A = 4017,\n"
+#define CORE_AB "ANVL_ERR_A = 4017,\nANVL_ERR_B = 4018,\n"
+
+/* ---------------------------------------------------------------------- *
+ * SPC57 - `#define ANVL_ERR_<NAME> <N>` in a conf header is read
+ * ---------------------------------------------------------------------- */
+static void test_spc57_a_plain_define_is_read(void) {
+   static char out[16384];
+   make_define_fixture(CORE_A,
+                       "| 4019 | ANVL_ERR_C | untestable |\n| 4020 | ANVL_ERR_D | untestable |\n"
+                       "| 4021 | ANVL_ERR_E | untestable |\n",
+                       "#define ANVL_ERR_B 4018\n# define ANVL_ERR_C 4019 /* a comment */\n"
+                       "  #\tdefine   ANVL_ERR_D\t4020 // another\n#define ANVL_ERR_E 4021 /* a comment\n   over two lines */\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0, "the codes of the #define lines pass the header comparison");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(!has(out, "is not in the header"), "no code is missing from the header");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC58 - `#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)` is read
+ * ---------------------------------------------------------------------- */
+static void test_spc58_a_cast_define_is_read(void) {
+   static char out[16384];
+   make_define_fixture(CORE_A, "| 4019 | ANVL_ERR_C | untestable |\n| 4020 | ANVL_ERR_D | untestable |\n",
+                       "#define ANVL_ERR_B ((anvl_err_code)4018)\n# define ANVL_ERR_C ( ( anvl_err_code ) 4019 ) // spaced\n"
+                       "#define ANVL_ERR_D ((anvl_err_code)4020) /* a comment */\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0, "the codes of the cast #define lines pass the header comparison");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(!has(out, "is not in the header"), "no code is missing from the header");
+   drop_fixture();
+}
+
+/* a fake dump that reports status ok and the two body error records */
+static void put_body_dump(const char *first, const char *second) {
+   char text[1024];
+   snprintf(text, sizeof text, "#!/bin/sh\necho 'anvil-dump format 1'\necho 'status ok'\necho '%s'\necho '%s'\n", first, second);
+   put("dump", text);
+}
+
+#define BODY_A "body status=error code=4017 name=ANVL_ERR_A line=1 column=1"
+#define BODY_B "body status=error code=4018 name=ANVL_ERR_B line=1 column=1"
+
+/* ---------------------------------------------------------------------- *
+ * SPC59 - a dump or dump-seq line `code=N name=NAME` of a status-ok probe
+ * covers N
+ * ---------------------------------------------------------------------- */
+static void test_spc59_a_dump_line_covers_a_code(void) {
+   static char out[16384];
+   make_catalogue_fixture();
+   put_body_dump(BODY_A, BODY_B);
+   probe("LEX-001", "status ok\ndump-seq " BODY_A "\n");
+   put("spec/probes/DOC/DOC-001.expect", "status ok\ndump " BODY_B "\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(!has(out, "ERROR no probe expects code"), "both codes are covered by the dump lines");
+   TestBit.is_true(has(out, "covered 2 "), "the summary counts both as covered");
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the run is CURRENT OK");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC60 - a dump line that pins a code under another name fails the run
+ * and covers nothing
+ * ---------------------------------------------------------------------- */
+#define BODY_WRONG "body status=error code=4018 name=ANVL_ERR_WRONG line=1 column=1"
+
+static void test_spc60_a_dump_line_with_the_wrong_name_fails(void) {
+   static char out[16384];
+   make_catalogue_fixture();
+   put_body_dump(BODY_A, BODY_WRONG);
+   probe("LEX-001", "status ok\ndump " BODY_A "\n");
+   put("spec/probes/DOC/DOC-001.expect", "status ok\ndump " BODY_WRONG "\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "a wrongly named pin exits 1");
+   TestBit.is_true(has(out, "ERROR probe DOC-001 pins code 4018 as ANVL_ERR_WRONG, the catalogue says ANVL_ERR_B"),
+                   "the report names the probe, the code and both names");
+   TestBit.is_true(has(out, "ERROR no probe expects code 4018"), "the wrong name covers nothing");
+   TestBit.is_true(has(out, "CURRENT FAIL"), "the last line says CURRENT FAIL");
+   /* the same pin fails the run when another probe does cover the code */
+   probe("LEX-001", "status ok\ndump " BODY_A "\ndump code=4018 name=ANVL_ERR_B\n");
+   put_body_dump(BODY_A " code=4018 name=ANVL_ERR_B", BODY_WRONG);
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(!has(out, "ERROR no probe expects code"), "the other probe covers the code");
+   TestBit.is_true(rc == 1 && has(out, "CURRENT FAIL"), "the wrong pin still fails the run");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC61 - one header that names a number one way in an enum line and
+ * another in a #define line fails
+ * ---------------------------------------------------------------------- */
+static void test_spc61_the_two_forms_disagreeing_fails(void) {
+   static char out[16384];
+   make_split_header_fixture(CORE_AB "ANVL_ERR_P = 5121,\n#define ANVL_ERR_Q 5121\n", "/* unused */\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "two names for one number in one header exit 1");
+   TestBit.is_true(has(out, "ERROR code 5121 is defined twice: ANVL_ERR_P (include/anvil_error_codes.h), "
+                            "ANVL_ERR_Q (include/anvil_error_codes.h)"),
+                   "the report names both names and the header");
+   TestBit.is_true(has(out, "CURRENT FAIL"), "the last line says CURRENT FAIL");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC62 - a #define whose value is no plain decimal number or the one
+ * cast is ignored, not guessed at
+ * ---------------------------------------------------------------------- */
+static void expect_not_read(const char *out, const char *row) {
+   char line[160];
+   snprintf(line, sizeof line, "ERROR catalogue code %s is not in the header", row);
+   TestBit.is_true(has(out, line), line);
+}
+
+static void test_spc62_other_define_values_are_ignored(void) {
+   static char out[16384];
+   make_define_fixture(CORE_AB,
+                       "| 4019 | ANVL_ERR_C | untestable |\n| 4020 | ANVL_ERR_D | untestable |\n"
+                       "| 4021 | ANVL_ERR_E | untestable |\n| 4022 | ANVL_ERR_F | untestable |\n"
+                       "| 4023 | ANVL_ERR_G | untestable |\n| 5121 | ANVL_ERR_H | untestable |\n",
+                       "#define ANVL_ERR_C 4019 + 0\n#define OTHER_CODE 4020\n#define ANVL_ERR_D OTHER_CODE\n"
+                       "#define ANVL_ERR_E 0xFB5\n#define ANVL_ERR_F ((int)4022)\n"
+                       "#define ANVL_ERR_G ((anvl_err_code)4023) + 1\n#define ANVL_ERR_H (5100 + 21)\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "the catalogue codes are missing, so the run exits 1");
+   expect_not_read(out, "4019 (ANVL_ERR_C)");
+   expect_not_read(out, "4020 (ANVL_ERR_D)");
+   expect_not_read(out, "4021 (ANVL_ERR_E)");
+   expect_not_read(out, "4022 (ANVL_ERR_F)");
+   expect_not_read(out, "4023 (ANVL_ERR_G)");
+   expect_not_read(out, "5121 (ANVL_ERR_H)");
+   TestBit.is_true(has(out, "header-only 0"), "no number is made up from an ignored line");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC63 - only the ANVL_ERR_ prefix is read: ANVIL_ASL_ERR_* never is
+ * ---------------------------------------------------------------------- */
+#define ASL_OWN "#define ANVIL_ASL_ERR_CORE_TOO_OLD ((anvl_err_code)5150)\n#define ANVIL_ASL_ERR_CORE_TOO_NEW 5151\n"
+
+static void test_spc63_another_prefix_is_never_read(void) {
+   static char out[16384];
+   make_define_fixture(CORE_AB, "| 5150 | ANVIL_ASL_ERR_CORE_TOO_OLD | untestable |\n", ASL_OWN);
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "a catalogue row for it exits 1");
+   expect_not_read(out, "5150 (ANVIL_ASL_ERR_CORE_TOO_OLD)");
+   put_catalogue("");
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "without the row the run is CURRENT OK");
+   TestBit.is_true(has(out, "header-only 0"), "5150 and 5151, in scope, are not header codes");
+   TestBit.is_true(!has(out, "header codes missing"), "no header code is listed as missing");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC64 - a pin is whole tokens of a dump or dump-seq line; nodump lines
+ * pin nothing
+ * ---------------------------------------------------------------------- */
+static void test_spc64_a_pin_is_whole_tokens_and_never_nodump(void) {
+   static char out[16384];
+   make_split_header_fixture(CORE_AB "ANVL_ERR_X = 5121,\n", "/* unused */\n");
+   put_catalogue("| 5121 | ANVL_ERR_X | x |\n");
+   probe("LEX-001", "status error\ncode 4017\ndump code=512 name=ANVL_ERR_X\ndump xcode=5121 name=ANVL_ERR_X\n"
+                    "nodump code=5121 name=ANVL_ERR_X\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 1, "the run exits 1");
+   TestBit.is_true(has(out, "ERROR no probe expects code 5121 (ANVL_ERR_X)"),
+                   "code=512, xcode=5121 and a nodump line do not cover 5121");
+   drop_fixture();
+
+   make_split_header_fixture(CORE_AB "ANVL_ERR_Y = 512,\n", "/* unused */\n");
+   put_catalogue("| 512 | ANVL_ERR_Y | y |\n");
+   probe("LEX-001", "status error\ncode 4017\ndump code=5121 name=ANVL_ERR_Y\n");
+   rc = run_current(out, sizeof out);
+   TestBit.is_true(has(out, "ERROR no probe expects code 512 (ANVL_ERR_Y)"), "code=5121 does not cover 512");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -1422,5 +1623,13 @@ int main(void) {
    TestBit.run_ex("SPC55_a_core_header_that_is_not_utf8_is_a_usage_error", NULL,
                   test_spc55_a_core_header_that_is_not_utf8_is_a_usage_error, th);
    TestBit.run_ex("SPC56_a_symlinked_spec_dir_is_dirty_checked", NULL, test_spc56_a_symlinked_spec_dir_is_dirty_checked, th);
+   TestBit.run_ex("SPC57_a_plain_define_is_read", NULL, test_spc57_a_plain_define_is_read, th);
+   TestBit.run_ex("SPC58_a_cast_define_is_read", NULL, test_spc58_a_cast_define_is_read, th);
+   TestBit.run_ex("SPC59_a_dump_line_covers_a_code", NULL, test_spc59_a_dump_line_covers_a_code, th);
+   TestBit.run_ex("SPC60_a_dump_line_with_the_wrong_name_fails", NULL, test_spc60_a_dump_line_with_the_wrong_name_fails, th);
+   TestBit.run_ex("SPC61_the_two_forms_disagreeing_fails", NULL, test_spc61_the_two_forms_disagreeing_fails, th);
+   TestBit.run_ex("SPC62_other_define_values_are_ignored", NULL, test_spc62_other_define_values_are_ignored, th);
+   TestBit.run_ex("SPC63_another_prefix_is_never_read", NULL, test_spc63_another_prefix_is_never_read, th);
+   TestBit.run_ex("SPC64_a_pin_is_whole_tokens_and_never_nodump", NULL, test_spc64_a_pin_is_whole_tokens_and_never_nodump, th);
    return TestBit.report();
 }
