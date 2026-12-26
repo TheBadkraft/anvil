@@ -23,8 +23,8 @@ enhancement: additive, and behind the .NET port.
 - **Q46, absolute include paths:** define "absolute" per host. The .NET port runs on Windows,
   where `C:\x.anvl` must be absolute. This one goes to the ANVL Engineer first.
 
-**Keep as is (recommended; one ruling covers all):** Q1-Q16, Q18-Q24, Q26, Q29, Q30, Q33-Q45,
-Q47, Q49 and Q50.
+**Keep as is (recommended; one ruling covers all):** Q1-Q16, Q18-Q24, Q26, Q29, Q30, Q34-Q45,
+Q47, Q49 and Q50. Q33 has a ruling (below).
 - These are either by design or code-naming issues that stable ABI rules out changing.
 - Specific codes or messages for Q1, Q3, Q6, Q9, Q10, Q14 and Q19 (the 4053 message does not name
   the file) can go to the enhancement queue.
@@ -281,6 +281,7 @@ Dropped.
 - **Spec:** 3.1, 4.
 - **Why it looks odd:** Comments are skipped between names, collection elements and statements, but not here. A bare word can start with `//`, so text that looks like a comment is a value.
 - **Decision needed:** Is a bare word allowed to start with `//`, and are comments meant to be refused after `:=` and before `;`?
+- **Ruling (owner, 2026-12-26, relayed by the ANVL Engineer):** a comment right after `:=` "is bad form and those documents should be few and far between", which accepts the break of `x := //c;`. The spec-first draft skips blanks and comments after `:=`. The line rule of Q50 still holds, so a line comment there is 2003 at its LF. The probes that flip are SRC-031, DOC-073, DOC-072 and LEX-010. **HELD** until the owner confirms the exact before and after, including where a block comment holding a LF is reported (the Grammarian recommends at that LF). Comments between the value and `;` are not ruled and stay refused.
 
 **Q34. An attribute value runs to the next `,` or `]`, so a missing comma is never 3014**
 - **Observed:** `x @[a=1 b=2] := 1;` is accepted: one attribute with the bare value `1 b=2`. `x @[a=1 2] := 1;` is accepted. `x @[a b] := 1;` is 3014 at 1:7.
