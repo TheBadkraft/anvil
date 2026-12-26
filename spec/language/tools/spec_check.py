@@ -42,14 +42,28 @@ reader sources (src/, include/, tools/, Makefile) are identical to it. A run wit
 claims a match. anvil-dump reports no build commit; the run prints its dump-format version and the
 binary's SHA-256, so a report names the reader it used.
 
+CONF. A spec dir may hold `check.conf`: UTF-8, one `key value` per line, blank lines and `#` lines ignored. Keys:
+`target <words>` (the make arguments of the CURRENT build; default `anvil-dump WITH_ASL=0`; each word is a target name
+or a feature switch WITH_<NAME>=0 or =1, at least one target name; no other make variable), `tool <path>` (the dump tool
+in the built tree; default build/tools/anvil-dump; a given --dump wins) and `header <path>` (repeatable; read in
+addition to include/anvil_error_codes.h; one code number with two names across the headers fails the run). Refused with
+exit 2, naming check.conf and the line: an unknown key, a key without a value, a second target or tool, another target
+word, and a tool or header path that is absolute, holds `..`, or (with --src) resolves outside --src, and (with --src) a
+header path that goes through a symlink or a header that is missing, not a regular file or not UTF-8, all before any
+build; also a check.conf that is a symlink, is not a regular file or cannot be read. --check-current includes the header
+files of check.conf in its dirty check, and refuses one that git does not track, as it refuses an untracked check.conf
+in a spec dir inside --src. A dump tool that is not a regular, executable file (from check.conf or --dump) is refused
+with exit 2.
+
 CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
-untracked change under src, include, tools, Makefile, spec/language or the given spec dir when it lies inside --src:
-exit 2, the paths named). Without --dump it builds
-anvil-dump from `git archive HEAD` of --src (`make anvil-dump WITH_ASL=0` in a temporary directory, removed afterwards,
---src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never touches the status
-line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes, `CURRENT PARTIAL`
-(exit 1: part of the probes ran). A FAIL line names the spec sections that cite the probe: `FAIL LEX-001 (cited in 3.4)`.
+untracked change under src, include, tools, Makefile, spec/language, a header named by check.conf, or the given spec dir
+when it lies inside --src: exit 2, the paths named). Without --dump it builds anvil-dump from `git archive HEAD` of
+--src (`make` with the target of check.conf, default `anvil-dump WITH_ASL=0`, in a temporary directory, removed
+afterwards, --src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never
+touches the status line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes,
+`CURRENT PARTIAL` (exit 1: part of the probes ran). A FAIL line names the spec sections that cite the probe: `FAIL
+LEX-001 (cited in 3.4)`.
 
 Spec text: citations are bracketed ID lists, `[LEX-012, LEX-013]`. The catalogue is the markdown
 table under a heading containing "Error codes"; rows start `| 4017 | ANVL_ERR_... |`; a row whose
@@ -69,6 +83,13 @@ from collections import defaultdict
 
 ID_RE = re.compile(r"^([A-Z]+)-(\d{3})$")
 ERR_RE = re.compile(r"^error code=(\d+) name=(\S+) .*? line=(\d+) column=(\d+) ")
+CORE_HEADER = "include/anvil_error_codes.h"
+# what a spec dir without check.conf (or without a key in it) gets
+CONF_DEFAULTS = {"target": ("anvil-dump", "WITH_ASL=0"), "tool": "build/tools/anvil-dump", "header": ()}
+# A target word is one of these only. Building a dump tool needs feature switches, no other variable: SHELL, CC or a
+# source dir would run or compile something else; make expands `$(...)` in a value and takes `-x` as an option.
+ASSIGN_RE = re.compile(r"WITH_[A-Z0-9_]+=[01]")
+TARGET_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 def usage(msg=None):
@@ -103,6 +124,99 @@ def parse_args(argv):
     if len(pos) != 2:
         usage("need <spec dir> and <anvil-dump path>")
     return pos[0], pos[1], opts
+
+
+def leaves_src(path, src):
+    """True for an absolute path, one with `..`, or (src given) one that resolves outside src."""
+    if os.path.isabs(path) or os.pardir in path.split("/") or "\0" in path:
+        return True
+    if not src:
+        return False
+    root = os.path.realpath(src)
+    return os.path.commonpath([root, os.path.realpath(os.path.join(root, path))]) != root
+
+
+def header_fault(src, rel):
+    """Why the header rel of src cannot be read, or None."""
+    path = os.path.join(src, rel)
+    if not os.path.exists(path):
+        return "is missing"
+    if not os.path.isfile(path):
+        return "is not a regular file"
+    try:
+        with open(path, encoding="utf-8") as f:
+            f.read()
+    except UnicodeDecodeError:
+        return "is not UTF-8"
+    except OSError as e:
+        return "cannot be read: %s" % e.strerror
+    return None
+
+
+def rel_in_src(path, src, resolve=os.path.realpath):
+    """path relative to src, both put through resolve ("." for src itself); None when it lies outside src."""
+    rel = os.path.relpath(resolve(path), resolve(src))
+    return None if rel.split(os.sep)[0] == os.pardir else rel
+
+
+def untracked(src, rel):
+    """True when git does not track the file rel of src: the dirty check never sees an ignored one."""
+    return git(src, "ls-files", "--error-unmatch", "--", ":(literal)" + rel) is None
+
+
+def read_conf(spec_dir, src, current):
+    """The settings of <spec dir>/check.conf over CONF_DEFAULTS; anything wrong in the file is a usage error."""
+    conf = dict(CONF_DEFAULTS)
+    path = os.path.join(spec_dir, "check.conf")
+    if not os.path.lexists(path):
+        return conf
+    if os.path.islink(path) or not os.path.isfile(path):
+        usage("%s: not a regular file" % path)
+    if current:
+        rel = rel_in_src(path, src)
+        if rel is not None and untracked(src, rel):
+            usage("%s: not tracked in --src" % path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+    except (OSError, UnicodeDecodeError) as e:
+        usage("%s: cannot read: %s" % (path, e))
+    seen = set()
+    for n, raw in enumerate(lines, 1):
+        words = raw.strip().split(None, 1)
+        if not words or words[0].startswith("#"):
+            continue
+        key, at = words[0], "%s:%d: " % (path, n)
+        if key not in CONF_DEFAULTS:
+            usage(at + "unknown key %r" % key)
+        if len(words) < 2:
+            usage(at + "key %s has no value" % key)
+        if key != "header" and key in seen:
+            usage(at + "%s is given twice" % key)
+        seen.add(key)
+        value = words[1]
+        if key == "target":
+            conf[key] = value.split()
+            bad = [w for w in conf[key] if not (ASSIGN_RE.fullmatch(w) or TARGET_RE.fullmatch(w))]
+            if bad:
+                usage(at + "target word %r is neither WITH_<NAME>=0|1 nor a target name" % bad[0])
+            if not any(TARGET_RE.fullmatch(w) for w in conf[key]):
+                usage(at + "target names no make target")
+            continue
+        if leaves_src(value, src):
+            usage(at + "%s path %s leaves --src" % (key, value))
+        if key == "header" and src:
+            # git sees a symlink, not what is read through it: neither the dirty nor the tracked check would hold
+            root = os.path.realpath(src)
+            if os.path.realpath(os.path.join(root, value)) != os.path.normpath(os.path.join(root, value)):
+                usage(at + "header path %s goes through a symlink" % value)
+            fault = header_fault(src, value)
+            if fault:
+                usage(at + "header %s %s" % (value, fault))
+            if current and untracked(src, value):
+                usage(at + "header %s is not tracked in --src" % value)
+        conf[key] = value if key == "tool" else conf[key] + (value,)
+    return conf
 
 
 def find_probes(probes_dir, area):
@@ -253,8 +367,13 @@ CURRENT_PATHS = READER_PATHS + ["spec/language"]
 build_proc = None   # the build step that is running, so main()'s cleanup can end it
 
 
+# git hooks inherit these; under GIT_LITERAL_PATHSPECS `:(literal)x` is a file name that matches nothing
+PATHSPEC_ENV = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+
+
 def git(src, *args):
-    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k not in PATHSPEC_ENV}
+    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True, env=env)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -287,19 +406,31 @@ def check_pin(src, pin, spec_text):
     return errs
 
 
-def read_header(src):
-    path = os.path.join(src, "include", "anvil_error_codes.h")
+def read_header(src, rel):
+    path = os.path.join(src, rel)
     codes = {}
     for m in re.finditer(r"\b(ANVL_ERR_[A-Z0-9_]+)\s*=\s*(\d+)", open(path, encoding="utf-8").read()):
         codes[int(m.group(2))] = m.group(1)
     return codes
 
 
-def build_dump(src, tmp):
-    """anvil-dump built from `git archive HEAD` of src, inside tmp (src is never written); exits 2 on a failure."""
+def read_headers(src, extra):
+    """The codes of the core header and the extra ones, and a line for each number that two of them name differently."""
+    codes, origin, twice = {}, {}, []
+    for rel in (CORE_HEADER,) + extra:
+        for code, name in read_header(src, rel).items():
+            if codes.setdefault(code, name) != name:
+                twice.append("code %d is defined twice: %s (%s), %s (%s)"
+                             % (code, codes[code], origin[code], name, rel))
+            origin.setdefault(code, rel)
+    return codes, twice
+
+
+def build_dump(src, tmp, conf):
+    """The dump tool built from `git archive HEAD` of src, inside tmp (src is never written); exits 2 on a failure."""
     tar = os.path.join(tmp, "src.tar")
     steps = [["git", "-C", src, "archive", "--format=tar", "-o", tar, "HEAD"], ["tar", "-x", "-C", tmp, "-f", tar],
-             ["make", "-C", tmp, "anvil-dump", "WITH_ASL=0"]]
+             ["make", "-C", tmp, *conf["target"]]]
     global build_proc
     for cmd in steps:
         # its own session, so a signal to the group reaches whatever the step started (make's children)
@@ -309,7 +440,7 @@ def build_dump(src, tmp):
             print("build failed: %s exit %d: %s" % (" ".join(cmd[:3]), build_proc.returncode, (stdout + stderr)[-600:].strip()),
                   file=sys.stderr)
             sys.exit(2)
-    return os.path.join(tmp, "build", "tools", "anvil-dump")
+    return os.path.join(tmp, conf["tool"])
 
 
 def stop_build(p):
@@ -332,19 +463,24 @@ def main():
     tmp = None
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(143))  # so the finally below runs on SIGTERM
     try:
+        # read before the dirty check and the build; run() refuses a spec dir that is no directory
+        current = bool(opts["check-current"])
+        conf = read_conf(spec_dir, opts["src"], current) if os.path.isdir(spec_dir) else dict(CONF_DEFAULTS)
         if opts["check-current"]:
             paths = list(CURRENT_PATHS)
-            spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
-            if spec_rel != os.curdir and not spec_rel.startswith(os.pardir):
-                paths.append(spec_rel)  # the given spec dir, when it lies inside --src
+            # the given spec dir, as named (a symlink in it can be pointed elsewhere) and as it really is (--src can be
+            # given through a symlink); "." (the --src root) is the whole tree
+            rels = [rel_in_src(spec_dir, opts["src"], resolve) for resolve in (os.path.abspath, os.path.realpath)]
+            paths.extend(":(literal)" + rel for rel in dict.fromkeys(rels) if rel is not None)
+            paths.extend(":(literal)" + h for h in conf["header"])  # a name such as `:!src` is a file, not magic
             dirty = git(opts["src"], "status", "--porcelain", "--", *paths)
             if dirty is None or dirty:
                 print("dirty --src: " + (dirty or "(git status failed)").replace("\n", "\n  "), file=sys.stderr)
                 sys.exit(2)
             if not dump:
                 tmp = tempfile.mkdtemp(prefix="spec-check-")
-                dump = build_dump(opts["src"], tmp)
-        run(spec_dir, dump, opts)
+                dump = build_dump(opts["src"], tmp, conf)
+        run(spec_dir, dump, opts, conf)
     finally:
         stop_build(build_proc)
         if tmp:
@@ -362,8 +498,8 @@ def find_spec(spec_dir):
     return os.path.join(spec_dir, names[0])
 
 
-def run(spec_dir, dump, opts):
-    if not os.path.isdir(spec_dir) or not os.access(dump, os.X_OK):
+def run(spec_dir, dump, opts, conf):
+    if not os.path.isdir(spec_dir) or not os.path.isfile(dump) or not os.access(dump, os.X_OK):
         usage("spec dir is not a directory, or anvil-dump is not executable")
     spec_path = find_spec(spec_dir)
     dump = os.path.abspath(dump)
@@ -438,12 +574,15 @@ def run(spec_dir, dump, opts):
         print("untestable: %d (%s)" % (c, cat[c][0]))
 
     header_only = []
+    twice = []
     if opts["src"]:
         print("\n== Header comparison ==")
         try:
-            hdr = read_header(opts["src"])
-        except OSError as e:
+            hdr, twice = read_headers(opts["src"], conf["header"])
+        except (OSError, UnicodeDecodeError) as e:
             usage("cannot read header: %s" % e)
+        for line in twice:
+            print("ERROR " + line)
 
         def in_scope(c):
             return scope is None or any(lo <= c <= hi for lo, hi in scope)
@@ -473,7 +612,7 @@ def run(spec_dir, dump, opts):
           "catalogue codes %d covered %d untestable %d uncovered %d; header-only %d"
           % (len(probes), npass, nfail, len(missing), len(uncited), len(cat), len(covered),
              len(untest), len(uncovered), len(header_only)))
-    ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad
+    ok = nfail == 0 and not missing and not uncited and not uncovered and not header_only and not cat_bad and not twice
     if opts["check-current"]:
         partial = ok and opts["area"]
         print("CURRENT PARTIAL" if partial else "CURRENT OK" if ok else "CURRENT FAIL")
