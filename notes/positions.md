@@ -104,10 +104,10 @@ source     "" (0 bytes: the root document)
   loading. The offset is a pointer difference of slices the nodes already hold (`text`, `name`, `key`, ...).
 - **Reaching the source from a bare node.** The design said "the document comes from the pointer-range search over the context's documents
   (`rc_doc_of`)". That search needs a context, and a public handle (`anvil_value`, `anvil_statement`, `anvil_attribute`) carries none, so a getter
-  that receives only the handle cannot run it. Instead the source's text is allocated behind a **32-byte head** (`anvl_source_head`,
+  that receives only the handle cannot run it. Instead the source's text is allocated behind a **64-byte head** (32 bytes of fields and 32 of layout padding, see "Speed") (`anvl_source_head`,
   `include/internal/source.h`) holding the `anvl_source` and the line index. Every slice's `data` is the address of the text, so
   `anvl_source_head_of(data)` reaches the head with no search, and from the source its `owner` document and the document's context
-  (`anvl_source_name` gives the name). The head is the only change on the load path: 32 more bytes per source, one allocation as before
+  (`anvl_source_name` gives the name). The head is the only change on the load path: 64 more bytes per source, one allocation as before
   (`Source.from_buffer`, `source_dispose`). The rejected alternative was a process-wide registry of sources, which brings back a lock and a shared structure the
   per-context registry (BR-2610-anvl-registry-001) removed.
 - **Line and column** come from a per-source index of the LF offsets, built by the first position request of that source (one `memchr` pass), freed with the
@@ -152,7 +152,44 @@ orders, the same control) it is **0.996x** (0.979..1.010; control 0.999x), so wh
 **Second measurement** (after the verifier's fix, `buffer.block` keeping the block start; branch vs main dc22ff8b, time ratio, lower is faster, same method, core 3, both orders, self-vs-self control):
 `parse_validate` 10 rounds: every row 0.987x to 1.016x (controls 0.994x to 1.006x) except **validate_small 1.040x** (1.032..1.052; control 1.000x); `include_load` 40 rounds: 0.993x to 1.000x (controls 0.999x to 1.002x);
 validate_small run alone, 30 rounds: **1.000x** (0.978..1.017; control 1.003x). Callgrind instructions for validate_small alone: main 1,817,535,153 Ir, branch 1,817,535,209 Ir, 1.00000003x (branch vs main, instructions, lower is fewer).
-The instruction counts are equal and the isolated time is equal, so the full-run 1.04x is the heap layout that the head gives the documents the earlier workloads leave behind. Not chased further; the owner decides.
+The instruction counts are equal and the isolated time is equal, so the full-run 1.04x is the heap layout that the head gives the documents the earlier workloads leave behind.
+
+### Investigation and attempt (speed gate, owner policy of 2026-12-26: above 1.02x investigate, above 1.05x needs the owner)
+
+- **Ratio:** validate_small 1.038x and 1.040x (branch vs main dc22ff8b, time, lower is faster) with the 32-byte head, above 1.02x and below 1.05x.
+- **More work?** No. Callgrind Ir for the workload alone equals main (1.00000003x), and alone its time is 1.000x. It calls no position or load code.
+- **Cause:** heap and allocation layout. The head in front of each source's text moves where the text and the arena of the documents it validates end up, after the earlier workloads of the same process have shaped the heap.
+- **Attempt (one):** pad the head from 32 to **64 bytes** (a cache line's worth, a multiple of 16 so the text keeps the allocation's 16-byte alignment; the allocator gives 16, so this is not a promise of 64-byte alignment).
+- **Result: kept.** With the 64-byte head, `parse_validate` (10 rounds, core 3, both orders, control = baseline vs itself), branch vs main dc22ff8b, time ratio, lower is faster:
+
+| workload | subject vs baseline | [per-round min..max] | control |
+|---|---|---|---|
+| parse_floats | 0.995x | 0.969..1.030 | 1.010x |
+| parse_ints | 0.993x | 0.972..1.021 | 1.004x |
+| parse_mixed | 0.990x | 0.976..1.011 | 0.995x |
+| validate_floats | 1.009x | 1.000..1.019 | 0.994x |
+| validate_small | **0.988x** | 0.974..1.018 | 1.003x |
+| refs_chain_100k | 0.982x | 0.966..0.995 | 0.997x |
+| refs_ladder_100k | 0.993x | 0.974..1.018 | 0.996x |
+| refs_hub_100k | 0.987x | 0.961..1.018 | 0.996x |
+| refs_inherit_20k | 0.981x | 0.967..1.001 | 0.993x |
+| refs_inherit_wide_array_5k | 1.006x | 0.984..1.035 | 0.999x |
+| refs_inherit_wide_object_5k | 1.005x | 0.991..1.022 | 0.997x |
+| refs_inherit_refs_5k | 1.003x | 0.985..1.014 | 1.004x |
+| refs_plain_chain_3k | 1.006x | 0.982..1.020 | 1.001x |
+| parse_mixed_refs | 0.931x | 0.904..0.948 | 1.000x |
+| refs_ring_100k | 0.985x | 0.961..1.026 | 1.002x |
+| load_no_include (40 rounds) | 0.997x | 0.973..1.028 | 1.003x |
+| load_10_includes | 0.990x | 0.977..1.001 | 1.002x |
+| load_100_includes | 0.997x | 0.979..1.013 | 0.998x |
+| load_chain_20_deep | 0.997x | 0.976..1.020 | 1.000x |
+
+  (`include_load` from the first run of the attempt; `parse_validate` from a second run on a quieter machine. The first run, on a machine at load 16, gave validate_small 0.989x, control 1.001x, and no row above 1.019x.)
+  Callgrind Ir for validate_small alone with the padded head: 1,820,559,350 against main's 1,817,535,119, 1.0017x. That is about 16 instructions a validation that the 32-byte head did not have; the time did not
+  move. My reading is that the string and memory routines' instruction counts depend on alignment; I did not confirm it.
+- **Memory cost:** 64 bytes per loaded source (each document and each include), 32 more than the first head. The line index is separate and built only on request.
+
+No row is above 1.02x, so nothing needs the owner.
 
 ## Decisions and what the code showed
 

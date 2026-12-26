@@ -63,8 +63,9 @@ struct anvl_source_t {
 
 /* The head in front of every source's text (FR-2612-anvl-api-005). A slice's `data` is the address of the text, so
  * this is how a node reaches its source without a pointer of its own: the source (hence its document and context)
- * and the lazily built line index of the public position getters. On a 64-bit target the head is 32 bytes, which
- * keeps the text 16-byte aligned; on a 32-bit one it is 20 bytes, and text needs no alignment.
+ * and the lazily built line index of the public position getters. On a 64-bit target the head is 64 bytes (52 on a
+ * 32-bit one). Its size is a multiple of 16, so the text keeps the allocation's 16-byte alignment on 64-bit; text needs
+ * no alignment. The padding is a layout choice for speed, not data: see notes/positions.md, "Speed".
  *
  * INVARIANT: every `anvl_slice.data` that can reach the public position getters is the text of a source made by
  * Source.from_buffer, the only allocator of a text, so the head sits right before it. A node whose text.data is some
@@ -77,6 +78,7 @@ typedef struct anvl_source_head_t {
    usize lf_count;    // entries in lf
    uint32_t built;    // 1 once the index is built (even for a text with no LF)
    uint32_t magic;    // ANVL_SOURCE_HEAD_MAGIC
+   uint8_t pad[32];   // layout: see notes/positions.md, "Speed"
 } anvl_source_head;
 #define ANVL_SOURCE_HEAD_SIZE ((usize)sizeof(anvl_source_head))
 
