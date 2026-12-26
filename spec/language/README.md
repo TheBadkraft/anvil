@@ -39,7 +39,7 @@ SHA-256 of the `anvil-dump` binary it used.
 `make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses
 a dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/`, the
 spec dir being checked or a header its `check.conf` names: commit first). The spec dir is checked by the path you give
-and by its real path, so neither a symlinked `--src` nor a symlinked spec dir hides a change; a spec dir that is the
+and by its real path, so a symlinked `--src` or spec dir alone does not hide a change (a repointed symlink in a parent of the spec dir can still, BR-2612-anvl-spec-002); a spec dir that is the
 `--src` root has the whole tree checked. git runs without `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`,
 `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS` (a git hook passes such variables on), which would change what the
 checked paths match. It builds the dump tool from `git archive HEAD` in a temporary directory it removes (by default
