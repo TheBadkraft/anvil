@@ -430,6 +430,42 @@ static void test_spc10_sigterm_during_the_build_cleans_up(void) {
    drop_fixture();
 }
 
+/* ---------------------------------------------------------------------- *
+ * SPC12 - a spec dir whose one spec file is asl-spec.md is checked
+ * (FR-2612-anvl-spec-005): the spec file is the dir's one *-spec.md, so
+ * the AnvilScript companion can share the checker with Part I.
+ * ---------------------------------------------------------------------- */
+static void test_spc12_any_one_spec_file_is_checked(void) {
+   static char out[8192];
+   char from[600], to[600];
+   make_fixture();
+   snprintf(from, sizeof from, "%s/spec/anvl-spec.md", dir);
+   snprintf(to, sizeof to, "%s/spec/asl-spec.md", dir);
+   TestBit.is_true(rename(from, to) == 0, "the fixture's spec file is renamed to asl-spec.md");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0, "a passing spec dir with asl-spec.md exits 0");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC13 - two *-spec.md files in one spec dir are refused with exit 2,
+ * naming both, in sorted order
+ * ---------------------------------------------------------------------- */
+static void test_spc13_two_spec_files_are_refused(void) {
+   static char out[8192];
+   make_fixture();
+   put("spec/zz-spec.md", SPEC_PLAIN);
+   int rc = run_current(out, sizeof out);
+   const char *first = strstr(out, "anvl-spec.md");
+   const char *second = strstr(out, "zz-spec.md");
+   TestBit.is_true(rc == 2, "two spec files exit 2");
+   TestBit.is_true(first != NULL && second != NULL, "the message names both spec files");
+   TestBit.is_true(first != NULL && second != NULL && first < second, "the names are in sorted order");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -441,5 +477,7 @@ int main(void) {
    TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
    TestBit.run_ex("SPC09_area_run_with_a_catalogue_is_partial", NULL, test_spc09_area_run_with_a_catalogue_is_partial, th);
    TestBit.run_ex("SPC10_sigterm_during_the_build_cleans_up", NULL, test_spc10_sigterm_during_the_build_cleans_up, th);
+   TestBit.run_ex("SPC12_any_one_spec_file_is_checked", NULL, test_spc12_any_one_spec_file_is_checked, th);
+   TestBit.run_ex("SPC13_two_spec_files_are_refused", NULL, test_spc13_two_spec_files_are_refused, th);
    return TestBit.report();
 }
