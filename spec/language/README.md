@@ -37,8 +37,8 @@ SHA-256 of the `anvil-dump` binary it used.
 ## Checking the current tree
 
 `make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses a
-dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile` or `spec/language/`: commit
-first), builds `anvil-dump` from `git archive HEAD` with `WITH_ASL=0` in a temporary directory it removes, and runs every probe
+dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/` or the
+spec dir being checked: commit first), builds `anvil-dump` from `git archive HEAD` with `WITH_ASL=0` in a temporary directory it removes, and runs every probe
 and the citation, uncited, catalogue and header checks. A failing probe is listed with the sections that cite it. The last
 line is `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1) or, for a run limited by `--area`, `CURRENT PARTIAL`
 (exit 1: only part of the probes ran). It never prints `MATCH` and never touches the status line: a match against a named

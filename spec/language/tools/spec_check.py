@@ -44,7 +44,8 @@ binary's SHA-256, so a report names the reader it used.
 
 CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-dump>] [--area AREA] [-v]` runs the same
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
-untracked change under src, include, tools, Makefile or spec/language: exit 2, the paths named). Without --dump it builds
+untracked change under src, include, tools, Makefile, spec/language or the given spec dir when it lies inside --src:
+exit 2, the paths named). Without --dump it builds
 anvil-dump from `git archive HEAD` of --src (`make anvil-dump WITH_ASL=0` in a temporary directory, removed afterwards,
 --src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never touches the status
 line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes, `CURRENT PARTIAL`
