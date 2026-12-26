@@ -1233,7 +1233,19 @@ fragment, otherwise the include path with the root's directory removed). `type` 
 `value` also prints `target=` and `target-source=`: for a reference, where the target value is written (`target=none` and `target-source=""` when it has no target);
 for any other value the same as `pos` and `source`. Children follow, one level deeper: a `stmt`'s `attr` records, then its `value`; an `attr`'s child is its value read as a value; an `ARRAY`
 or `TUPLE`'s elements; an `OBJECT`'s statements (its own, then the inherited ones, which print the base's own positions and source). A reference is **not** descended into
-(its target is printed where it is written): the dump knows a value is a reference because its target is not at its own place.
+(its target is printed where it is written).
+
+*How a variant decides that a value is a reference* (the public API has no "is a reference" call, so the rule is made of the getters): let `T` be what
+`anvil_value_get_target_position` and `_get_target_source` report and `P` what `_get_position` and `_get_source` report. A value is a reference when
+`target_position` returned false (no target), or its target offset differs from its own offset, or its target source string differs from its own source string
+(the same offset in two documents is still two places). Otherwise it is not a reference, and its children are printed. A value that is not a reference always has `T = P`.
+
+*`target=none`* is printed, with `target-source=""`, exactly when `anvil_value_get_target_position` returns false: the value is a reference with no target (a name that is not declared,
+or a reference that does not end in a value, such as `a := $b; b := $a;`). Nothing else prints it.
+
+*`type` of an unresolved reference* is `NULL`: `anvil_value_get_type` reports `ANVIL_VALUE_NULL` for a reference with no target, as it does everywhere in the API, so such a record reads
+`value type=NULL span=... target=none target-source=""`; its span and position are still the `$name` site (`cases/positions/refs.anvl`: `missing`, `loop_a`, `loop_b`). A `null` literal also prints `type=NULL`,
+but its target is its own place, never `none`. A resolved reference prints the type of its target (`type=NUMERIC` for `r := $n;` where `n := 5;`).
 
 **Corpus**: `cases/positions/` (every input there is run with `--positions`, and `--positions --fragment` for a `.frag`): every value kind, counted blobs, attributes, CRLF, bare CR, tab and mixed line ends, multibyte
 columns, a NUL inside a string and a counted blob, comments and spacing, an AMP document, inherited fields across an include, references (same document, through an include, chains, no target, a cycle of references that

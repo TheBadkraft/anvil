@@ -216,7 +216,7 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
-   *head = (anvl_source_head){.src = *out_src};
+   *head = (anvl_source_head){.src = *out_src, .magic = ANVL_SOURCE_HEAD_MAGIC};
    bucket = (char *)head + ANVL_SOURCE_HEAD_SIZE;
 
    memcpy(bucket, buffer, len);
@@ -873,7 +873,7 @@ static bool source_is_keyword(anvl_slice slice) {
    return false;
 }
 
-// Builds the head's line index: the offset of every LF. Marked built (reserved) even for a text with no LF.
+// Builds the head's line index: the offset of every LF. Marked built even for a text with no LF.
 static bool source_index_lines(anvl_source_head *head, const char *text, usize length) {
    usize count = 0;
    for (const char *at = text, *end = text + length; (at = memchr(at, '\n', (usize)(end - at))); at++) {
@@ -889,7 +889,7 @@ static bool source_index_lines(anvl_source_head *head, const char *text, usize l
    }
    head->lf = lf;
    head->lf_count = count;
-   head->reserved = 1;
+   head->built = 1;
    return true;
 }
 
@@ -900,7 +900,7 @@ bool anvl_source_locate(const char *data, const char *p, usize *offset, usize *l
    anvl_source_head *head = anvl_source_head_of(data);
    usize at = (usize)(p - data);
    if (!head->src || (const char *)head->src->buffer.bucket != data || at > head->src->length ||
-       (!head->reserved && !source_index_lines(head, data, head->src->length))) {
+       (!head->built && !source_index_lines(head, data, head->src->length))) {
       return false;
    }
    usize lo = 0, hi = head->lf_count; // the LFs before `at`: the line is one more
