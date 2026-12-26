@@ -923,6 +923,244 @@ static void test_spc35_a_dirty_conf_header_is_refused(void) {
    drop_fixture();
 }
 
+/* ---------------------------------------------------------------------- *
+ * SPC36 - the only make variables a target line may set are the feature
+ * switches, WITH_<NAME>=0 or =1
+ * ---------------------------------------------------------------------- */
+static void test_spc36_only_feature_switches_reach_make(void) {
+   expect_refused_before_the_build("target anvil-dump SHELL=/abs/x.sh\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump MAKEFILES=x.mk\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump MAKEFLAGS=i\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump CC=gcc\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump SIGMA_CORE=x\n", "check.conf:1:");
+   expect_refused_before_the_build("target anvil-dump WITH_ASL=2\n", "check.conf:1:");
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC37 - a header or spec dir named like a git pathspec hides nothing
+ * from the dirty check
+ * ---------------------------------------------------------------------- */
+static void expect_dirty_source(int rc, const char *out) {
+   TestBit.is_true(rc == 2, "an uncommitted edit under src/ exits 2");
+   TestBit.is_true(has(out, "dirty --src"), "the message says the tree is dirty");
+   TestBit.is_true(has(out, "src/x.c"), "the message names the dirty path");
+   TestBit.is_true(!has(out, "CURRENT OK"), "it never says CURRENT OK");
+}
+
+static void test_spc37_a_pathspec_like_name_hides_nothing(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   put("src/:!src", "/* no codes */\n");
+   commit_src("a header named like a pathspec");
+   put_conf("header :!src\n");
+   int rc = run_current(out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "the committed header is CURRENT OK");
+   put("src/src/x.c", "int x; /* edited, not committed */\n");
+   rc = run_current(out, sizeof out);
+   expect_dirty_source(rc, out);
+   drop_fixture();
+
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "cp -R '%s/spec' '%s/src/:!src'", dir, dir);
+   sh(cmd, NULL, 0);
+   commit_src("a spec dir named like a pathspec");
+   put("src/src/x.c", "int x; /* edited, not committed */\n");
+   rc = run_current_with("src/:!src", "dump", out, sizeof out);
+   expect_dirty_source(rc, out);
+   drop_fixture();
+}
+
+/* writes the conf into the build fixture that is already there and expects a refusal before any build */
+static void expect_header_refused(const char *conf, const char *why) {
+   static char out[16384], tmp[1024];
+   put_conf(conf);
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   expect_refusal(rc, out, "check.conf:1:");
+   TestBit.is_true(has(out, why), "the message says what is wrong with the header");
+   TestBit.is_true(!build_ran(), "no build ran");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC38 - a header that is not UTF-8 is refused before the build
+ * ---------------------------------------------------------------------- */
+static void test_spc38_a_header_that_is_not_utf8_is_refused(void) {
+   make_conf_build_fixture();
+   put("src/include/bad.h", "/* \xff\xfe */\n");
+   commit_src("bad header");
+   expect_header_refused("header include/bad.h\n", "is not UTF-8");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC39 - a header that is missing, or is a directory, is refused before
+ * the build
+ * ---------------------------------------------------------------------- */
+static void test_spc39_a_missing_or_directory_header_is_refused(void) {
+   make_conf_build_fixture();
+   expect_header_refused("header include/nope.h\n", "is missing");
+   expect_header_refused("header include\n", "is not a regular file");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC40 - a check.conf that is a symlink is refused, also to a regular
+ * file
+ * ---------------------------------------------------------------------- */
+static void test_spc40_a_symlinked_conf_is_refused(void) {
+   static char out[16384];
+   char cmd[700];
+   make_fixture();
+   put("spec/real.conf", "# nothing set\n");
+   snprintf(cmd, sizeof cmd, "ln -s real.conf '%s/spec/check.conf'", dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "check.conf is a symlink to a regular conf");
+   int rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC41 - --check-current refuses a conf header that git does not track;
+ * the dirty check never sees an ignored one
+ * ---------------------------------------------------------------------- */
+static void test_spc41_an_untracked_header_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_conf_build_fixture();
+   put("src/.gitignore", "extra/\n");
+   commit_src("ignore extra");
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/extra'", dir);
+   sh(cmd, NULL, 0);
+   put("src/extra/codes.h", "/* no codes */\n");
+   expect_header_refused("header extra/codes.h\n", "is not tracked");
+   snprintf(cmd, sizeof cmd, "python3 %s '%s/spec' '%s/dump' --src '%s/src' 2>&1", CHECKER, dir, dir, dir);
+   sh(cmd, out, sizeof out);
+   TestBit.is_true(!has(out, "check.conf"), "without --check-current an untracked header is read");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC42 - --check-current refuses a check.conf inside --src that git does
+ * not track
+ * ---------------------------------------------------------------------- */
+static void test_spc42_an_untracked_conf_inside_src_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkdir -p '%s/src/spec' && cp -R '%s/spec' '%s/src/spec/anvilscript'", dir, dir, dir);
+   sh(cmd, NULL, 0);
+   put("src/.gitignore", "check.conf\n");
+   commit_src("companion");
+   put("src/spec/anvilscript/check.conf", "# nothing set\n");
+   int rc = run_current_with("src/spec/anvilscript", "dump", out, sizeof out);
+   expect_refusal(rc, out, "check.conf");
+   snprintf(cmd, sizeof cmd, "git -C '%s/src' add -f spec/anvilscript/check.conf", dir);
+   sh(cmd, NULL, 0);
+   commit_src("track the conf");
+   rc = run_current_with("src/spec/anvilscript", "dump", out, sizeof out);
+   TestBit.is_true(rc == 0 && has(out, "CURRENT OK"), "a tracked check.conf is read");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC43 - an absolute tool or header path is refused, also when it points
+ * inside --src
+ * ---------------------------------------------------------------------- */
+static void test_spc43_an_absolute_path_inside_src_is_refused(void) {
+   static char out[16384];
+   char conf[600];
+   make_conf_build_fixture();
+   snprintf(conf, sizeof conf, "tool %s/src/tools/fake-dump.sh\n", dir);
+   put_conf(conf);
+   int rc = run_current_building(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   TestBit.is_true(!build_ran(), "no build ran");
+   snprintf(conf, sizeof conf, "header %s/src/include/anvil_error_codes.h\n", dir);
+   put_conf(conf);
+   rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC44 - a path with .. is refused, also when it stays inside --src
+ * ---------------------------------------------------------------------- */
+static void test_spc44_a_dotdot_path_inside_src_is_refused(void) {
+   static char out[16384];
+   make_conf_build_fixture();
+   put("src/include/x.h", "/* no codes */\n");
+   commit_src("x header");
+   put_conf("tool a/../build/tools/anvil-dump\n");
+   int rc = run_current_building(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   TestBit.is_true(!build_ran(), "no build ran");
+   put_conf("header include/../include/x.h\n");
+   rc = run_current(out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC45 - a NUL byte in a path is refused
+ * ---------------------------------------------------------------------- */
+static void test_spc45_a_nul_byte_in_a_path_is_refused(void) {
+   static char out[16384];
+   char cmd[2600];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "printf 'tool build/tools/anvil\\000dump\\n' > '%s/spec/check.conf'", dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "the conf with a NUL byte is written");
+   /* tr: a message that quotes the path would put the NUL into the output and cut the C string there */
+   snprintf(cmd, sizeof cmd,
+            "python3 %s --check-current '%s/spec' --src '%s/src' --dump '%s/dump' > '%s/out' 2>&1; rc=$?; "
+            "tr -d '\\000' < '%s/out'; exit $rc",
+            CHECKER, dir, dir, dir, dir, dir);
+   int rc = sh(cmd, out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC46 - a check.conf that is a FIFO is refused, not read
+ * ---------------------------------------------------------------------- */
+static void test_spc46_a_fifo_conf_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_fixture();
+   snprintf(cmd, sizeof cmd, "mkfifo '%s/spec/check.conf'", dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "check.conf is a FIFO");
+   /* timeout: a checker that opens the FIFO waits for a writer for ever (exit 124 here) */
+   snprintf(cmd, sizeof cmd, "timeout 20 python3 %s --check-current '%s/spec' --src '%s/src' --dump '%s/dump' 2>&1", CHECKER, dir,
+            dir, dir);
+   int rc = sh(cmd, out, sizeof out);
+   TestBit.is_true(rc != 124, "the checker does not wait on the FIFO");
+   expect_refusal(rc, out, "check.conf");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC47 - a header path goes through no symlink: the dirty check and the
+ * tracked check would see the link, not the file that is read
+ * ---------------------------------------------------------------------- */
+static void test_spc47_a_header_through_a_symlink_is_refused(void) {
+   static char out[16384];
+   char cmd[1400];
+   make_conf_build_fixture();
+   put("src/.gitignore", "hidden.h\n");
+   put("src/include/hidden.h", "/* no codes */\n");
+   put("src/include/anvil_extra.h", "/* no codes */\n");
+   snprintf(cmd, sizeof cmd, "cd '%s/src' && ln -s hidden.h include/link.h && ln -s include inc", dir);
+   TestBit.is_true(sh(cmd, NULL, 0) == 0, "a file symlink and a directory symlink are made");
+   commit_src("symlinks");
+   expect_header_refused("header include/link.h\n", "goes through a symlink");
+   expect_header_refused("header inc/anvil_extra.h\n", "goes through a symlink");
+   snprintf(cmd, sizeof cmd, "python3 %s '%s/spec' '%s/dump' --src '%s/src' 2>&1", CHECKER, dir, dir, dir);
+   int rc = sh(cmd, out, sizeof out);
+   expect_refusal(rc, out, "check.conf:1:");
+   drop_fixture();
+}
+
 int main(void) {
    TestBit.run_ex("SPC01_a_failing_probe_fails", NULL, test_spc01_a_failing_probe_fails, th);
    TestBit.run_ex("SPC02_a_dirty_src_is_refused", NULL, test_spc02_a_dirty_src_is_refused, th);
@@ -961,5 +1199,19 @@ int main(void) {
    TestBit.run_ex("SPC34_a_tool_that_is_no_regular_file_is_refused", NULL,
                   test_spc34_a_tool_that_is_no_regular_file_is_refused, th);
    TestBit.run_ex("SPC35_a_dirty_conf_header_is_refused", NULL, test_spc35_a_dirty_conf_header_is_refused, th);
+   TestBit.run_ex("SPC36_only_feature_switches_reach_make", NULL, test_spc36_only_feature_switches_reach_make, th);
+   TestBit.run_ex("SPC37_a_pathspec_like_name_hides_nothing", NULL, test_spc37_a_pathspec_like_name_hides_nothing, th);
+   TestBit.run_ex("SPC38_a_header_that_is_not_utf8_is_refused", NULL, test_spc38_a_header_that_is_not_utf8_is_refused, th);
+   TestBit.run_ex("SPC39_a_missing_or_directory_header_is_refused", NULL,
+                  test_spc39_a_missing_or_directory_header_is_refused, th);
+   TestBit.run_ex("SPC40_a_symlinked_conf_is_refused", NULL, test_spc40_a_symlinked_conf_is_refused, th);
+   TestBit.run_ex("SPC41_an_untracked_header_is_refused", NULL, test_spc41_an_untracked_header_is_refused, th);
+   TestBit.run_ex("SPC42_an_untracked_conf_inside_src_is_refused", NULL, test_spc42_an_untracked_conf_inside_src_is_refused, th);
+   TestBit.run_ex("SPC43_an_absolute_path_inside_src_is_refused", NULL, test_spc43_an_absolute_path_inside_src_is_refused, th);
+   TestBit.run_ex("SPC44_a_dotdot_path_inside_src_is_refused", NULL, test_spc44_a_dotdot_path_inside_src_is_refused, th);
+   TestBit.run_ex("SPC45_a_nul_byte_in_a_path_is_refused", NULL, test_spc45_a_nul_byte_in_a_path_is_refused, th);
+   TestBit.run_ex("SPC46_a_fifo_conf_is_refused", NULL, test_spc46_a_fifo_conf_is_refused, th);
+   TestBit.run_ex("SPC47_a_header_through_a_symlink_is_refused", NULL,
+                  test_spc47_a_header_through_a_symlink_is_refused, th);
    return TestBit.report();
 }
