@@ -13,6 +13,8 @@
 
 #include "anvil_flat.h"
 #include "anvil_vtable.h"
+#include "internal/module.h"
+#include "internal/source.h"
 #include "testbit.h"
 // ----------------
 #include <stdint.h>
@@ -1086,6 +1088,20 @@ static void test_d05_positions_mode_usage(void) {
    scratch_end();
 }
 
+/* ---------------------------------------------------------------------- *
+ * H01 - a source keeps a pointer to the start of its allocation (the head), so a leak check sees the block as reachable
+ * ---------------------------------------------------------------------- */
+static void test_h01_source_keeps_its_block_start(void) {
+   anvl_source src = NULL;
+   anvl_err_code err = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, Source.create(&src, &err), "H01: created");
+   TestBit.is_equal_int(ANVL_RES_OK, Source.from_buffer(&src, "a := 1;\n", 8, &err), "H01: loaded");
+   const char *text = Source.data(src);
+   TestBit.is_true(text && src->buffer.block == (void *)anvl_source_head_of(text), "H01: block is the start of the allocation, the head");
+   TestBit.is_true(anvl_source_head_of(text)->src == src, "H01: and the head names the source");
+   Source.dispose(src);
+}
+
 int main(void) {
    TestBit.run_ex("V01_scalar_spans", NULL, test_v01_scalar_spans, th);
    TestBit.run_ex("V02_string_spans", NULL, test_v02_string_spans, th);
@@ -1123,5 +1139,6 @@ int main(void) {
    TestBit.run_ex("D03_positions_mode_includes_and_inheritance", NULL, test_d03_positions_mode_includes_and_inheritance, th);
    TestBit.run_ex("D04_positions_mode_error", NULL, test_d04_positions_mode_error, th);
    TestBit.run_ex("D05_positions_mode_usage", NULL, test_d05_positions_mode_usage, th);
+   TestBit.run_ex("H01_source_keeps_its_block_start", NULL, test_h01_source_keeps_its_block_start, th);
    return TestBit.report();
 }

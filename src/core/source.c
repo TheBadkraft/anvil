@@ -121,7 +121,7 @@ static void source_dispose(anvl_source src) {
       Allocator.dispose(head);
    }
    src->buffer.bucket = NULL;
-   src->buffer.end = NULL;
+   src->buffer.block = NULL;
    Allocator.dispose(src);
 }
 /*
@@ -196,7 +196,6 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
    anvl_err_code err_code = ANVL_ERR_NONE;
    // allocate a new buffer for the source object
    void *bucket = NULL;
-   void *end = NULL;
    anvl_source_head *head = NULL;
 
    if (out_err_code) {
@@ -222,10 +221,9 @@ static anvl_result source_from_buffer(anvl_source *out_src, const char *buffer, 
 
    memcpy(bucket, buffer, len);
    ((char *)bucket)[len] = '\0';
-   end = (char *)bucket + len;
 
    (*out_src)->buffer.bucket = bucket;
-   (*out_src)->buffer.end = end;
+   (*out_src)->buffer.block = NULL; // stub
    (*out_src)->length = len;
    (*out_src)->stride = 1;                 // byte buffer stride
    (*out_src)->dialect = ANVL_DIALECT_AML; // default dialect after refactor

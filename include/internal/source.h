@@ -37,7 +37,7 @@ struct anvl_source_t {
    // farray-compatible buffer structure
    struct {
       void *bucket; // pointer to first element (raw bytes)
-      void *end;    // one past allocated memory
+      void *block;  // start of the allocation that holds the head and the text (FR-2612-anvl-api-005): the pointer valgrind and a leak check see
    } buffer;
 
    // metadata for source content
