@@ -72,6 +72,15 @@ per line; blank lines and lines starting with `#` are ignored:
   under `--check-current` git must also track it, because the dirty check never sees an ignored file. With `--src` a
   header path may not go through a symlink, at any component: git would check the link, not the file that is read.
 
+A header gives a code as `ANVL_ERR_<NAME> = <N>`, `#define ANVL_ERR_<NAME> <N>` or
+`#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)`, with `<N>` decimal and nothing but a comment after a `#define`. A
+`#define` with any other value (an expression, a macro, hex, another cast) and any other prefix are not read. One number
+with two names, in two headers or in the two forms of one header, fails the run.
+
+A catalogue code is covered by a probe that expects it (`status error` and `code`), or by a probe whose `dump` or
+`dump-seq` line holds the tokens `code=<N> name=<NAME>`, as in a body error of a probe that is `status ok`. `<NAME>` must
+be the catalogue's name for `<N>`; another name fails the run. `nodump` lines cover nothing.
+
 The checker refuses, with exit 2 and before any build:
 
 - naming the file and line: an unknown key, a key with no value, a second `target` or `tool`, any other `target` word, a
