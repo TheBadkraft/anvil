@@ -37,13 +37,44 @@ SHA-256 of the `anvil-dump` binary it used.
 ## Checking the current tree
 
 `make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses a
-dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/` or the
-spec dir being checked: commit first), builds `anvil-dump` from `git archive HEAD` with `WITH_ASL=0` in a temporary directory it removes, and runs every probe
-and the citation, uncited, catalogue and header checks. A failing probe is listed with the sections that cite it. The last
-line is `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1) or, for a run limited by `--area`, `CURRENT PARTIAL`
-(exit 1: only part of the probes ran). It never prints `MATCH` and never touches the status line: a match against a named
-commit is still the pinned run above. `--dump <anvil-dump>` uses a binary you built and skips the build. The caller applies
-the memory cap.
+dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/`, the
+spec dir being checked or a header its `check.conf` names: commit first), builds the dump tool from `git archive HEAD`
+in a temporary directory it removes (by default `make anvil-dump WITH_ASL=0`; a spec dir's `check.conf` can change
+that, below), and runs every probe and the citation, uncited, catalogue and header checks. A failing probe is listed
+with the sections that cite it. The last line is `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1)
+or, for a run limited by `--area`, `CURRENT PARTIAL` (exit 1: only part of the probes ran). It never prints `MATCH` and
+never touches the status line: a match against a named commit is still the pinned run above. `--dump <anvil-dump>` uses
+a binary you built and skips the build. The caller applies the memory cap.
+
+## A spec dir's settings: check.conf
+
+A spec dir may hold `check.conf`, so a companion specification can name its own reader without the checker knowing it.
+Part I has none, and a spec dir without one is checked exactly as described above. The file is UTF-8, one `key value`
+per line; blank lines and lines starting with `#` are ignored:
+
+    # the AnvilScript companion (spec/anvilscript, on asl/dev)
+    target asl
+    tool   build/tools/anvil-asl-dump
+    header src/asl/include/anvil_asl.h
+
+- `target`: the make arguments of the `--check-current` build, default `anvil-dump WITH_ASL=0`. Each word is a make
+  target or `NAME=value` (the value limited to letters, digits and `_./+-`, because make expands `$(...)` in a
+  command-line value); at least one word is a target.
+- `tool`: the dump tool's path in the built tree, default `build/tools/anvil-dump`. A `--dump` given on the command
+  line wins.
+- `header`: repeatable; a header read in addition to `include/anvil_error_codes.h` (always read) for the catalogue and
+  header comparison. One code number with two names across the headers fails the run. Under `--check-current` the
+  named headers are part of the dirty check.
+
+The checker refuses, with exit 2 and the file and line named, an unknown key, a key with no value, a second `target`
+or `tool`, any other `target` word, and a `tool` or `header` path that is absolute, holds `..`, or (with `--src`)
+resolves outside `--src`; also a `check.conf` that is not a regular file or is not UTF-8. A dump tool that is not a
+regular file is refused like one that is not executable.
+
+Known limits: a `header` that is a symlink to another file inside `--src` is dirty-checked at the link only; a symlink
+the build itself creates is not checked (the build is of `HEAD`); the pinned `MATCH` run compares only `src/`,
+`include/`, `tools/` and `Makefile`, so it does not cover a `header` outside them (Part I, the one pinned
+specification, has no `check.conf`).
 
 The probe files are byte-exact (`.gitattributes`: `-text`). INC-003 includes `/dev/null`, so the
 probes assume a POSIX system.
