@@ -36,15 +36,19 @@ SHA-256 of the `anvil-dump` binary it used.
 
 ## Checking the current tree
 
-`make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses a
-dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/`, the
-spec dir being checked or a header its `check.conf` names: commit first), builds the dump tool from `git archive HEAD`
-in a temporary directory it removes (by default `make anvil-dump WITH_ASL=0`; a spec dir's `check.conf` can change
-that, below), and runs every probe and the citation, uncited, catalogue and header checks. A failing probe is listed
-with the sections that cite it. The last line is `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1)
-or, for a run limited by `--area`, `CURRENT PARTIAL` (exit 1: only part of the probes ran). It never prints `MATCH` and
-never touches the status line: a match against a named commit is still the pinned run above. `--dump <anvil-dump>` uses
-a binary you built and skips the build. The caller applies the memory cap.
+`make check-spec` is the phase-2 gate: it checks the specification against the tree you are in, with no pin. It refuses
+a dirty tree (an uncommitted or untracked change under `src/`, `include/`, `tools/`, `Makefile`, `spec/language/`, the
+spec dir being checked or a header its `check.conf` names: commit first). The spec dir is checked by the path you give
+and by its real path, so neither a symlinked `--src` nor a symlinked spec dir hides a change; a spec dir that is the
+`--src` root has the whole tree checked. git runs without `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`,
+`GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS` (a git hook passes such variables on), which would change what the
+checked paths match. It builds the dump tool from `git archive HEAD` in a temporary directory it removes (by default
+`make anvil-dump WITH_ASL=0`; a spec dir's `check.conf` can change that, below), and runs every probe and the citation,
+uncited, catalogue and header checks. A failing probe is listed with the sections that cite it. The last line is
+`CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1) or, for a run limited by `--area`, `CURRENT PARTIAL`
+(exit 1: only part of the probes ran). It never prints `MATCH` and never touches the status line: a match against a
+named commit is still the pinned run above. `--dump <anvil-dump>` uses a binary you built and skips the build. The
+caller applies the memory cap.
 
 ## A spec dir's settings: check.conf
 
