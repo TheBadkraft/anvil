@@ -153,6 +153,12 @@ def header_fault(src, rel):
     return None
 
 
+def rel_in_src(path, src, resolve=os.path.realpath):
+    """path relative to src, both put through resolve ("." for src itself); None when it lies outside src."""
+    rel = os.path.relpath(resolve(path), resolve(src))
+    return None if rel.split(os.sep)[0] == os.pardir else rel
+
+
 def untracked(src, rel):
     """True when git does not track the file rel of src: the dirty check never sees an ignored one."""
     return git(src, "ls-files", "--error-unmatch", "--", ":(literal)" + rel) is None
@@ -167,8 +173,8 @@ def read_conf(spec_dir, src, current):
     if os.path.islink(path) or not os.path.isfile(path):
         usage("%s: not a regular file" % path)
     if current:
-        rel = os.path.relpath(os.path.realpath(path), os.path.realpath(src))
-        if rel.split(os.sep)[0] != os.pardir and untracked(src, rel):
+        rel = rel_in_src(path, src)
+        if rel is not None and untracked(src, rel):
             usage("%s: not tracked in --src" % path)
     try:
         with open(path, encoding="utf-8") as f:
@@ -361,8 +367,13 @@ CURRENT_PATHS = READER_PATHS + ["spec/language"]
 build_proc = None   # the build step that is running, so main()'s cleanup can end it
 
 
+# git hooks inherit these; under GIT_LITERAL_PATHSPECS `:(literal)x` is a file name that matches nothing
+PATHSPEC_ENV = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+
+
 def git(src, *args):
-    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k not in PATHSPEC_ENV}
+    r = subprocess.run(["git", "-C", src] + list(args), capture_output=True, text=True, env=env)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -457,9 +468,10 @@ def main():
         conf = read_conf(spec_dir, opts["src"], current) if os.path.isdir(spec_dir) else dict(CONF_DEFAULTS)
         if opts["check-current"]:
             paths = list(CURRENT_PATHS)
-            spec_rel = os.path.relpath(os.path.abspath(spec_dir), os.path.abspath(opts["src"]))
-            if spec_rel != os.curdir and not spec_rel.startswith(os.pardir):
-                paths.append(":(literal)" + spec_rel)  # the given spec dir, when it lies inside --src
+            # the given spec dir, as named (a symlink in it can be pointed elsewhere) and as it really is (--src can be
+            # given through a symlink); "." (the --src root) is the whole tree
+            rels = [rel_in_src(spec_dir, opts["src"], resolve) for resolve in (os.path.abspath, os.path.realpath)]
+            paths.extend(":(literal)" + rel for rel in dict.fromkeys(rels) if rel is not None)
             paths.extend(":(literal)" + h for h in conf["header"])  # a name such as `:!src` is a file, not magic
             dirty = git(opts["src"], "status", "--porcelain", "--", *paths)
             if dirty is None or dirty:
