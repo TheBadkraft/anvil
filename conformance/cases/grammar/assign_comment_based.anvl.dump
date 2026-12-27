@@ -1,0 +1,16 @@
+anvil-dump 2
+mode document
+input-bytes 52
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=52
+  stmt kind=ASSIGN name="b" name-span=6-7 base="" base-span=none attrs=0
+    value type=OBJECT span=11-22 text="{ k := 1; }" count=1
+      stmt kind=ASSIGN name="k" name-span=13-14 base="" base-span=none attrs=0
+        value type=NUMERIC span=18-19 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="y" name-span=24-25 base="b" base-span=28-29 attrs=0
+    value type=OBJECT span=39-50 text="{ j := 2; }" count=2
+      stmt kind=ASSIGN name="j" name-span=41-42 base="" base-span=none attrs=0
+        value type=NUMERIC span=46-47 text="2" kind=integer overflow=0 i64=2
+      stmt kind=ASSIGN name="k" name-span=13-14 base="" base-span=none attrs=0
+        value type=NUMERIC span=18-19 text="1" kind=integer overflow=0 i64=1

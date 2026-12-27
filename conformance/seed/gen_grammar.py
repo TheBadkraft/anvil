@@ -151,6 +151,33 @@ cases["doc_shebang_blank_lines.anvl"] = b"\n\n#!aml\nx := 1;\n"
 cases["doc_shebang_comment_first.anvl"] = b"// c\n#!aml\nx := 1;\n"
 cases["doc_shebang_crlf.anvl"] = b"#!aml\r\nx := 1;\r\n"
 
+# --- blanks and comments between ':=' and the value (FR-2612-anvl-spec-006)
+base = b"b := { k := 1; };\n"
+after_assign = [
+  ("block", b"x :=/*c*/1;\n"), ("two_blocks", b"x := /* a */ /* b */ 1;\n"), ("tabs", b"x :=\t/* c */\t1;\n"),
+  ("block_line_opener_inside", b"x := /* // */ 1;\n"),
+  ("block_before_kinds", b"a := /*c*/ [1];\nb := /*c*/ (1, 2);\nc := /*c*/ { d := 1; };\ne := /*c*/ \"s\";\nf := /*c*/ $a;\n"),
+  ("block_then_slash_word", b"x := /*c*//a;\n"),
+  ("line", b"x := // c\n1;\n"), ("line_eof", b"x := //c"),
+  ("bare_double_slash", b"x := //host/share;\n"), ("quoted_double_slash", b"x := \"//host/share\";\n"),
+  ("bare_single_slash", b"x := /a;\n"), ("bare_inner_double_slash", b"x := a//b;\n"),
+  ("block_then_semicolon", b"x := /*c*/ ;\n"), ("block_then_eof", b"x := /*c*/"),
+  ("block_holds_lf", b"x := /* a\n b */ 1;\n"), ("unclosed_holds_lf", b"x := /* a\n1;\n"), ("unclosed_no_lf", b"x := /* a 1;"),
+  ("based", base + b"y : b := /*c*/ { j := 2; };\n"), ("based_block_then_lf", base + b"y : b := /*c*/\n{ j := 2; };\n"),
+  ("based_line", base + b"y : b := // c\n{ j := 2; };\n"), ("based_block_then_scalar", base + b"y : b := /*c*/ 1;\n"),
+  ("based_unclosed_no_lf", base + b"y : b := /*c"),
+  ("nested_block", b"o := { a := /*c*/ 1; };\n"), ("nested_in_block_statement", b"o { a := /*c*/ 1; };\n"),
+  ("nested_line", b"o := { a := // c\n1; };\n"),
+  ("value_then_block", b"x := 1 /*c*/ ;\n"),
+]
+for k, v in after_assign: doc("assign_comment_" + k, v)
+doc("assign_comment_crlf_block", b"x := /*c*/ 1;\r\ny := 2;\r\n", shebang=b"#!aml\r\n")
+doc("assign_comment_crlf_line", b"x := //c\r\n1;\r\n", shebang=b"#!aml\r\n")
+for k, v in [("block", b"x := /*c*/ 1;\n"), ("line", b"x := // c\n1;\n"), ("unclosed", b"x := /*c 1;")]:
+    cases["assign_comment_amp_" + k + ".amp"] = b"#!amp\n" + v
+for k, v in [("block", b"{ a := /*c*/ 1; }"), ("line", b"{ a := // c\n1; }"), ("unclosed", b"{ a := /*c 1; }")]:
+    cases["assign_comment_frag_" + k + ".frag"] = v
+
 # --- includes (resolved relative to the including file)
 # (including a directory or an empty path is left out on purpose: BR-2610-anvl-001, an invalid malloc size in files_load)
 cases["inc_target.anvl"] = b"#!aml\nshared := 1;\ngroup := { k := 2; };\n"

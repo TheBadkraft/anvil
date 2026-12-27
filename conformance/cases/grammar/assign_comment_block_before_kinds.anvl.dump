@@ -1,0 +1,21 @@
+anvil-dump 2
+mode document
+input-bytes 96
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=96
+  stmt kind=ASSIGN name="a" name-span=6-7 base="" base-span=none attrs=0
+    value type=ARRAY span=17-20 text="[1]" count=1
+      value type=NUMERIC span=18-19 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="b" name-span=22-23 base="" base-span=none attrs=0
+    value type=TUPLE span=33-39 text="(1, 2)" count=2
+      value type=NUMERIC span=34-35 text="1" kind=integer overflow=0 i64=1
+      value type=NUMERIC span=37-38 text="2" kind=integer overflow=0 i64=2
+  stmt kind=ASSIGN name="c" name-span=41-42 base="" base-span=none attrs=0
+    value type=OBJECT span=52-63 text="{ d := 1; }" count=1
+      stmt kind=ASSIGN name="d" name-span=54-55 base="" base-span=none attrs=0
+        value type=NUMERIC span=59-60 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="e" name-span=65-66 base="" base-span=none attrs=0
+    value type=STRING span=77-78 text="s" decoded="s"
+  stmt kind=ASSIGN name="f" name-span=81-82 base="" base-span=none attrs=0
+    value type=VARREF span=92-94 text="$a" target="a" public=ARRAY resolved=1 resolved-doc=0 resolved-span=17-20
