@@ -1,0 +1,8 @@
+anvil-dump 2
+mode document
+input-bytes 20
+status ok
+dialect AMP
+doc 0 path="<root>" dialect=AMP bytes=20
+  stmt kind=ASSIGN name="x" name-span=6-7 base="" base-span=none attrs=0
+    value type=NUMERIC span=17-18 text="1" kind=integer overflow=0 i64=1

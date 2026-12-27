@@ -1229,10 +1229,9 @@ static bool parse_value(anvl_source src, anvl_value *out_value, bool nested) {
 
    // 3. end of statement terminator `;` is required for all dialects. Only same-line
    // whitespace (space/tab) is allowed between the value and the terminator — not a newline,
-   // and not a comment. Deliberate, not an oversight: a comment belongs after `;`, never
-   // before it — extending comment-skipping into this gap would reopen, in a new grammar
-   // position, the same leading-`/`-vs-comment ambiguity already worked through for UNC-style
-   // bare literals (see notes/document-body-parse.md "Bare literal grammar").
+   // and not a comment (Part I 2.3, 2.4): a comment opener here is 4017. This is narrower than
+   // the gap before the value, where comments are skipped (see skip_after_assign). `/` is also a
+   // bare-word byte, so `a//b` is one word and never a word followed by a comment.
    skip_same_line_whitespace(src);
    if (Source.peek(src) != ANVL_TOK_STMT_TERMINATOR) {
       parser_set_error(src, statement_end_error(src, nested));
