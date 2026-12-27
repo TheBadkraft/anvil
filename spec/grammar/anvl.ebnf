@@ -171,7 +171,9 @@ SL                ::= ( #x20 | #x09 )*
    that LF or EOF is where the value should start (C13). A block comment
    that holds a LF does not match sv-block-comment, and SV fails there
    (C13 gives the code: 2003 at the first LF; 4016 at the opener for an
-   unclosed one with no LF before EOF). *)
+   unclosed one with no LF before EOF).
+   Lines at 1113403c (not f1eadcf): parser.c:716-743 skip_after_assign,
+   called once, right after ":=", at parser.c:1054 (parse_statement_in). *)
 SV                ::= ( #x20 | #x09 | line-comment | sv-block-comment )* !"/*"
 sv-block-comment  ::= "/*" ( !"*/" [^#x0A] )* "*/"
 
@@ -630,6 +632,10 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       with no LF before EOF is 4016 at the opener (C09). "x:=/*c*/1;" is
       valid. After a base, the byte after SV that is not "{" is 4020 (C12),
       a LF included. Applies to nested statements, fragments and AMP too.
+      Lines at 1113403c (not f1eadcf): parser.c:716-743 skip_after_assign
+      (line comment 719-723, unclosed block comment 732, the LF inside one
+      736), called at parser.c:1054; the 4020 check after a base is at
+      parser.c:1060 (parse_statement_in).
  C14  After the value only SL, then ";" (parser.c:1161). Newline, CR, or a
       comment there, or "}" / ")" / "]" / EOF: 4017
       ANVL_ERR_PARSER_UNTERMINATED_STATEMENT at the offending byte -- except a
