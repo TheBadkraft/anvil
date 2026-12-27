@@ -510,6 +510,22 @@ static void test_vf23_other_fragment_errors_stay_category_syntax(void) {
    EXPECT_FRAG_CATEGORY("1 2", ANVIL_ERR_SYNTAX);
 }
 
+/* VFP07 - a comment after ':=' in a fragment's nested statement is skipped (Q33) */
+static void test_vfp07_comment_after_assign_in_fragment(void) {
+   module_context ctx = NULL;
+   module_document doc = setup_fragment_doc("{a := /*c*/ 1;}", &ctx);
+   TestBit.is_not_null(doc, "VFP07: fragment document ready");
+   if (!doc) {
+      return;
+   }
+   anvl_value value = NULL;
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, anvl_parse_value_fragment(doc, &value, &err_code),
+                        "VFP07: fragment parses");
+   TestBit.is_equal_int(ANVL_ERR_NONE, err_code, "VFP07: no error");
+   mod_ctx_dispose(ctx);
+}
+
 int main(void) {
    TestBit.run_ex("VFP01_bare_numeric_scalar", NULL, test_vfp01_bare_numeric_scalar, th);
    TestBit.run_ex("VFP02_trailing_semicolon_tolerated", NULL,
@@ -518,6 +534,8 @@ int main(void) {
    TestBit.run_ex("VFP04_top_level_varref_rejected", NULL, test_vfp04_top_level_varref_rejected, th);
    TestBit.run_ex("VFP05_nested_varref_rejected", NULL, test_vfp05_nested_varref_rejected, th);
    TestBit.run_ex("VFP06_empty_fragment_rejected", NULL, test_vfp06_empty_fragment_rejected, th);
+   TestBit.run_ex("VFP07_comment_after_assign_in_fragment", NULL,
+                  test_vfp07_comment_after_assign_in_fragment, th);
 
 
    TestBit.run_ex("VF01_numeric_scalar", NULL, test_vf01_numeric_scalar, th);

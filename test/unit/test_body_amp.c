@@ -1154,6 +1154,32 @@ static void test_amp25_varref_rejected(void) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * AMP30 - a comment between ':=' and the value is skipped in AMP too (Q33)
+ * ---------------------------------------------------------------------- */
+static void test_amp30_comment_before_value(void) {
+   module_context ctx = NULL;
+   module_document doc = setup_amp_doc("#!amp\n"
+                                       "x := /*c*/ 1;\n",
+                                       &ctx);
+   TestBit.is_not_null(doc, "AMP30: document loaded");
+   if (!doc) {
+      return;
+   }
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_parse_body(doc, &err_code), "AMP30: parses");
+   anvl_statement stmt = NULL;
+   if (doc->body && FArray.capacity(doc->body, sizeof(anvl_statement)) == 1) {
+      FArray.get(doc->body, 0, sizeof(anvl_statement), (object *)&stmt);
+   }
+   TestBit.is_not_null(stmt, "AMP30: statement retrieved");
+   if (stmt && stmt->value) {
+      TestBit.is_equal_int(ANVL_VALUE_NUMERIC, (long long)stmt->value->type, "AMP30: NUMERIC");
+      TestBit.is_true(slice_equals(stmt->value->text, "1"), "AMP30: text is 1");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* ---------------------------------------------------------------------- *
  * Test runner
  * ---------------------------------------------------------------------- */
 int main(void) {
@@ -1214,6 +1240,7 @@ int main(void) {
                   th);
    TestBit.run_ex("AMP29_digit_led_bare_words_unaffected", NULL,
                   test_amp29_digit_led_bare_words_unaffected, th);
+   TestBit.run_ex("AMP30_comment_before_value", NULL, test_amp30_comment_before_value, th);
 
    return TestBit.report();
 }

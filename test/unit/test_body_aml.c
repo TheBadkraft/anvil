@@ -714,6 +714,55 @@ static void test_aml20_based_line_comment_is_4020(void) {
                      ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT, 2, 14);
 }
 
+/* The body must parse; the last statement's value has `type`, and `text` when given. */
+static void expect_body_ok(const char *tag, const char *buffer, anvl_value_type type,
+                           const char *text) {
+   module_context ctx = NULL;
+   module_document doc = setup_amp_doc(buffer, &ctx);
+   TestBit.is_not_null(doc, tag);
+   if (!doc) {
+      return;
+   }
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_parse_body(doc, &err_code), tag);
+   TestBit.is_equal_int(ANVL_ERR_NONE, err_code, tag);
+   usize count = doc->body ? FArray.capacity(doc->body, sizeof(anvl_statement)) : 0;
+   anvl_statement stmt = NULL;
+   if (count) {
+      FArray.get(doc->body, count - 1, sizeof(anvl_statement), (object *)&stmt);
+   }
+   TestBit.is_not_null(stmt, tag);
+   if (stmt && stmt->value) {
+      TestBit.is_equal_int(type, (long long)stmt->value->type, tag);
+      if (text) {
+         TestBit.is_true(slice_equals(stmt->value->text, text), tag);
+      }
+   }
+   mod_ctx_dispose(ctx);
+}
+
+static void test_aml21_block_comment_before_value(void) {
+   expect_body_ok("AML21: a comment is skipped", "x := /* c */ 1;", ANVL_VALUE_NUMERIC, "1");
+}
+static void test_aml22_several_block_comments(void) {
+   expect_body_ok("AML22: several comments are skipped", "x := /*a*/ /*b*/ 1;", ANVL_VALUE_NUMERIC, "1");
+}
+static void test_aml23_block_comment_then_semicolon(void) {
+   expect_body_error("AML23: a comment and then no value", "x := /*c*/;",
+                     ANVL_ERR_PARSER_EXPECTED_VALUE, 1, 11);
+}
+static void test_aml24_block_then_line_comment(void) {
+   expect_body_error("AML24: the line comment runs to the LF", "x := /*c*/ //d\n1;",
+                     ANVL_ERR_PARSER_EXPECTED_VALUE, 1, 15);
+}
+static void test_aml25_block_comment_before_based_object(void) {
+   expect_body_ok("AML25: a comment before the object after a base",
+                  "b := { k := 1; };\ny : b := /* c */ { c := 1; };", ANVL_VALUE_OBJECT, NULL);
+}
+static void test_aml26_block_comment_in_nested_statement(void) {
+   expect_body_ok("AML26: in a nested statement", "o := { a := /*c*/ 1; };", ANVL_VALUE_OBJECT, NULL);
+}
+
 /* ---------------------------------------------------------------------- *
  * Test runner
  * ---------------------------------------------------------------------- */
@@ -747,6 +796,18 @@ int main(void) {
    TestBit.run_ex("AML19_unc_bare_value_refused", NULL, test_aml19_unc_bare_value_refused, th);
    TestBit.run_ex("AML20_based_line_comment_is_4020", NULL, test_aml20_based_line_comment_is_4020,
                   th);
+   TestBit.run_ex("AML21_block_comment_before_value", NULL,
+                  test_aml21_block_comment_before_value, th);
+   TestBit.run_ex("AML22_several_block_comments", NULL,
+                  test_aml22_several_block_comments, th);
+   TestBit.run_ex("AML23_block_comment_then_semicolon", NULL,
+                  test_aml23_block_comment_then_semicolon, th);
+   TestBit.run_ex("AML24_block_then_line_comment", NULL,
+                  test_aml24_block_then_line_comment, th);
+   TestBit.run_ex("AML25_block_comment_before_based_object", NULL,
+                  test_aml25_block_comment_before_based_object, th);
+   TestBit.run_ex("AML26_block_comment_in_nested_statement", NULL,
+                  test_aml26_block_comment_in_nested_statement, th);
 
    return TestBit.report();
 }
