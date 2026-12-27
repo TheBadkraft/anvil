@@ -763,6 +763,23 @@ static void test_aml26_block_comment_in_nested_statement(void) {
    expect_body_ok("AML26: in a nested statement", "o := { a := /*c*/ 1; };", ANVL_VALUE_OBJECT, NULL);
 }
 
+static void test_aml27_block_comment_with_a_lf(void) {
+   expect_body_error("AML27: 2003 at the first LF in the comment", "x := /* a\nb\nc */ 1;",
+                     ANVL_ERR_PARSER_EXPECTED_VALUE, 1, 10);
+}
+static void test_aml28_unclosed_block_comment_with_a_lf(void) {
+   expect_body_error("AML28: 2003 at the LF, not 4016", "x := /* a\n",
+                     ANVL_ERR_PARSER_EXPECTED_VALUE, 1, 10);
+}
+static void test_aml29_unclosed_block_comment_without_a_lf(void) {
+   expect_body_error("AML29: 4016 where the comment opens", "x := /* a",
+                     ANVL_ERR_PARSER_UNTERMINATED_COMMENT, 1, 6);
+}
+static void test_aml30_based_block_comment_with_a_lf_is_4020(void) {
+   expect_body_error("AML30: after a base the LF is 4020", "b := { k := 1; };\ny : b := /* c\n */ { c := 1; };",
+                     ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT, 2, 14);
+}
+
 /* ---------------------------------------------------------------------- *
  * Test runner
  * ---------------------------------------------------------------------- */
@@ -808,6 +825,14 @@ int main(void) {
                   test_aml25_block_comment_before_based_object, th);
    TestBit.run_ex("AML26_block_comment_in_nested_statement", NULL,
                   test_aml26_block_comment_in_nested_statement, th);
+   TestBit.run_ex("AML27_block_comment_with_a_lf", NULL,
+                  test_aml27_block_comment_with_a_lf, th);
+   TestBit.run_ex("AML28_unclosed_block_comment_with_a_lf", NULL,
+                  test_aml28_unclosed_block_comment_with_a_lf, th);
+   TestBit.run_ex("AML29_unclosed_block_comment_without_a_lf", NULL,
+                  test_aml29_unclosed_block_comment_without_a_lf, th);
+   TestBit.run_ex("AML30_based_block_comment_with_a_lf_is_4020", NULL,
+                  test_aml30_based_block_comment_with_a_lf_is_4020, th);
 
    return TestBit.report();
 }
