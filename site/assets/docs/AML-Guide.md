@@ -248,5 +248,7 @@ comment but part of the word (bare words may contain `//`, as in a URL), so `[a/
 element `a//note`.
 
 A comment may stand between `:=` and the value, on the line of the `:=` (`x := /* note */ 1;`). So a bare word cannot start
-with `//` or `/*`: quote such text (`"//host/share"`). No comment may stand between the value and its `;`. The
+with `//` or `/*`: quote such text (`"//host/share"`). A `//` comment there runs to the end of the line, so the value is
+missing and it is error 2003, or 4020 after a base (`x := // note` followed by `1;` on the next line fails), and so is a
+`/* */` comment that spans lines. No comment may stand between the value and its `;`. The
 [language reference](language-reference.md) has the details.
