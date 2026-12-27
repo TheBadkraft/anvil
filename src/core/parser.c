@@ -702,7 +702,7 @@ error:
    return false;
 }
 // Skip same-line whitespace only (space/tab): never a newline, never a comment. Used right after
-// a value, before its own terminating `;` (see parse_value), and by skip_after_assign. Crossing a
+// a value, before its own terminating `;` (see parse_value). Crossing a
 // line there is refused, so a statement ends on the line where its value does.
 static void skip_same_line_whitespace(anvl_source src) {
    while (Source.peek(src) == ' ' || Source.peek(src) == '\t') {
@@ -714,8 +714,15 @@ static void skip_same_line_whitespace(anvl_source src) {
 // consumed: the value must start on that line. A line comment stops short of its LF, so the value
 // parser then finds the LF (or the end of input) where the value should start: 2003.
 static void skip_after_assign(anvl_source src) {
-   skip_same_line_whitespace(src);
-   while (Source.peek(src) == '/') {
+   for (;;) {
+      char c = Source.peek(src); // one read a step: this runs for every ':='
+      if (c == ' ' || c == '\t') {
+         Source.consume(src, 1);
+         continue;
+      }
+      if (c != '/') {
+         return;
+      }
       if (Source.peek_offset(src, 1) == '/') {
          while (!Source.is_eof(src) && Source.peek(src) != '\n') {
             Source.consume(src, 1);
@@ -738,7 +745,6 @@ static void skip_after_assign(anvl_source src) {
          Source.consume(src, 1);
       }
       Source.consume(src, 2);
-      skip_same_line_whitespace(src);
    }
 }
 // Dispose an attribute list built by parse_attribute_list. Each anvl_attribute is its own
