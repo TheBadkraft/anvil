@@ -1,5 +1,3 @@
-# no comment between := and the value
-status error
-code 4017
-name ANVL_ERR_PARSER_UNTERMINATED_STATEMENT
-at 1:7
+# a block comment between := and the value is skipped
+status ok
+dump value type=NUMERIC span=13-14 text="1"

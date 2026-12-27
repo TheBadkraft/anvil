@@ -33,8 +33,8 @@ Q47, Q49 and Q50. Q33 has a ruling (below).
 - Q50 (line feed after `:=`, and between a value or a block's `}` and its `;`) and Q33 (no
   comment after `:=` or before `;`) were raised again by the positions implementer on
   2026-12-25. If you want them relaxed: relaxing Q50 only turns errors into accepted documents,
-  so it can join the enhancement queue. Relaxing Q33 is not like that: `x := //c;` is accepted
-  today as the bare word `//c`, and skipping comments would change what it means.
+  so it can join the enhancement queue. Q33 is ruled (below): comments are skipped after `:=`, which breaks `x := //c;`
+  on purpose.
 
 **Not owner questions:** Q17 (how my brief was worded) and Q27 (which refusal is found first).
 Dropped.
@@ -281,7 +281,7 @@ Dropped.
 - **Spec:** 3.1, 4.
 - **Why it looks odd:** Comments are skipped between names, collection elements and statements, but not here. A bare word can start with `//`, so text that looks like a comment is a value.
 - **Decision needed:** Is a bare word allowed to start with `//`, and are comments meant to be refused after `:=` and before `;`?
-- **Ruling (owner, 2026-12-26, relayed by the ANVL Engineer):** a comment right after `:=` "is bad form and those documents should be few and far between", which accepts the break of `x := //c;`. The spec-first draft skips blanks and comments after `:=`. The line rule of Q50 still holds, so a line comment there is 2003 at its LF. The probes that flip are SRC-031, DOC-073, DOC-072 and LEX-010. **HELD** until the owner confirms the exact before and after, including where a block comment holding a LF is reported (the Grammarian recommends at that LF). Comments between the value and `;` are not ruled and stay refused.
+- **Ruling (owner, 2026-12-26, relayed by the ANVL Engineer):** a comment right after `:=` "is bad form and those documents should be few and far between", which accepts the break of `x := //c;`. The spec-first draft skips blanks and comments after `:=`. The line rule of Q50 still holds, so a line comment there is 2003 at its LF. The probes that flip are SRC-031, DOC-073, DOC-072 and LEX-010. **Confirmed by the owner 2026-12-27** (relayed by the ANVL Engineer; FR-2612-anvl-spec-006): `x := //host/share;` becomes an error, blanks and comments are skipped after `:=`, a line comment there is 2003 at its LF, a block comment holding a LF is 2003 at that LF, and `x := a//b;` is unchanged. Comments between the value and `;` are not ruled and stay refused.
 
 **Q34. An attribute value runs to the next `,` or `]`, so a missing comma is never 3014**
 - **Observed:** `x @[a=1 b=2] := 1;` is accepted: one attribute with the bare value `1 b=2`. `x @[a=1 2] := 1;` is accepted. `x @[a b] := 1;` is 3014 at 1:7.

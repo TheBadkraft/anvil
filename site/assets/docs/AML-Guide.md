@@ -245,5 +245,8 @@ An unterminated block comment is a parse error
 
 Put a space before a comment that follows a bare word or a number. A `//` or `/*` written directly against one is not a
 comment but part of the word (bare words may contain `//`, as in a URL), so `[a//note` and a line break, `, b]` holds the
-element `a//note`. No comment may stand between `:=` and the value or between the value and its `;`. The
+element `a//note`.
+
+A comment may stand between `:=` and the value, on the line of the `:=` (`x := /* note */ 1;`). So a bare word cannot start
+with `//` or `/*`: quote such text (`"//host/share"`). No comment may stand between the value and its `;`. The
 [language reference](language-reference.md) has the details.

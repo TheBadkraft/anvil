@@ -159,6 +159,7 @@ static bool parse_object_value(anvl_source, anvl_value *);
 static bool parse_varref(anvl_source, anvl_value *);
 static bool is_value_boundary(anvl_source);
 static void skip_same_line_whitespace(anvl_source);
+static void skip_after_assign(anvl_source);
 // Not static: shared with src/core/asl_parser.c (WITH_ASL only), declared non-static here and
 // in internal/parser.h so asl_parse_function_decl can record its own parse errors through the
 // exact same line/col computation, rather than duplicating it.
@@ -700,18 +701,50 @@ static bool parse_source(context ctx) {
 error:
    return false;
 }
-// Skip same-line whitespace only (space/tab) — never a newline, never a comment. Used at the
-// two points in the grammar where a statement's value must begin and end on the same line:
-// right after `:=`, before the value's leading character is examined, and right after the
-// value, before its own terminating `;` (see parse_value). Crossing a line — or treating
-// `//`/`/*` as a comment — in either gap would reopen the same leading-`/`-vs-comment
-// ambiguity already worked through for UNC-style bare literals (notes/document-body-parse.md
-// "Bare literal grammar"); refusing to cross a line at all removes the ambiguity outright,
-// since a `//` immediately after `:=` can now only ever be the value itself, never a comment
-// deferring the value to a later line.
+// Skip same-line whitespace only (space/tab): never a newline, never a comment. Used right after
+// a value, before its own terminating `;` (see parse_value). Crossing a
+// line there is refused, so a statement ends on the line where its value does.
 static void skip_same_line_whitespace(anvl_source src) {
    while (Source.peek(src) == ' ' || Source.peek(src) == '\t') {
       Source.consume(src, 1);
+   }
+}
+// Skip what may stand between `:=` and the value (SV in spec/grammar/anvl.ebnf; owner ruling Q33,
+// FR-2612-anvl-spec-006): space, tab and comments, all on the line of the `:=`. A LF is never
+// consumed: the value must start on that line. A line comment stops short of its LF, so the value
+// parser then finds the LF (or the end of input) where the value should start: 2003.
+static void skip_after_assign(anvl_source src) {
+   for (;;) {
+      char c = Source.peek(src); // one read a step: this runs for every ':='
+      if (c == ' ' || c == '\t') {
+         Source.consume(src, 1);
+         continue;
+      }
+      if (c != '/') {
+         return;
+      }
+      if (Source.peek_offset(src, 1) == '/') {
+         while (!Source.is_eof(src) && Source.peek(src) != '\n') {
+            Source.consume(src, 1);
+         }
+         return;
+      }
+      if (Source.peek_offset(src, 1) != '*') {
+         return; // a single '/' starts a bare word
+      }
+      usize line = src->line, col = src->col; // where the block comment opens
+      Source.consume(src, 2);
+      while (!(Source.peek(src) == '*' && Source.peek_offset(src, 1) == '/')) {
+         if (Source.is_eof(src)) {
+            parser_set_error_at(src, ANVL_ERR_PARSER_UNTERMINATED_COMMENT, line, col);
+            return;
+         }
+         if (Source.peek(src) == '\n') {
+            return; // the value should have started before this LF: 2003 here (4020 after a base)
+         }
+         Source.consume(src, 1);
+      }
+      Source.consume(src, 2);
    }
 }
 // Dispose an attribute list built by parse_attribute_list. Each anvl_attribute is its own
@@ -1023,8 +1056,8 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
    if (Source.match_token(src, ANVL_TOK_ASSIGN, ANVL_TOK_ASSIGN_LEN)) {
       // - consume assignment operator
       Source.consume(src, ANVL_TOK_ASSIGN_LEN);
-      // - consume same-line whitespace only — see skip_same_line_whitespace's doc comment
-      skip_same_line_whitespace(src);
+      // - consume what may stand before the value on this line; see skip_after_assign
+      skip_after_assign(src);
 
       // - base implies object-shaped, deterministically: if a base was captured, ':=' must be
       // followed immediately by '{' — checked here, before attempting to parse any value at

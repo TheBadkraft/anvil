@@ -1,0 +1,5 @@
+# a line comment after := at the end of the input: 2003 at the end
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:9

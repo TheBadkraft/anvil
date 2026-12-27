@@ -1,0 +1,4 @@
+# a comment after := in a nested statement
+status ok
+dump stmt kind=ASSIGN name="a"
+dump value type=NUMERIC span=18-19 text="1"

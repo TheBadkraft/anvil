@@ -313,10 +313,8 @@ static void test_amp03a_string_assign(void) {
  * digit-leading literal that must fall through a *declined* numeric
  * attempt (`date_like`, exercising the parse_numeric_literal boundary-
  * decline TODO in the same notes section), a mid-token `:` and `//`
- * (`url`), and a literal `//` lead — both directly (`unc_path`, now that
- * the `:=`-to-value gap is same-line-whitespace-only and can no longer
- * misread it as a comment) and via the now-unnecessary-but-still-valid
- * `.`-prefixed convention (`unc_path_dot`).
+ * (`url`), and a `//` lead, which is a comment after `:=` (owner ruling
+ * Q33): a UNC path is a string (`unc_path`) or `.`-prefixed (`unc_path_dot`).
  * ---------------------------------------------------------------------- */
 static void test_amp03b_bare_literal_assign(void) {
    module_context ctx = NULL;
@@ -331,7 +329,7 @@ static void test_amp03b_bare_literal_assign(void) {
                                        "uuid := cf3ce71d-83d7-46f5-9454-d4c0ea2141d0;\n"
                                        "date_like := 09-02-2026;\n"
                                        "url := http://example.com;\n"
-                                       "unc_path := //server/share;\n"
+                                       "unc_path := \"//server/share\";\n"
                                        "unc_path_dot := .//server/share;\n",
                                        &ctx);
    TestBit.is_not_null(doc, "AMP03b: document loaded");
@@ -366,14 +364,31 @@ static void test_amp03b_bare_literal_assign(void) {
       FArray.get(doc->body, i, sizeof(anvl_statement), (object *)&stmt);
       TestBit.is_not_null(stmt, "AMP03b: statement retrieved");
       if (stmt && stmt->value) {
-         TestBit.is_equal_int(ANVL_VALUE_BARE, (long long)stmt->value->type,
-                              "AMP03b: value is BARE");
+         // a UNC path is written as a string: a bare value cannot start with // (Q33)
+         bool quoted = strcmp(expected[i], "//server/share") == 0;
+         TestBit.is_equal_int(quoted ? ANVL_VALUE_STRING : ANVL_VALUE_BARE,
+                              (long long)stmt->value->type,
+                              "AMP03b: value is BARE, the UNC path a STRING");
          TestBit.is_true(slice_equals(stmt->value->text, expected[i]),
                          "AMP03b: value text matches expected bare literal");
       }
    }
 
    mod_ctx_dispose(ctx);
+
+   // the bare form is refused: the line comment eats the rest of the line, 2003
+   module_context ctx2 = NULL;
+   module_document bare = setup_amp_doc("#!amp\n"
+                                        "unc_path := //server/share;\n",
+                                        &ctx2);
+   TestBit.is_not_null(bare, "AMP03b: bare UNC document loaded");
+   if (bare) {
+      err_code = ANVL_ERR_NONE;
+      TestBit.is_equal_int(ANVL_RES_ERR, doc_parse_body(bare, &err_code),
+                           "AMP03b: a bare // value is refused");
+      TestBit.is_equal_int(ANVL_ERR_PARSER_EXPECTED_VALUE, err_code, "AMP03b: 2003");
+      mod_ctx_dispose(ctx2);
+   }
 }
 /* ---------------------------------------------------------------------- *
  * AMP04 — blob assignment: tagged and untagged
@@ -1139,6 +1154,32 @@ static void test_amp25_varref_rejected(void) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * AMP30 - a comment between ':=' and the value is skipped in AMP too (Q33)
+ * ---------------------------------------------------------------------- */
+static void test_amp30_comment_before_value(void) {
+   module_context ctx = NULL;
+   module_document doc = setup_amp_doc("#!amp\n"
+                                       "x := /*c*/ 1;\n",
+                                       &ctx);
+   TestBit.is_not_null(doc, "AMP30: document loaded");
+   if (!doc) {
+      return;
+   }
+   anvl_err_code err_code = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, doc_parse_body(doc, &err_code), "AMP30: parses");
+   anvl_statement stmt = NULL;
+   if (doc->body && FArray.capacity(doc->body, sizeof(anvl_statement)) == 1) {
+      FArray.get(doc->body, 0, sizeof(anvl_statement), (object *)&stmt);
+   }
+   TestBit.is_not_null(stmt, "AMP30: statement retrieved");
+   if (stmt && stmt->value) {
+      TestBit.is_equal_int(ANVL_VALUE_NUMERIC, (long long)stmt->value->type, "AMP30: NUMERIC");
+      TestBit.is_true(slice_equals(stmt->value->text, "1"), "AMP30: text is 1");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* ---------------------------------------------------------------------- *
  * Test runner
  * ---------------------------------------------------------------------- */
 int main(void) {
@@ -1199,6 +1240,7 @@ int main(void) {
                   th);
    TestBit.run_ex("AMP29_digit_led_bare_words_unaffected", NULL,
                   test_amp29_digit_led_bare_words_unaffected, th);
+   TestBit.run_ex("AMP30_comment_before_value", NULL, test_amp30_comment_before_value, th);
 
    return TestBit.report();
 }

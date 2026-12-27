@@ -160,10 +160,22 @@ block-comment     ::= "/*" ( !"*/" ANY )* "*/"
 S                 ::= ( ws | line-comment | block-comment )* !"/*"
 
 (* SL: skip SAME-LINE whitespace only: space and tab. No CR, no LF, and NO
-   comments. parser.c:670 skip_same_line_whitespace; used exactly twice,
-   (a) right after ":=" before the value, (b) right after the value before
-   its ";" (parser.c:985, 1161, and after "}" of a block statement, 1032). *)
+   comments. parser.c:670 skip_same_line_whitespace; used right after the
+   value before its ";" (parser.c:1161, and after "}" of a block statement,
+   1032). Right after ":=" SV is skipped instead. *)
 SL                ::= ( #x20 | #x09 )*
+
+(* SV: skip between ":=" and the value (OWNER RULING 2026-12-27, Q33;
+   FR-2612-anvl-spec-006): space, tab and comments, all on the line of
+   ":=". A line comment ends at a LF or EOF, so a value never follows one:
+   that LF or EOF is where the value should start (C13). A block comment
+   that holds a LF does not match sv-block-comment, and SV fails there
+   (C13 gives the code: 2003 at the first LF; 4016 at the opener for an
+   unclosed one with no LF before EOF).
+   Lines at e35f4550 (not f1eadcf): parser.c:716-749 skip_after_assign,
+   called once, right after ":=", at parser.c:1060 (parse_statement_in). *)
+SV                ::= ( #x20 | #x09 | line-comment | sv-block-comment )* !"/*"
+sv-block-comment  ::= "/*" ( !"*/" [^#x0A] )* "*/"
 
 (* ======================================================================== *)
 (* 3. Document                                                              *)
@@ -255,7 +267,7 @@ body              ::= top-statement*
    form; "y:b:=1;" does not parse (4020 at the value, C12). *)
 top-statement     ::= identifier-nk S ( based-tail | plain-tail ) S
 plain-tail        ::= ( attr-block S )? tail
-based-tail        ::= base-clause ( attr-block S )? ( ":=" SL object-value SL ";" | block-tail )
+based-tail        ::= base-clause ( attr-block S )? ( ":=" SV object-value SL ";" | block-tail )
 
 (* parser.c:910 with names != NULL: the statement inside "{ }" (either form).
    No base (C12). *)
@@ -266,13 +278,14 @@ nested-statement  ::= identifier-nk S ( attr-block S )? tail S
    block (optional) and then by ':=' and '{' or by a '{' block (C12). *)
 base-clause       ::= ":" !"=" S identifier-nk S
 
-(* The two statement tails. ASSIGN: ':=' then SL then a value that starts on
-   the SAME line (C13: LF, CR or a comment there is 2003), then SL, then ';'.
+(* The two statement tails. ASSIGN: ':=' then SV then a value that starts on
+   the SAME line (C13: a LF or CR there, also one ending or inside a comment,
+   is 2003), then SL, then ';'.
    BLOCK: '{...}' then SL then ';'. In both cases the ';' must be on the
    line where the value ended (C14). The S after ';' belongs to the
    statement (parser.c:1167, 1038). *)
 tail              ::= assign-tail | block-tail
-assign-tail       ::= ":=" SL value SL ";"
+assign-tail       ::= ":=" SV value SL ";"
 block-tail        ::= object-body SL ";"
 
 (* A statement or field name. Keyword check C10. *)
@@ -425,7 +438,7 @@ f-value           ::= scalar | f-array | f-tuple | f-object
 f-array           ::= "[" S f-value S ( "," S f-value S )* ( "," S )? "]"
 f-tuple           ::= "(" S f-value S "," S f-value S ( "," S f-value S )* ( "," S )? ")"
 f-object          ::= "{" S f-nested-statement+ "}"
-f-nested-statement ::= identifier-nk S ( attr-block S )? ( ":=" SL f-value SL ";" | f-object SL ";" ) S
+f-nested-statement ::= identifier-nk S ( attr-block S )? ( ":=" SV f-value SL ";" | f-object SL ";" ) S
 
 (* ======================================================================== *)
 (* 9. AMP profile (shebang "#!amp" or extension ".amp") - C26               *)
@@ -435,7 +448,7 @@ f-nested-statement ::= identifier-nk S ( attr-block S )? ( ":=" SL f-value SL ";
    REFUSED, with the code in C26. *)
 amp-document      ::= ws* amp-shebang? S amp-statement* EOF
 amp-shebang       ::= "#!amp" #x0A?
-amp-statement     ::= identifier-nk S ":=" SL amp-value SL ";" S
+amp-statement     ::= identifier-nk S ":=" SV amp-value SL ";" S
 amp-value         ::= scalar | amp-array | amp-tuple
 amp-array         ::= "[" S scalar S ( "," S scalar S )* ( "," S )? "]"
 amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S )? ")"
@@ -558,7 +571,8 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       attribute block) the position is where the comment OPENS
       (source.c:556-566); in the header (before the first statement, module
       attributes included) the position is EOF (document.c:179-196, 497-503),
-      category HEADER. A line comment never errors. Every S site gives 4016 in
+      category HEADER. SV after ":=" gives 4016 at the opener only when no
+      LF comes before EOF (C13). A line comment never errors. Every S site gives 4016 in
       native, none needs a skipper of its own: header, after ";" at any
       depth, after a name, after a base, after an attribute block, inside it
       (after "@[", after a key, after "=", after ","), inside an array or
@@ -592,8 +606,8 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       name, before anything else is read (parser.c:952-955). A ':' with no
       name (nested or top level), or a ':' then ' ' '=': 2001
       ANVL_ERR_PARSER_EXPECTED_IDENTIFIER. A base on the ASSIGN form is
-      followed by ":=" SL "{" (the based-tail production); anything else after
-      the SL (y:b:=1; and y:b:= newline {...};) is 4020
+      followed by ":=" SV "{" (the based-tail production); anything else after
+      the SV (y:b:=1;, y:b:= newline {...}; and y:b:=//c newline {...};) is 4020
       ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT, category 4 (SYNTAX), at the
       first byte of the value (parser.c:991-994). A base on the block form
       "x : b { };" is allowed. RESOLVER codes (step 5, category 5): base
@@ -608,12 +622,20 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       object: 4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT again, but
       category 5 (RESOLVE), at the base name (a := 1; b : a := {c := 1;}; is
       2:5): the same code as the syntax one, from resolver.c (O2).
- C13  The value must START on the line of ":=": only SL is skipped there
-      (parser.c:985). A LF or CR where the value should start ("x :=\n 1;")
-      is 2003 ANVL_ERR_PARSER_EXPECTED_VALUE at that byte. A comment there is
-      not skipped: "x:=//c\n1;" reads "//c" as a BARE word and then fails at
-      the LF with 4017 (C14); "x:=/*c*/1;" reads "/" as a bare word and fails
-      at "*" with 4017. Applies to nested statements too.
+ C13  The value must START on the line of ":=": SV is skipped there, space,
+      tab and comments (OWNER RULING 2026-12-27, Q33; FR-2612-anvl-spec-006).
+      A LF or CR where the value should start ("x :=\n 1;") is 2003
+      ANVL_ERR_PARSER_EXPECTED_VALUE at that byte. So is the LF that ends a
+      line comment there ("x:=//c\n1;" is 2003 at the LF; "x:=//host/share;"
+      is 2003 at the LF or EOF), and the first LF inside a block comment
+      there, also when that comment is never closed. An unclosed "/*" there
+      with no LF before EOF is 4016 at the opener (C09). "x:=/*c*/1;" is
+      valid. After a base, the byte after SV that is not "{" is 4020 (C12),
+      a LF included. Applies to nested statements, fragments and AMP too.
+      Lines at e35f4550 (not f1eadcf): parser.c:716-749 skip_after_assign
+      (line comment 726-731, unclosed block comment 739, the LF inside one
+      743), called at parser.c:1060; the 4020 check after a base is at
+      parser.c:1066 (parse_statement_in).
  C14  After the value only SL, then ";" (parser.c:1161). Newline, CR, or a
       comment there, or "}" / ")" / "]" / EOF: 4017
       ANVL_ERR_PARSER_UNTERMINATED_STATEMENT at the offending byte -- except a
@@ -702,9 +724,9 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       4006 inside a collection. '@' or '`' immediately after -> 4021
       ANVL_ERR_PARSER_INVALID_BARE_LITERAL. Keyword word -> 4018
       ANVL_ERR_PARSER_VALUE_IS_KEYWORD (include, import, vars). A bare word
-      can start with "/" ("//host/share"): in value position directly after
-      ":=" "//" is NOT a comment (C13), but where S is skipped before a value
-      (array/tuple element, after "[" or ",") "//" and "/*" ARE comments.
+      can start with "/" ("/a"), but never with "//" or "/*": wherever a
+      value is expected (SV after ":=", C13; S before an array or tuple
+      element) those open a comment. "//host/share" is written as a string.
  C21  String: unterminated 5002 ANVL_ERR_PARSER_UNTERMINATED_STRING, position
       EOF. "\" at EOF too.
  C22  Blob: "@" followed by a non-identifier-start other than "#" (including
@@ -730,8 +752,8 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       immediately after a NUMBER or a BARE word: "/" is a bare-part (and a
       non-boundary after a number), so "1/*c*/" and "a//c" are bare words
       that swallow the "/". After a string, blob, ")" "]" "}" the same text is
-      a real comment where S is allowed. Where only SL is allowed (before
-      ";" and after ":=") comments are never allowed. A bare word/number runs
+      a real comment where S is allowed, and after ":=" where SV is. Where
+      only SL is allowed (before ";") comments are never allowed. A bare word/number runs
       into a following ";" "," "]" ")" "}" or ws with no space needed.
       An identifier (name, key, base) stops at the first byte that is not
       identifier-part, so "x@[", "x:=", "x:b", "x{" glue.

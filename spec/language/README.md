@@ -79,7 +79,6 @@ with two names, in two headers or in one, fails the run; the same name for a num
 Known limits: the reader does not strip comments, so a `#define` or enum line inside a block comment is still read, and
 so is one in an `#if 0` block; a `#define` followed by two comments (`/* a */ /* b */`, or `/* a */ // b`) is not read.
 
-
 A catalogue code is covered by a probe that expects it (`status error` and `code`), or by a probe whose `dump` or
 `dump-seq` line holds the tokens `code=<N> name=<NAME>`, as in a body error of a probe that is `status ok`. `<NAME>` must
 be the catalogue's name for `<N>`; another name fails the run. `nodump` lines cover nothing.

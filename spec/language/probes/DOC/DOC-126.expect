@@ -1,0 +1,5 @@
+# after a base, a LF right after := is 4020 at the LF
+status error
+code 4020
+name ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT
+at 2:9
