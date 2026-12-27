@@ -86,12 +86,30 @@ newlines, blank lines and comments are unrestricted, and a comment after the `;`
 one: `x := 1; // note`. A `/* ... */` comment that is never closed swallows the rest of the document, so
 it is `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` (4016, "Unterminated block comment"). In the body it is reported at the line and
 column where the comment opens. In the header (before the first statement, module attributes included) it is reported at the
-end of the file, with category `ANVIL_ERR_HEADER`.
+end of the file, with category `ANVIL_ERR_HEADER`. Between `:=` and the value, a block comment that runs past the line is
+2003 at the line break instead, even when it is never closed (below).
 
-**The value starts on the line of `:=`.** Only spaces and tabs may stand between `:=` and the value. A line break there is
-`ANVL_ERR_PARSER_EXPECTED_VALUE` (2003), reported at the break, and a comment is not skipped there either (see "Comments and
-bare words" below). A formatter or generator that wraps long lines must not break between `:=` and the value; break inside a
+**The value starts on the line of `:=`.** Spaces, tabs and comments may stand between `:=` and the value, on that line. A line
+break there is `ANVL_ERR_PARSER_EXPECTED_VALUE` (2003), reported at the break. A line comment there runs to the break, so it is
+2003 too, and so is a block comment that holds a line break. After a base, the code for these line breaks is
+`ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` (4020). A formatter or generator that wraps long lines must not break between `:=` and the value; break inside a
 collection or an object instead.
+
+```anvl
+#!aml
+x := /* note */ 1;
+share := "//host/share";
+path := /a;
+```
+
+Because `//` and `/*` open a comment where a value starts, a bare word cannot start with either: write such text as a string.
+A single leading `/` is an ordinary bare word. Unquoted, the share above is a line comment, and the value is missing:
+
+<!-- example: error 2003 -->
+```anvl
+#!aml
+share := //host/share;
+```
 
 <!-- example: error 2003 -->
 ```anvl
@@ -111,7 +129,7 @@ x := { a := 1 };
 ```
 
 **Comments and bare words: leave a space.** A bare word or a number runs until a character that cannot be part of it, and `/`
-can be part of a bare word (`https://example.org` and `//host/share` are bare words, which is why). So a `//` or `/*` written
+can be part of a bare word (`https://example.org` and `a//b` are bare words, which is why). So a `//` or `/*` written
 directly against a bare word or a number is not a comment: it becomes part of the word. Inside a collection this is silent.
 The first array below loads with the elements `a//note` and `b`; the second, with a space before the comment, with `a` and `b`:
 
@@ -525,7 +543,7 @@ behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code
 | 1001 | `ANVL_ERR_IO_FILE_READ` | loading a path that is a directory, or a file that cannot be read (category `ANVIL_ERR_IO`) |
 | 1002 | `ANVL_ERR_IO_FILE_NOT_FOUND` | loading a path that does not exist (category `ANVIL_ERR_IO`) |
 | 1003 | `ANVL_ERR_IO_INVALID_PATH` | loading an empty path (category `ANVIL_ERR_IO`) |
-| 2003 | `ANVL_ERR_PARSER_EXPECTED_VALUE` | a missing value after `:=`, including a line break right after it (§3) |
+| 2003 | `ANVL_ERR_PARSER_EXPECTED_VALUE` | a missing value after `:=`, including a line break right after it, or one that ends or is inside a comment there (§3) |
 | 2004 | `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` | a second `#!` after an opening shebang |
 | 2005 | `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` | a `#!` with no opening shebang on the first line |
 | 2006 | `ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE` | an attribute value that is an array, tuple, object or blob (starts with `[`, `(`, `{`, a backtick or `@`) |
@@ -543,7 +561,7 @@ behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code
 | 4011 | `ANVL_ERR_PARSER_INVALID_ATTRIBUTE_BLOCK` | an `@` that does not open `@[` |
 | 4012 | `ANVL_ERR_PARSER_INVALID_ATTRIBUTE` | an attribute key that is not an identifier |
 | 4013 | `ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY` | an attribute key repeated on a statement or in the module header |
-| 4016 | `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` | a `/*` that is never closed: at the opener in the body, at the end of the file (category `ANVIL_ERR_HEADER`) in the header |
+| 4016 | `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` | a `/*` that is never closed: at the opener in the body, at the end of the file (category `ANVIL_ERR_HEADER`) in the header; between `:=` and the value, one that runs past the line is 2003 |
 | 4017 | `ANVL_ERR_PARSER_UNTERMINATED_STATEMENT` | a statement that is not followed by `;` on the value's line, including a missing last `;` in an object and a comment glued to a bare word or number |
 | 4019 | `ANVL_ERR_PARSER_INVALID_BLOB_TAG` | `@` followed by a byte that cannot start a tag, such as a backtick: `` @`x` `` is not an untagged blob |
 | 4020 | `ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` | a based statement whose value is not an object (category `ANVIL_ERR_SYNTAX`, at the value), or a base that is not an object (category `ANVIL_ERR_RESOLVE`, at the base name); §6 |
