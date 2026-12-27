@@ -287,14 +287,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Comments are skipped between `:=` and the value (FR-2612-anvl-spec-006, owner ruling on Q33, 2026-12-27). Breaking: `x := //host/share;` is now an error.**
-  The specification (Part I 2.3, 2.4, 3.1, 4.5, 4.6 and the 2003 catalogue row), the grammar (`SV` in `anvl.ebnf`, C09, C12, C13, C20, C31) and `canonical.md` go first; the parser follows on the same branch.
+  The specification (Part I 2.3, 2.4, 3.1, 4.5, 4.6 and the 2003 catalogue row), the grammar (`SV` in `anvl.ebnf`, C09, C12, C13, C20, C31) and `canonical.md` state the rule.
   Spaces, tabs and comments are skipped after `:=`, on the line of the `:=`, in AML and AMP, at any depth and in value fragments: `x := /*c*/ 1;` loads.
   The value must still start on that line:
   - a line comment there is `2003 ANVL_ERR_PARSER_EXPECTED_VALUE` at the LF that ends it, or at the end of input;
   - a block comment there that holds a LF is 2003 at its first LF, also when it is never closed;
   - an unclosed block comment there that holds no LF is 4016 where it opens;
   - after a base, such a LF is 4020, as a LF right after `:=` already is.
-  A bare word can no longer start with `//` or `/*`; write such text as a string (the Native writer already refuses the bare form). `x := a//b;` is unchanged, and a comment between the value and `;` stays 4017.
+  A bare word can no longer start with `//` or `/*`; a bare value that starts with either is now an error, so quote it (`x := "//host/share";`; the Native writer already refuses the bare form). `x := a//b;` is unchanged, and a comment between the value and `;` stays 4017.
+  The Native parser now does this (`skip_after_assign` in `src/core/parser.c`, the one place a value is read after `:=`; AML17 to AML30, AMP30 and VFP07). `ANVL_ABI_LEVEL` is now 3 (documented behaviour changed; the minimum stays 1).
   Probes: SRC-031, DOC-072, DOC-073 and LEX-010 flip. SRC-092 to SRC-099, DOC-123 to DOC-126, AMP-048, VAL-115 and LEX-122 are new.
 
 - **FR-2612-anvl-parser-001: the shebang comes first (owner ruling 2026-12-21); clean-up, no change to what loads.** A comment before the shebang stays
