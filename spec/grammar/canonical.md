@@ -191,9 +191,10 @@ Rules:
 1. **No whitespace is required anywhere.** The only separators are `;` and `,`.
 2. **`;` ends every statement, including the last statement and every nested one.** `,` separates collection elements and
    attributes. Nothing else may stand in for them (`x:=1y:=2;` is 4017 at 1:7).
-3. Comments are allowed only where `S` is skipped (C31): after a `;`, after a name, base or attribute block, between `[` `(` `,`
-   and an element, after a string, blob or closer, and in the header. Never after a number or bare word, never between a value
-   and its `;`, never between `:=` and the value.
+3. Comments are allowed only where `S` or `SV` is skipped (C31, C13): after a `;`, after a name, base or attribute block,
+   between `[` `(` `,` and an element, after a string, blob or closer, in the header, and between `:=` and the value on the
+   `:=` line (a `/* */` there must not hold a line break; a `//` there is always an error, as its LF comes before the value).
+   Never after a number or bare word, never between a value and its `;`.
 4. A one-line document may end with a `//` comment only as its **last item**: the comment runs to the next LF or EOF and swallows
    everything after it. `/* */` comments can be followed by more text.
 5. The shebang is exactly five bytes (`#!aml`, `#!amp`); nothing has to follow it (`#!amlx:=1;` is the shebang then `x:=1;`).
@@ -216,9 +217,9 @@ All rows were run. "Silent" means the document still parses, but the data is not
 
 | # | Input | Outcome | Why |
 |---|---|---|---|
-| H1 | `x :=\n1;` | error **2003** at 1:5 (the LF) | The value must start on the `:=` line. Only spaces and tabs are skipped after `:=` (C13). `x:=\r1;` is 2003 at 1:4 |
-| H2 | `x:=//c\n1;` | error **4017** at 1:7 | A comment after `:=` is not skipped: `//c` is read as a bare word and then the LF is not a `;` |
-| H3 | `x:=/*c*/1;` | error **4017** at 1:5 | Same: `/` is a bare character, the `*` ends the word |
+| H1 | `x :=\n1;` | error **2003** at 1:5 (the LF) | The value must start on the `:=` line. Only spaces, tabs and comments are skipped after `:=`, all on the `:=` line (C13). `x:=\r1;` is 2003 at 1:4 |
+| H2 | `x:=//c\n1;` | error **2003** at 1:7 (the LF) | A comment after `:=` is skipped, but a line comment ends at a LF and the value must start on the `:=` line (C13) |
+| H3 | `x:=/*c*/1;` | ok: NUMERIC `1` | A block comment after `:=` is skipped. `x:=/*a\nb*/1;` is 2003 at 1:7 (the LF inside the comment) |
 | H4 | `x:=1\n;` | error **4017** at 1:5 | A newline before `;` (C14). `x:=[1]\n;` and `x{a:=1;}\n;` are the same |
 | H5 | `x:=1/*c*/;` | error **4017** at 1:6 | A comment before `;` (C14, C31). `x:="s"/*c*/;` is 4017 at 1:7 too |
 | H6 | `x:={a:=1};` | error **4017** at 1:9 | The last nested field needs its `;` too. Not JSON-minifiable. `x{a:=1;}` (no final `;`) is 4017 at 1:9; `x:={a:=1;};y:=1` is 4017 at EOF |
@@ -232,7 +233,7 @@ All rows were run. "Silent" means the document still parses, but the data is not
 | H14 | `x@[k=//v\n]:=1;` | **ok, SILENT**: `k` is a **flag** (`raw=""`) | A comment right after `=` is skipped and swallows `v`. `x@[k=//v]:=1;` is 3100 at 1:14. `x@[k=/*c*/v]:=1;` is ok, `raw="v"`. `x@[k=a//b]:=1;` keeps `raw="a//b"` |
 | H15 | `x:=@`abc`;` | error **4019** at 1:5 | `@` followed directly by a backtick is not an untagged blob; write the bare backtick pair, or give a tag (`x:=@t`abc`;` is ok). `x:=@ `a`;` is 4019 too; `x:=@t\n`a`;` is 5005. A value fragment is the same since BR-2612-anvl-parser-001: `@`abc`` is 4019 at 1:2 |
 | H16 | `x:=a@b;`, ``x:=a`b`;``, `x:=1@t`b`;` | error **4021** at 1:5 | A bare word or number run into `@` or a backtick is an error, not a terminator. Put a `,` or `;` before it |
-| H17 | `x:=//host/share;` | ok: BARE `//host/share` | After `:=` a `//` is not a comment (C13). Inside a collection `//` **is** a comment: `x:=[//host/share];` is 3008 at 1:19 (the comment eats `];`), and `x:=[//host/share\n,1];` is 2003 at 2:1 |
+| H17 | `x:=//host/share;` | error **2003** at 1:17 (EOF) | A bare word cannot start with `//`: after `:=` it opens a line comment that eats the `;` (C13, C20). Write `x:="//host/share";`. Inside a collection `//` **is** a comment: `x:=[//host/share];` is 3008 at 1:19 (the comment eats `];`), and `x:=[//host/share\n,1];` is 2003 at 2:1 |
 | H18 | `x:=[];` | error **4009** | Empty array. Write `x:=null;` (O17). Allowing `[]` is parked as FR-2612-anvl-grammar-003, after the .NET port |
 | H19 | `x:=();` | error **3012** | Empty tuple. By design: a tuple has at least two elements (owner ruling O17) |
 | H20 | `x:=(1);`, `x:=(1,);` | error **3013** | A tuple needs two elements (owner ruling O17). `x:=[1];` (one-element array) is ok |
@@ -346,8 +347,8 @@ was previously stated as "when can a string be written bare?", stated as its inv
    numbers read back as NUMERIC; a malformed digit-led text such as `1.`, `1e`, `1e+`, `1.e3` is an error, 5009 or 5008).
    Digit-led text that is not a number reads back as bare and needs no quotes: `1-2`, `1x`, `1_000`, `1.2.3`, `09-02-2026`.
 5. The text is `include`, `import` or `vars` (4018 as a value).
-6. The text starts with `//` or `/*`: always quote it. At statement level `x:=//host/share;` is a valid bare word, but inside a
-   collection a leading `//` or `/*` is a comment (the Native writer refuses the bare form everywhere).
+6. The text starts with `//` or `/*`: always quote it. Wherever a value is expected, a leading `//` or `/*` opens a comment
+   (C13, C20), and the Native writer refuses the bare form.
 7. The bare text would be followed directly by `@` or a backtick (4021, H16): put a `,` or `;` there, or quote the text.
 
 Dumped, each as `x:=<text>;`:

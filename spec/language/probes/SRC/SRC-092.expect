@@ -1,0 +1,5 @@
+# a block comment after := that holds a LF: 2003 at that LF
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:10

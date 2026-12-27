@@ -1,0 +1,4 @@
+# a comment after := in a based statement
+status ok
+dump stmt kind=ASSIGN name="y" name-span=18-19 base="b"
+dump value type=OBJECT span=35-46

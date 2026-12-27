@@ -1,0 +1,4 @@
+# a comment after := in AMP
+status ok
+dump dialect AMP
+dump value type=NUMERIC span=17-18 text="1"

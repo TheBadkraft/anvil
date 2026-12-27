@@ -81,7 +81,7 @@ Whitespace is exactly space, tab, CR and LF. Form feed, vertical tab and every o
 
 Whitespace may stand between statements and between a statement name and `:=`. [SRC-013]
 
-The value of a statement must start on the line of its `:=`, and the `;` must stand on the line where the value ends. Only spaces and tabs may come between `:=` and the value, and between the value and `;`. Any other byte there, a LF or a CR, is an error: `2003 ANVL_ERR_PARSER_EXPECTED_VALUE` at that byte before the value, 4017 at that byte after the value. See constraints C13 and C14. [SRC-067, SRC-069, SRC-072, SRC-073]
+The value of a statement must start on the line of its `:=`, and the `;` must stand on the line where the value ends. Only spaces, tabs and comments may come between `:=` and the value (2.4), and only spaces and tabs between the value and `;`. Any other byte there, a LF or a CR, is an error: `2003 ANVL_ERR_PARSER_EXPECTED_VALUE` at that byte before the value, 4017 at that byte after the value. See constraints C13 and C14. [SRC-067, SRC-069, SRC-072, SRC-073]
 
 ### 2.4 Comments
 
@@ -89,13 +89,17 @@ A line comment starts with `//` and runs up to, but not including, the next LF, 
 
 A block comment starts with `/*` and ends at the first `*/` after the opener. It may span lines. Block comments do not nest: in `/* a /* b */ c */` the comment ends at the first `*/`, and the rest is read as source text. The text `/*/` does not close itself. `/**/` is a complete comment. [SRC-023, SRC-025, SRC-026, SRC-027]
 
-A comment may stand before the first statement, between statements, between a name and `:=`, inside arrays, tuples and object bodies, and after a shebang. [SRC-023, SRC-025, SRC-028, SRC-029, SRC-030, SRC-041, SRC-068]
+A comment may stand before the first statement, between statements, between a name and `:=`, between `:=` and the value, inside arrays, tuples and object bodies, and after a shebang. [SRC-023, SRC-025, SRC-028, SRC-029, SRC-030, SRC-041, SRC-068]
 
-A comment is not allowed between `:=` and the value, nor between the value and `;`. After `:=` the text `/*` is read as a bare word `/` followed by `*`, which gives 4017 at the `*`. Before `;` the comment opener gives 4017 at its first byte. [SRC-031, SRC-032]
+Between `:=` and the value, comments are skipped like spaces, in AML and in AMP, at any depth and in a value fragment. The value must still start on the line of the `:=` (2.3), so a comment there must not hold a line break. [SRC-031, SRC-096, AMP-048, DOC-123, VAL-115]
+
+A line comment there ends at a LF or at the end of the input, so it is `2003 ANVL_ERR_PARSER_EXPECTED_VALUE` at that LF, or at the end of the input. A block comment there that holds a LF is 2003 at its first LF, also when the comment is never closed. A block comment there that is never closed and holds no LF is 4016, reported where it opens. After the comments the rules of 2.3 apply to the byte found: a `;` is 2003 there, and so is a LF. After a base, 4020 is given instead of 2003 (4.5). [SRC-092, SRC-093, SRC-094, SRC-095, SRC-097, SRC-098, SRC-099]
+
+A comment is not allowed between the value and `;`. The comment opener there gives 4017 at its first byte. [SRC-032]
 
 A comment cannot start directly after a bare word or a number, because `/` is part of both. See section 3.1. [LEX-008, LEX-011, LEX-060]
 
-A block comment that is never closed is `4016 ANVL_ERR_PARSER_UNTERMINATED_COMMENT`. Before the first statement (in the header, also after a shebang) it is reported at the end of the input. Anywhere later it is reported at the byte where the comment opens, for example after a statement, inside an object or inside an array. [SRC-033, SRC-034, SRC-035, SRC-087, SRC-091]
+A block comment that is never closed is `4016 ANVL_ERR_PARSER_UNTERMINATED_COMMENT`. Before the first statement (in the header, also after a shebang) it is reported at the end of the input. Anywhere later it is reported at the byte where the comment opens, for example after a statement, inside an object or inside an array. Between `:=` and the value, an unclosed comment that holds a LF is 2003 at that LF instead (see above). [SRC-033, SRC-034, SRC-035, SRC-087, SRC-091, SRC-093, SRC-094]
 
 An unterminated line comment is not an error. [SRC-021]
 
@@ -153,7 +157,7 @@ A bare word cannot start with any other byte. Where a value is expected, a byte 
 
 After the bare word of a statement value, the reader skips spaces and tabs and then needs `;`. Any other byte is `4017 ANVL_ERR_PARSER_UNTERMINATED_STATEMENT`, reported at that byte: the `+` in `a+b`, the `b` in `a b`. Inside an array the same situation is `3007 ANVL_ERR_PARSER_MISSING_COMMA_IN_ARRAY`, reported at that byte. [LEX-006, LEX-007, LEX-012, LEX-115]
 
-Because `/` is part of a bare word, `//` and `/*` do not start a comment inside one or right after it. `a//b` is one bare word, in a statement and in an array. A bare word may also start with `//`. [LEX-008, LEX-009, LEX-010]
+Because `/` is part of a bare word, `//` and `/*` do not start a comment inside one or right after it. `a//b` is one bare word, in a statement and in an array. A bare word cannot start with `//` or `/*`: where a value is expected, those bytes open a comment (2.4). So text such as `//host/share` is written as a string. A bare word may start with a single `/`, as in `/a`. [LEX-008, LEX-009, LEX-010, LEX-122]
 
 ```anvl
 x := a//b;
@@ -423,13 +427,20 @@ A comment after a `;` is skipped. [DOC-070]
 
 The value must start on the line of the `:=`. A line break there is `2003 ANVL_ERR_PARSER_EXPECTED_VALUE`, reported at the line break. [DOC-074]
 
-A comment is not skipped between the `:=` and the value. After `:=`, the text `//c` is read as a bare word (3.1) and the statement then fails at the byte after it. A `/` followed by `*` is read as the bare word `/`, and the reader then reports 4017 at the `*`. [DOC-072, DOC-073]
+A comment between the `:=` and the value is skipped, on the line of the `:=` (2.4). A line comment there runs to the line break, so it is 2003 at that LF. A block comment there that holds a LF is 2003 at the LF. This holds in nested statements too. [DOC-072, DOC-073, DOC-123]
+
+```anvl
+x := /*c*/ 1;
+```
+[DOC-073]
 
 ```anvl
 x := //c
 1;
 ```
 [DOC-072]
+
+After a base the value must be an object (9.6). A comment before its `{` is skipped. A line break right after the `:=`, or after the comments, is 4020 at that LF, not 2003. [DOC-124, DOC-125, DOC-126]
 
 A `;` where a statement should start, as in `x := 1;;`, is `2001`, reported at the second `;`. [DOC-075, DOC-076]
 
@@ -444,7 +455,7 @@ x = 1;
 ```
 [DOC-082]
 
-`2003 ANVL_ERR_PARSER_EXPECTED_VALUE` is reported where a value must start and none can. The position is that byte. The cases are: a `;` right after `:=`; the end of the document after `:=`; a line break after `:=`; a byte that cannot start a value, such as `,` or `}`; and an empty slot in an array, which is a `,` that follows `[`. A control byte there is `5001` (section 2.1). [SRC-012, DOC-087, DOC-088, DOC-074, DOC-089, DOC-090, DOC-091, DOC-118]
+`2003 ANVL_ERR_PARSER_EXPECTED_VALUE` is reported where a value must start and none can. The position is that byte. The cases are: a `;` right after `:=`; the end of the document after `:=`; a line break after `:=`, also the one that ends a line comment there or one inside a block comment there (2.4); a byte that cannot start a value, such as `,` or `}`; and an empty slot in an array, which is a `,` that follows `[`. A control byte there is `5001` (section 2.1). [SRC-012, DOC-087, DOC-088, DOC-074, DOC-089, DOC-090, DOC-091, DOC-118]
 
 ```anvl
 x := ;
@@ -1249,7 +1260,7 @@ of further probes.
 | 2000 | ANVL_ERR_PARSER_INITIALIZATION_FAILED | Internal failure. The language defines no input that causes it. |  |  | untestable (internal) |
 | 2001 | ANVL_ERR_PARSER_EXPECTED_IDENTIFIER | Where a top-level statement or a base name should start, the byte cannot start a name. | 2, 4, 7 | [AMP-015, AMP-040, DOC-019, DOC-023] +16 | tested |
 | 2002 | ANVL_ERR_PARSER_EXPECTED_ASSIGN | After a statement name (and its base and attribute block) the next byte cannot continue the statement: the tail (`:=` or `{`) must follow, and where still allowed a base or an attribute block. | 2, 4, 5 | [ATT-057, ATT-058, ATT-110, DOC-016] +12 | tested |
-| 2003 | ANVL_ERR_PARSER_EXPECTED_VALUE | A value must start here and none can: after `:=` a `;`, a line break or the end of input, a byte that cannot start a value, an empty array element, an empty fragment. | 2, 3, 4, 8 | [DOC-074, DOC-087, DOC-088, DOC-089] +34 | tested |
+| 2003 | ANVL_ERR_PARSER_EXPECTED_VALUE | A value must start here and none can: after `:=` (and any comments) a `;`, a line break (also one that ends or is inside a comment there) or the end of input, a byte that cannot start a value, an empty array element, an empty fragment. | 2, 3, 4, 8 | [DOC-074, DOC-087, DOC-088, DOC-089] +34 | tested |
 | 2004 | ANVL_ERR_PARSER_MULTIPLE_SHEBANG | A second `#!` where a statement or header item could start, in a document that opened with a shebang. | 2 | [SRC-051, SRC-052, SRC-053, SRC-082] | tested |
 | 2005 | ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS | A `#!` where a statement or header item could start, in a document that did not open with a shebang (after a comment or after a statement). | 2 | [SRC-054, SRC-055] | tested |
 | 2006 | ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE | An attribute value starts with `[`, `(`, `{`, a backtick or `@` (statement or module attribute). | 5 | [ATT-022, ATT-023, ATT-024, ATT-025] +4 | tested |

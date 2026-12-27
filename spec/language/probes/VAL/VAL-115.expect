@@ -1,0 +1,5 @@
+# a comment after := in a fragment's nested statement
+status ok
+args --fragment
+dump value type=OBJECT
+dump value type=NUMERIC span=12-13 text="1"

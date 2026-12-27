@@ -1,0 +1,5 @@
+# after a base, the LF that ends a comment is 4020, as a LF right after := is
+status error
+code 4020
+name ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT
+at 2:14

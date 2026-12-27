@@ -1,0 +1,3 @@
+# several block comments after :=
+status ok
+dump value type=NUMERIC span=17-18 text="1"

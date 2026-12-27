@@ -1,0 +1,5 @@
+# an unclosed block comment after := with no LF: 4016 where it opens
+status error
+code 4016
+name ANVL_ERR_PARSER_UNTERMINATED_COMMENT
+at 1:6

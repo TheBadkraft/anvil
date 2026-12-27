@@ -1,3 +1,5 @@
-# bare word may start with double slash
-status ok
-dump value type=BARE span=5-17 text="//host/share"
+# a value cannot start with //: the line comment runs to the LF
+status error
+code 2003
+name ANVL_ERR_PARSER_EXPECTED_VALUE
+at 1:18
