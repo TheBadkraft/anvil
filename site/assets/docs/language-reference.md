@@ -87,7 +87,7 @@ one: `x := 1; // note`. A `/* ... */` comment that is never closed swallows the 
 it is `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` (4016, "Unterminated block comment"). In the body it is reported at the line and
 column where the comment opens. In the header (before the first statement, module attributes included) it is reported at the
 end of the file, with category `ANVIL_ERR_HEADER`. Between `:=` and the value, a block comment that runs past the line is
-2003 at the line break instead, even when it is never closed (below).
+2003 at the line break instead, even when it is never closed (below). After a base, the code is 4020.
 
 **The value starts on the line of `:=`.** Spaces, tabs and comments may stand between `:=` and the value, on that line. A line
 break there is `ANVL_ERR_PARSER_EXPECTED_VALUE` (2003), reported at the break. A line comment there runs to the break, so it is
@@ -561,7 +561,7 @@ behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code
 | 4011 | `ANVL_ERR_PARSER_INVALID_ATTRIBUTE_BLOCK` | an `@` that does not open `@[` |
 | 4012 | `ANVL_ERR_PARSER_INVALID_ATTRIBUTE` | an attribute key that is not an identifier |
 | 4013 | `ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY` | an attribute key repeated on a statement or in the module header |
-| 4016 | `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` | a `/*` that is never closed: at the opener in the body, at the end of the file (category `ANVIL_ERR_HEADER`) in the header; between `:=` and the value, one that runs past the line is 2003 |
+| 4016 | `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` | a `/*` that is never closed: at the opener in the body, at the end of the file (category `ANVIL_ERR_HEADER`) in the header; between `:=` and the value, one that runs past the line is 2003 (4020 after a base) |
 | 4017 | `ANVL_ERR_PARSER_UNTERMINATED_STATEMENT` | a statement that is not followed by `;` on the value's line, including a missing last `;` in an object and a comment glued to a bare word or number |
 | 4019 | `ANVL_ERR_PARSER_INVALID_BLOB_TAG` | `@` followed by a byte that cannot start a tag, such as a backtick: `` @`x` `` is not an untagged blob |
 | 4020 | `ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` | a based statement whose value is not an object (category `ANVIL_ERR_SYNTAX`, at the value), or a base that is not an object (category `ANVIL_ERR_RESOLVE`, at the base name); §6 |
