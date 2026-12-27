@@ -715,10 +715,23 @@ static void skip_same_line_whitespace(anvl_source src) {
 // parser then finds the LF (or the end of input) where the value should start: 2003.
 static void skip_after_assign(anvl_source src) {
    skip_same_line_whitespace(src);
-   if (Source.peek(src) == '/' && Source.peek_offset(src, 1) == '/') {
-      while (!Source.is_eof(src) && Source.peek(src) != '\n') {
+   while (Source.peek(src) == '/') {
+      if (Source.peek_offset(src, 1) == '/') {
+         while (!Source.is_eof(src) && Source.peek(src) != '\n') {
+            Source.consume(src, 1);
+         }
+         return;
+      }
+      if (Source.peek_offset(src, 1) != '*') {
+         return; // a single '/' starts a bare word
+      }
+      Source.consume(src, 2);
+      while (!Source.is_eof(src) &&
+             !(Source.peek(src) == '*' && Source.peek_offset(src, 1) == '/')) {
          Source.consume(src, 1);
       }
+      Source.consume(src, 2);
+      skip_same_line_whitespace(src);
    }
 }
 // Dispose an attribute list built by parse_attribute_list. Each anvl_attribute is its own
