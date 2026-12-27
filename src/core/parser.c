@@ -725,9 +725,16 @@ static void skip_after_assign(anvl_source src) {
       if (Source.peek_offset(src, 1) != '*') {
          return; // a single '/' starts a bare word
       }
+      usize line = src->line, col = src->col; // where the block comment opens
       Source.consume(src, 2);
-      while (!Source.is_eof(src) &&
-             !(Source.peek(src) == '*' && Source.peek_offset(src, 1) == '/')) {
+      while (!(Source.peek(src) == '*' && Source.peek_offset(src, 1) == '/')) {
+         if (Source.is_eof(src)) {
+            parser_set_error_at(src, ANVL_ERR_PARSER_UNTERMINATED_COMMENT, line, col);
+            return;
+         }
+         if (Source.peek(src) == '\n') {
+            return; // the value should have started before this LF: 2003 here (4020 after a base)
+         }
          Source.consume(src, 1);
       }
       Source.consume(src, 2);
