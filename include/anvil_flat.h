@@ -44,6 +44,9 @@ extern "C" {
  * or resolve failure) — check anvil_has_errors()/anvil_get_error() to know
  * whether the document actually loaded cleanly. Returns NULL only when the
  * handle itself could not be allocated.
+ *
+ * Security: include declarations in the file are followed, and can name any file the process can read. For a file you do
+ * not trust, use anvil_load_ex with anvil_load_options.refuse_includes set.
  */
 anvil_document anvil_load(const char *filepath);
 
