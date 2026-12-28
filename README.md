@@ -25,7 +25,7 @@ reflects what's real and verified today, not what's planned.
 | Piece | Status |
 |---|---|
 | **AML** (`#!aml`) — declarative data modeling | ✅ Complete |
-| **AMP** (`#!amp`) — structured messaging, zero parser attack surface | ✅ Complete |
+| **AMP** (`#!amp`) — structured messaging: no objects, attributes, inheritance or includes | ✅ Complete |
 | **Resolution** — `$identifier` VarRef, `base`/inheritance, field-merging | ✅ Complete |
 | **Public C API** — `anvil_flat.h` (flat) + `anvil_vtable.h` (vtable) | ✅ Complete |
 | **Opt-in type system** (`@[types]`, `anvil_types.c`) | ✅ Implemented |
@@ -47,16 +47,19 @@ reflects what's real and verified today, not what's planned.
 The dialect is declared on the first line and enforced immediately — no runtime modes, no flags,
 no separate parsers (**AnvilScript** requires a separate parser to aleviate AST creation by the ANVL (Native) parser).
 
-### The Parser Has No Attack Surface.
+### Text You Do Not Trust
 
-The parser's internal state is integers — byte offsets and lengths into the buffer you provide.
-No string is ever copied during parsing. Blob payloads are skipped entirely: the parser records
-where a blob starts and how long it is, then moves on without reading a single byte of content.
-Under adversarial conditions — heap dump, memory probe, fuzzer, timing side-channel — the parser
-cannot expose payload data because it holds none.
+The parser keeps byte offsets and lengths into its copy of the source, and makes no per-value string copies while
+parsing. A blob is recorded as a span and is not decoded.
 
-AMP forbids objects, attributes, inheritance, and includes outright, rejected at parse time with
-no separate runtime guard layer.
+That does not make untrusted text safe to load by default. An `include` makes the reader open the file that the text
+names, with the rights of your process, and the errors it causes can show what was read or whether a file exists.
+**A host that parses untrusted text must set `anvil_load_options.refuse_includes`** and load with `anvil_load_ex` or
+`anvil_load_buffer_ex`. An include declaration then fails with `ANVL_ERR_INCLUDE_REFUSED` (4207), and no file is opened
+or looked up for it (ANVL Language Specification, section 6.8). The default follows includes.
+
+AMP forbids objects, attributes, inheritance and includes, rejected at parse time. The text chooses its own dialect
+with its shebang, so expecting AMP does not replace `refuse_includes`.
 
 ### Weakly Typed by Default. Strongly Typed When You Opt In.
 
@@ -124,7 +127,7 @@ Above all, we live by "Primitives Over Policy". Whenever possible, we simply pro
 |---|---|
 | Zero-copy parsing — spans into the original buffer | ✅ Locked |
 | Lexerless, forward-only parsing | ✅ Locked |
-| Parser holds zero payload/blob data — zero attack surface | ✅ Locked |
+| No per-value string copies while parsing | ✅ Locked |
 | No external dependencies | ✅ Locked |
 | C23 (`-std=c2x`) | ✅ Locked |
 | Strict TDD | ✅ Practiced throughout |  
