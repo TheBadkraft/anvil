@@ -610,6 +610,9 @@ static char *read_all(FILE *f, size_t *len) {
 static bool g_limit_set;
 static uint64_t g_max_expanded;
 
+// The load option (--refuse-includes): anvil_load_options.refuse_includes. When given, a `refuse-includes` record announces it.
+static bool g_refuse_includes;
+
 // The document records: the root, then every document its includes resolved to.
 static void dump_tree(module_document root) {
    doc_set set = {0};
@@ -644,8 +647,9 @@ static int dump_one(const char *path, bool fragment) {
    anvil_document doc;
    if (fragment) {
       doc = anvil_parse_value_fragment(bytes, len);
-   } else if (g_limit_set) {
-      anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_max_expanded};
+   } else if (g_limit_set || g_refuse_includes) {
+      anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_limit_set ? g_max_expanded : 0,
+                                 .refuse_includes = g_refuse_includes};
       doc = from_stdin ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(path, &opts);
    } else if (from_stdin) {
       doc = anvil_load_buffer(bytes, len);
@@ -666,6 +670,9 @@ static int dump_one(const char *path, bool fragment) {
    printf("mode %s\n", fragment ? "fragment" : "document");
    if (g_limit_set) {
       printf("limit max-expanded=%llu\n", (unsigned long long)g_max_expanded);
+   }
+   if (g_refuse_includes) {
+      puts("refuse-includes");
    }
    if (g_identity) {
       identity_reset();
@@ -729,6 +736,8 @@ int main(int argc, char **argv) {
             fputs("anvil-dump: --max-expanded needs a decimal number up to 18446744073709551615\n", stderr);
             return 2;
          }
+      } else if (strcmp(argv[i], "--refuse-includes") == 0) {
+         g_refuse_includes = true;
       } else if (strcmp(argv[i], "--failed-document") == 0) {
          g_failed_document = true;
       } else if (strcmp(argv[i], "--emit-dir") == 0 && i + 1 < argc && !emit_dir) {
@@ -768,13 +777,17 @@ int main(int argc, char **argv) {
       free(line);
       return rc;
    }
-   if (positions && (g_identity || g_limit_set || g_failed_document || batch || writer_script || writer_output ||
+   if (positions && (g_identity || g_limit_set || g_refuse_includes || g_failed_document || batch || writer_script || writer_output ||
                      builder_script || schema_script || emit_dir)) {
       fputs("anvil-dump: --positions combines only with --fragment\n", stderr);
       return 2;
    }
    if (g_limit_set && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
       fputs("anvil-dump: --max-expanded applies to a document load only\n", stderr);
+      return 2;
+   }
+   if (g_refuse_includes && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
+      fputs("anvil-dump: --refuse-includes applies to a document load only\n", stderr);
       return 2;
    }
    if (g_failed_document && (fragment || writer_script || writer_output || builder_script || schema_script)) {
@@ -786,7 +799,7 @@ int main(int argc, char **argv) {
    }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--refuse-includes] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --positions [--fragment] <file | ->\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"

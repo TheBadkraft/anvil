@@ -122,6 +122,8 @@ typedef enum {
    ANVL_ERR_INCLUDE_DUPLICATE_ALIAS = 4203,
    ANVL_ERR_INCLUDE_FILE_NOT_FOUND = 4204,
    ANVL_ERR_INCLUDE_CYCLIC = 4206,
+   // With the load option refuse_includes: an include declaration, refused at the word `include` before its path is read
+   ANVL_ERR_INCLUDE_REFUSED = 4207,
 
    // Import Errors (43xx) -- reserved ahead of AnvlScript's own foreign-code-bridge feature
    // (not yet implemented), same status the AML `include` mechanism's codes had before it

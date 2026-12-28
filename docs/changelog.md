@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A load option that refuses includes: `anvil_load_options.refuse_includes`, error 4207 `ANVL_ERR_INCLUDE_REFUSED` (BR-2612-anvl-load-001, security).**
+  Text a host does not trust could include any file the process can read, and probe whether a file exists. With the option set (`anvil_load_ex`, `anvil_load_buffer_ex`; `Anvil.load_ex`, `Anvil.load_buffer_ex`), the first include declaration fails at the word `include` with "Includes are refused by the load options" (category `ANVIL_ERR_HEADER`). Nothing after the word is read and no file is opened or looked up, so the result does not depend on whether the named file exists, and a malformed declaration is refused at the word too. An earlier header fault (2011) still comes first; 4201 and AMP 4202 are unchanged. The default is unchanged: includes are followed (owner ruling 2026-12-28: opt-out), also for a caller whose `size` ends before the new member, and `anvil_load` and `anvil_load_buffer` are as before. **ABI level 4** (minimum still 1: the options struct is versioned by `size`).
+  - Specification: new section 6.8 of the ANVL Language Specification, the 4207 catalogue row, probes INC-063 to INC-076 and the anvl.ebnf comment at `include-decl`.
+  - Tooling and corpus: `anvil-dump --refuse-includes`, and 18 cases in `conformance/cases/refuse-includes/` that every variant runs.
+  - Documentation: security notes in the README, the getting-started guide, the language reference and `anvil_flat.h`.
+
 - **The spec checker reads `#define` error codes and counts codes that dump lines pin (FR-2612-anvl-spec-005; tooling only, no product code).**
   A header's codes are also read from `#define ANVL_ERR_<NAME> <N>` and `#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)` (decimal; any other value or prefix is not read), as the AnvilScript header writes them; one number with two names fails the run, in two headers or in one (also two lines of the same form). A catalogue code is also covered by a probe's `dump` or `dump-seq` line with `code=<N> name=<NAME>`, which is how a body error shows in a `status ok` probe; a pin under another name than the catalogue's fails the run. Part I's summary is unchanged. Tests SPC57 to SPC65 in `test/unit/test_spec_check.c`.
 

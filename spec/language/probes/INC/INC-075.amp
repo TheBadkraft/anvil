@@ -1,0 +1,2 @@
+include "a.amp";
+x := 1;

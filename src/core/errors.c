@@ -129,6 +129,7 @@ static const char *error_messages[] = {
    [ANVL_ERR_INCLUDE_DUPLICATE_ALIAS] = "Duplicate include alias",
    [ANVL_ERR_INCLUDE_FILE_NOT_FOUND] = "Included file not found",
    [ANVL_ERR_INCLUDE_CYCLIC] = "Cyclic include detected",
+   [ANVL_ERR_INCLUDE_REFUSED] = "Includes are refused by the load options",
 
    [ANVL_ERR_IMPORT_MODULE_NOT_FOUND] = "import: module not found",
    [ANVL_ERR_IMPORT_IN_AMP] = "import is not allowed in AMP dialect",
@@ -268,6 +269,7 @@ static const char *error_names[] = {
    [ANVL_ERR_INCLUDE_DUPLICATE_ALIAS] = "ANVL_ERR_INCLUDE_DUPLICATE_ALIAS",
    [ANVL_ERR_INCLUDE_FILE_NOT_FOUND] = "ANVL_ERR_INCLUDE_FILE_NOT_FOUND",
    [ANVL_ERR_INCLUDE_CYCLIC] = "ANVL_ERR_INCLUDE_CYCLIC",
+   [ANVL_ERR_INCLUDE_REFUSED] = "ANVL_ERR_INCLUDE_REFUSED",
 
    [ANVL_ERR_IMPORT_MODULE_NOT_FOUND] = "ANVL_ERR_IMPORT_MODULE_NOT_FOUND",
    [ANVL_ERR_IMPORT_IN_AMP] = "ANVL_ERR_IMPORT_IN_AMP",

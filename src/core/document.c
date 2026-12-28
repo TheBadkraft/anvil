@@ -220,6 +220,13 @@ static bool header_scan_includes(module_document doc, anvl_err_code *err_code) {
          return false;
       }
 
+      // Refused at the word, before anything after it is read: no path is taken from the text, so no file is
+      // opened or looked up (BR-2612-anvl-load-001, specification 6.8).
+      if (doc->context && doc->context->refuse_includes) {
+         *err_code = ANVL_ERR_INCLUDE_REFUSED;
+         return false;
+      }
+
       usize decl_start = Source.position(src);
       Source.consume(src, 7); // "include"
 

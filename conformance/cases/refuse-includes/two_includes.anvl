@@ -1,0 +1,4 @@
+// two
+include "target.anvl";
+include "target.anvl";
+x := 1;
