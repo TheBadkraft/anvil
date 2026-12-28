@@ -51,6 +51,7 @@ quotes), and independent of the grammar being tested.
 anvil-dump 2
 mode document|fragment
 limit max-expanded=N              (only when the load had the expansion budget; see "The expansion budget")
+refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.refuse_includes)
 input-bytes N
 status ok|error
 dialect AML|AMP|ASL|ERROR         (document mode, when the root document exists; see below)
@@ -1268,6 +1269,7 @@ anvil-dump -                  stdin, loaded as a buffer
 anvil-dump --fragment <file|->  a standalone value expression
 anvil-dump --failed-document <file|->  a failed load also prints what the public API exposes ("A failed document", above)
 anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)
+anvil-dump --refuse-includes <file|->  a document loaded with includes refused (4207)
 anvil-dump --identity [--fragment] <file|->  value records carry the canonical id=N ("Identity mode", above)
 anvil-dump --writer-script <script>   run a writer script ("The writer script", above)
 anvil-dump --writer-output <script>   the same, printing only the output bytes
