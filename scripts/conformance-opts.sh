@@ -3,6 +3,7 @@
 # relative to conformance/cases and prints the options (nothing for a plain document).
 #   failed-document/*              --failed-document, and --max-expanded N for "<name>.limit-<N>.<ext>" (FORMAT.md, "A failed document")
 #   expansion-budget/*.limit-<N>.* --max-expanded N
+#   refuse-includes/*              --refuse-includes (FORMAT.md, "Refusing includes")
 #   value-identity/*               --identity (with --fragment for a ".frag")
 #   positions/*                    --positions (with --fragment for a ".frag"): FORMAT.md, "The positions mode"
 #   *.frag --fragment, *.wscript --writer-script, *.bscript --builder-script, *.sscript --schema-script
@@ -13,6 +14,7 @@ conformance_opts() {
       positions/*.frag) printf '%s\n' "--positions --fragment";;
       positions/*) printf '%s\n' --positions;;
       expansion-budget/*.limit-[0-9]*) set -- "$1" "${1#*.limit-}"; printf '%s\n' "--max-expanded ${2%%.*}";;
+      refuse-includes/*) printf '%s\n' --refuse-includes;;
       value-identity/*.frag) printf '%s\n' "--identity --fragment";;
       value-identity/*) printf '%s\n' --identity;;
       *.frag) printf '%s\n' --fragment;;

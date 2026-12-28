@@ -1,0 +1,5 @@
+#!aml
+// line
+/* block */
+  include "target.anvl";
+x := 1;

@@ -1,0 +1,2 @@
+#!nodialect
+include "target.anvl";

@@ -462,6 +462,16 @@ reference cycle with resolved and unresolved references, inheritance from a non-
 budget (an exact size, over it, and the cycle winning); every include failure (missing, self, a cycle, a path over the limit, with and without a
 leaf before it, an include after a statement) and failing children and grandchildren; header errors after module attributes; and nesting of 257.
 
+## Refusing includes
+
+`anvil-dump --refuse-includes <file|->` (document mode only) loads with `anvil_load_options.refuse_includes` and prints a
+`refuse-includes` record where the `limit` record would stand. Every input of `cases/refuse-includes/` is run with it (the
+ANVL Language Specification, section 6.8): an include declaration is `error code=4207` at the word `include`, category
+`ANVIL_ERR_HEADER`, whether or not the named file exists and whatever follows the word; an earlier header fault, a late
+include (4201) and an include in AMP (4202) are unchanged; a document with no include declaration dumps as it does without
+the option, apart from the `refuse-includes` record. `existing.anvl` names a file that is there and `missing.anvl` one that
+is not: their dumps are identical byte for byte (the two inputs have the same length).
+
 ## Corpus layout
 
 ```
