@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Part I specifies refusing includes: 4207 ANVL_ERR_INCLUDE_REFUSED (BR-2612-anvl-load-001; spec first, the reader follows).**
+  A reader may be asked to refuse includes, so that text it does not trust cannot make it open other files; by default includes are followed as before (owner ruling 2026-12-28: opt-out, default unchanged). New section 6.8 of the ANVL Language Specification: with refusal asked, the word `include` where an include declaration may stand is `4207 ANVL_ERR_INCLUDE_REFUSED` at the word, and nothing after the word is read, so the result is the same whether the named file exists or not and a malformed declaration is refused at the word too. An earlier header fault (2011) still comes first, and 4201 and AMP's 4202 are unchanged. Probes INC-063 to INC-076 pass `--refuse-includes` to anvil-dump; the catalogue gains the 4207 row and the anvl.ebnf comment at `include-decl` points to 6.8. Until the reader gains the load option, the code and the dump flag, check-spec reports these 14 probes and the 4207 row as failing.
+
 - **The spec checker reads `#define` error codes and counts codes that dump lines pin (FR-2612-anvl-spec-005; tooling only, no product code).**
   A header's codes are also read from `#define ANVL_ERR_<NAME> <N>` and `#define ANVL_ERR_<NAME> ((anvl_err_code)<N>)` (decimal; any other value or prefix is not read), as the AnvilScript header writes them; one number with two names fails the run, in two headers or in one (also two lines of the same form). A catalogue code is also covered by a probe's `dump` or `dump-seq` line with `code=<N> name=<NAME>`, which is how a body error shows in a `status ok` probe; a pin under another name than the catalogue's fails the run. Part I's summary is unchanged. Tests SPC57 to SPC65 in `test/unit/test_spec_check.c`.
 
