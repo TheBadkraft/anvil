@@ -1374,14 +1374,14 @@ whose sentences cite its probes, the number of probes and the first and last ID 
 
 | Area | Cited in sections | Probes | IDs |
 |---|---|---|---|
-| AMP | 7 | 47 | AMP-001 to AMP-047 |
+| AMP | 2, 7 | 48 | AMP-001 to AMP-048 |
 | ATT | 4, 5, 6, 10 | 116 | ATT-001 to ATT-116 |
-| DOC | 1, 4, 5, 6 | 120 | DOC-001 to DOC-122 |
+| DOC | 1, 2, 4, 5, 6 | 124 | DOC-001 to DOC-126 |
 | EQV | 11 | 18 | EQV-001 to EQV-018 |
 | INC | 1, 4, 6, 7, 8 | 62 | INC-001 to INC-062 |
 | INH | 9, 11 | 57 | INH-001 to INH-057 |
-| LEX | 1, 2, 3, 5 | 120 | LEX-001 to LEX-121 |
+| LEX | 1, 2, 3, 5 | 121 | LEX-001 to LEX-122 |
 | REF | 10 | 38 | REF-001 to REF-038 |
-| SRC | 1, 2, 3, 4 | 91 | SRC-001 to SRC-091 |
-| VAL | 4, 8, 10 | 114 | VAL-001 to VAL-114 |
+| SRC | 1, 2, 3, 4 | 99 | SRC-001 to SRC-099 |
+| VAL | 2, 4, 8, 10 | 115 | VAL-001 to VAL-115 |
 
