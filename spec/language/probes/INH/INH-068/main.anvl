@@ -1,0 +1,2 @@
+include "base.anvl";
+b : a := { y := 2; };

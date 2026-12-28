@@ -1,0 +1,4 @@
+status ok
+# a reference is not a base: c does not take the attributes of a
+dump name="c" name-span=25-26 base="" base-span=none attrs=0
+nodump from=

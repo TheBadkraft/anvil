@@ -1,0 +1,6 @@
+status ok
+# the base may stand after the statement that names it
+dump-seq name="b" name-span=0-1 base="a" base-span=4-5 attrs=2
+dump-seq attr key="n" key-span=8-9 raw="" raw-span=none flag=1
+dump-seq attr key="k" key-span=31-32 raw="v" raw-span=33-34 flag=0 from="a"
+nodump key-span=8-9 raw="" raw-span=none flag=1 from=
