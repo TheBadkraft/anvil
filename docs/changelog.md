@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Release tooling for anvil.js 0.14.2-rc (tooling only, no product code).** `check-v0142.sh` checks `refuseIncludes`, `getIo`, the nesting limit and a 4000-statement inheritance chain in all four builds of the packaged anvil.js (it fails on the 0.14.1-rc package). `check-js-package.sh` extracts the conformance drivers' pending list and accepts `0 pending` in their summary lines. `check-browser-js.sh` gives the browser no session bus, so a desktop Chromium cannot leave the harness's memory-capped scope.
+- **Release tooling for anvil.js 0.14.2-rc (tooling only, no product code).** `check-v0142.sh` checks `refuseIncludes`, `getIo`, the nesting limit and a 4000-statement inheritance chain in all four builds of the packaged anvil.js (it fails on the 0.14.1-rc package). `check-js-package.sh` extracts the conformance drivers' pending list and accepts `0 pending` in their summary lines. `check-browser-js.sh` gives the browser no session bus, so a desktop Chromium cannot leave the harness's memory-capped scope. anvil.js's `package-js.sh` (on its release branch) now takes the reported version from the pinned native, so an anvil.js-only release states `nativeVersion+build` while its package version is the release's.
 
 ### Fixed
 
