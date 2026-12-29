@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **README: the parsing principle states what the library does (documentation only).**
+  "Zero-copy parsing — spans into the original buffer" was wrong: a load copies the input once into the library's own buffer (src/core/source.c), and every value is a span into that copy. The line now reads "One copy of the input at load; every value is a span into that copy, never copied again". The caller may free its buffer as soon as the load returns.
+- **CLAUDE.md with the Rivet rules: decisions for the owner are asked with `rivet ask` (TASK-2612-anvl-001; documentation only).**
+
 - **An INT or TERM now stops the gate scripts (BR-2612-anvl-tooling-019; tooling only, no product code).**
   Twelve `scripts/check-*.sh` gates set one trap for `EXIT INT TERM` that removed the temp dir and did not exit, so an interrupted run carried on and reported every later input as failed (`check-dump-valgrind.sh`: 3282 of 5019), and an interrupted `check-walk-corpus.sh` could end with OK and exit 0. Cleanup now runs on `EXIT` only, and INT and TERM exit with 130 and 143. A signal sent to the shell alone takes effect when the running command returns; no further input is started. `check-drift-tables.sh` also removes its `.old` and `.new` scratch files. The scripts are the builder (script, gen, round-trip), writer (script, gen, round-trip), schema (script, gen), conformance, walk-corpus, drift-tables and dump-valgrind checks. Tests SIG01 to SIG12 in `test/unit/test_script_traps.c`.
 

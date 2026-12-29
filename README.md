@@ -125,7 +125,7 @@ Above all, we live by "Primitives Over Policy". Whenever possible, we simply pro
 
 | Principle | Status |
 |---|---|
-| Zero-copy parsing — spans into the original buffer | ✅ Locked |
+| One copy of the input at load; every value is a span into that copy, never copied again | ✅ Locked |
 | Lexerless, forward-only parsing | ✅ Locked |
 | No per-value string copies while parsing | ✅ Locked |
 | No external dependencies | ✅ Locked |
