@@ -6,6 +6,18 @@ All "Observed" lines were re-run with `anvil-dump` on 2026-12-25. Positions are 
 
 ## Triage and recommendations (the Grammarian)
 
+**Asked in Rivet (project anvil), 2026-12-29.** Answer them there; this file keeps the detail. The Rivet numbers are a
+separate series from the spec numbers.
+
+| Spec question | Rivet | Recommendation |
+|---|---|---|
+| Q32 (with Q25), a lone CR | Q-28 | B: a lone CR ends a line |
+| Q31, a byte order mark | Q-29 | B: skip one leading mark |
+| Q28, reference cycles | Q-30 | B: report 4054 (refuses documents accepted today) |
+| Q48, dialect by extension | Q-31 | B: the file name only; keep `.aml`; case-sensitive |
+| Q46, absolute include paths | Q-32 | B: per system (`C:\`, `C:file`, `\file`, `\\server\` on Windows) |
+| The keep-as-is ruling for the other 40 | Q-33 | A: keep all 40 |
+
 Error codes are stable ABI: a shipped code is never renumbered, reused or removed. So no question
 here is answered by moving a code. A better code or message can only be added, which makes it an
 enhancement: additive, and behind the .NET port.

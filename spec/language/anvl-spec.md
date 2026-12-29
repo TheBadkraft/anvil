@@ -649,7 +649,7 @@ A module attribute block after an include declaration is allowed; an include dec
 
 ## 6. Includes
 
-An include declaration names another document whose statements join the module. The grammar is `include-decl` in anvl.ebnf; constraints C05 and C06 apply. Includes are not allowed in the AMP dialect (section 7). A reader may be asked to refuse them (6.8).
+An include declaration names another document whose statements join the module. The grammar is `include-decl` in anvl.ebnf; constraints C05 and C06 apply. Includes are not allowed in the AMP dialect (section 7). Whether a load follows them depends on how its text reached the reader (6.8), and a load may reach the included files through a reader that the caller gives it (6.9).
 
 ### 6.1 Syntax and position
 
@@ -765,27 +765,69 @@ A top-level name that is held by two statements of the module is `4053 ANVL_ERR_
 
 A module attribute key in an included document is not compared with the keys of other documents (5.5). Both keys are kept. [ATT-086, INC-061]
 
-### 6.8 Refusing includes
+### 6.8 When includes are followed
 
-A reader may be asked to refuse includes, so that a document cannot make it open other files. This is the reader's choice for text it does not trust. By default a reader follows includes, as sections 6.1 to 6.7 say. The probes ask for refusal with `--refuse-includes`. [INC-063, INC-001]
+Whether a load follows includes depends on how its text reached the reader:
 
-With refusal asked, the word `include` where an include declaration may stand (6.1) is `4207 ANVL_ERR_INCLUDE_REFUSED`, reported at the word. With several declarations, the first is refused. Blanks, comments and a shebang may come before it. [INC-063, INC-067, INC-071]
+- A load of a file by its path follows includes, as sections 6.1 to 6.7 say. [INC-001]
+- A load of text that the caller holds in memory (a buffer or a string, with no file path) refuses includes. This holds for every load of text from memory, whatever the text is for: a document, a schema or a type registry. [INC-077, INC-078]
+
+Text in memory often comes from outside the program, from a network or a user. If it were followed by default, such text could make the program open any file that the program can open.
+
+The caller may choose for either kind of load: to follow includes or to refuse them. The choice replaces the default for that load only. The probes load a file's bytes as text in memory with `--from-memory`, and choose with `--allow-includes` and `--refuse-includes`. [INC-079, INC-080, INC-063, INC-081]
+
+When text in memory follows includes, the directory of the root document is `.`, as for a root path with no `/` (6.2). So a relative path is resolved against the working directory of the reader, and the documents it reaches have the joined path as their own path. [INC-079]
+
+When includes are refused, by default or by the caller's choice, the word `include` where an include declaration may stand (6.1) is `4207 ANVL_ERR_INCLUDE_REFUSED`, reported at the word. With several declarations, the first is refused. Blanks, comments and a shebang may come before it. [INC-063, INC-067, INC-071, INC-077]
 
 ```anvl
 include "a.anvl";
 x := 1;
 ```
-[INC-063]
+[INC-063, INC-077]
 
 Nothing after the word is read. The path is not resolved and no file is opened or looked up, so the result is the same whether the named file exists or not, for a path used as written and for a path that names a directory. A declaration that would be malformed, such as one with a single-quoted path, `:=` after the word, or a path with no closing quote, is refused in the same way, at the word. [INC-063, INC-064, INC-065, INC-066, INC-068, INC-069, INC-070]
 
 An error earlier in the text is reported first (1.3): an invalid shebang is still 2011. [INC-072]
 
-Refusal changes nothing else:
+Refusal changes nothing else, whether it is the default or the caller's choice:
 
-- `include` after a module attribute block or after the first statement is still 4201 (6.1). [INC-073, INC-074]
+- `include` after a module attribute block or after the first statement is still 4201 (6.1). [INC-073, INC-074, INC-082]
 - An include declaration in an AMP document is still 4202 (7.2). An AMP document cannot hold an include, so there is nothing to refuse. [INC-075]
-- A document with no include declaration is read as it is without refusal. This covers a name that starts with the word, such as `includes`, and the word in a string or a comment. [INC-076]
+- A document with no include declaration is read as it is without refusal. This covers a name that starts with the word, such as `includes`, and the word in a string or a comment. [INC-076, INC-078]
+
+### 6.9 Include readers
+
+A caller may give a load an include reader. The reader is then the only way the load reaches an included file. For each include declaration that is followed, in the root and in every included document, the reader is given a path and returns either the bytes of the file or the answer that there is no such file. The path is relative to the root document: [INC-083, INC-084]
+
+- for a declaration in the root, the path as written; [INC-083]
+- for a declaration in an included document, the path of that document as the reader was given it, joined with the declaration's path by the rule of 6.2, so that `sub/a.anvl` including `b.anvl` gives `sub/b.anvl`; [INC-096]
+- for a path that starts with `/`, the path as written, in the root and in an included document. [INC-085]
+
+The reader is never given the root's own path. So what it is asked does not depend on how the root was named (relative, with folders, or absolute) or on whether the root came from memory. [INC-095, INC-097, INC-093]
+
+A reader is given for one load and does not change any other load. When the caller gives none, the files are read from the file system: these paths are resolved against the directory of the root, which is `.` for text in memory, and the results are those of 6.2. The probes give the folder reader below with `--include-folder <folder>`, where the folder is relative to the probe's directory, and load the root by its absolute path with `--absolute-root`. [INC-001, INC-079, INC-095]
+
+When the reader answers that there is no such file, the include is `4204`, reported as for a missing file (6.5): at the word `include` of the document that holds the declaration, and with that document as the source. [INC-094, INC-090]
+
+A reader may refuse a path that names a file it could read. A refused path is reported exactly as a missing one, with the same code, position and source, so a document cannot tell a file that was refused from a file that does not exist. [INC-085, INC-086, INC-094]
+
+While includes are refused (6.8), the reader is never asked: the word `include` is `4207`, and nothing after it is read. Giving a reader does not by itself make a load follow includes, so text in memory with a reader and no choice by the caller still refuses them. [INC-091, INC-092, INC-093]
+
+The folder reader comes with every ANVL implementation. The caller gives it one folder. It treats the root document as standing at the top of that folder, so it reads each path it is given relative to the folder, and it refuses (with `4204`, as above):
+
+- a path that starts with `/`, or any other path that the host treats as absolute; [INC-085]
+- a path whose `..` segments lead above the folder; a `..` that stays inside the folder, as in `sub/../a.anvl`, is allowed; [INC-086, INC-090, INC-087]
+- a path that reaches a file outside the folder through a symbolic link; the `..` check is made after symbolic links are followed; [INC-088]
+- a path that names anything other than a regular file, such as a directory or a device. [INC-089, INC-085]
+
+A file next to the root document but outside the folder cannot be reached: the folder reader does not look anywhere else. [INC-084, INC-097]
+
+```anvl
+include "../outside.anvl";
+x := 1;
+```
+[INC-086]
 
 ## 7. The AMP dialect
 
@@ -1401,7 +1443,7 @@ whose sentences cite its probes, the number of probes and the first and last ID 
 | ATT | 4, 5, 6, 10 | 116 | ATT-001 to ATT-116 |
 | DOC | 1, 2, 4, 5, 6 | 124 | DOC-001 to DOC-126 |
 | EQV | 11 | 18 | EQV-001 to EQV-018 |
-| INC | 1, 4, 6, 7, 8 | 76 | INC-001 to INC-076 |
+| INC | 1, 4, 6, 7, 8 | 97 | INC-001 to INC-097 |
 | INH | 9, 11 | 57 | INH-001 to INH-057 |
 | LEX | 1, 2, 3, 5 | 121 | LEX-001 to LEX-122 |
 | REF | 10 | 38 | REF-001 to REF-038 |
