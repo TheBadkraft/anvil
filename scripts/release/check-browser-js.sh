@@ -18,6 +18,10 @@ commit=$(node -p "require('$pkg/BUILD_INFO.json').binding_commit")
 work=$(mktemp -d /tmp/anvl-release-browser.XXXXXX); trap 'rm -rf "$work"' EXIT
 git -C "$repo" archive "$commit" test-browser | tar -x -C "$work" || { echo "FAIL browser: no test-browser/ at $commit in $repo"; exit 1; }
 cp -r "$pkg/dist" "$pkg/node" "$pkg/src" "$pkg/package.json" "$work/"
+# A desktop Chromium asks systemd over the session bus for a scope of its own, which takes it out of the harness's
+# memory cap and leaves it alive after the run. The payload (inside the scope) gets no session bus.
+sed -i 's/^set -uo pipefail$/&\nexport DBUS_SESSION_BUS_ADDRESS=disabled:/' "$work/test-browser/payload.sh"
+grep -qx 'export DBUS_SESSION_BUS_ADDRESS=disabled:' "$work/test-browser/payload.sh" || { echo "FAIL browser: could not cut the payload off the session bus"; exit 1; }
 # Release overlay: a FlyWire-shaped check (FlyWire's own assets schema and its types, read-only from the FlyWire checkout)
 # is inserted into the scratch copy of checks.js. The builder emits a row document and the schema validates it in the browser.
 fw=${FLYWIRE_REPO:-$HOME/Projects/repos/flywire}
