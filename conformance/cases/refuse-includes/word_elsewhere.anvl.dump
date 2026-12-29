@@ -1,0 +1,11 @@
+anvil-dump 2
+mode document
+refuse-includes
+input-bytes 77
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=77
+  stmt kind=ASSIGN name="includes" name-span=29-37 base="" base-span=none attrs=0
+    value type=NUMERIC span=41-42 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="x" name-span=44-45 base="" base-span=none attrs=0
+    value type=STRING span=50-74 text="include \\\"target.anvl\\\";" decoded="include \"target.anvl\";"

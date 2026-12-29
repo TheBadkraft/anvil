@@ -1,0 +1,5 @@
+status ok
+args --refuse-includes
+dump stmt kind=ASSIGN name="includes"
+dump stmt kind=ASSIGN name="x"
+dump decoded="include \"a.anvl\";"

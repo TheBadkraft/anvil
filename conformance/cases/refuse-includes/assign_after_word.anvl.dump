@@ -1,0 +1,7 @@
+anvil-dump 2
+mode document
+refuse-includes
+input-bytes 14
+status error
+dialect AML
+error code=4207 name=ANVL_ERR_INCLUDE_REFUSED category=2 category-name=ANVIL_ERR_HEADER line=1 column=1 source="" message="Includes are refused by the load options"

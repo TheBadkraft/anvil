@@ -44,6 +44,9 @@ extern "C" {
  * or resolve failure) — check anvil_has_errors()/anvil_get_error() to know
  * whether the document actually loaded cleanly. Returns NULL only when the
  * handle itself could not be allocated.
+ *
+ * Security: include declarations in the file are followed, and can name any file the process can read. For a file you do
+ * not trust, use anvil_load_ex with anvil_load_options.refuse_includes set.
  */
 anvil_document anvil_load(const char *filepath);
 
@@ -56,6 +59,9 @@ anvil_document anvil_load(const char *filepath);
  * @return Same contract as anvil_load: a non-NULL handle for every failure
  * category (check anvil_has_errors()/anvil_get_error()), NULL only if the
  * handle itself could not be allocated.
+ *
+ * Security: include declarations in the text are followed, and can name any file the process can read. For text you do
+ * not trust, use anvil_load_buffer_ex with anvil_load_options.refuse_includes set.
  */
 anvil_document anvil_load_buffer(const char *source, size_t length);
 
@@ -130,7 +136,7 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 3
+#define ANVL_ABI_LEVEL 4
 #define ANVL_ABI_LEVEL_MIN 1
 
 /**

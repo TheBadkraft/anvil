@@ -1,0 +1,4 @@
+#!aml
+/* header */
+  include "a.anvl";
+x := 1;

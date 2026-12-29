@@ -1,0 +1,4 @@
+// two includes
+include "a.anvl";
+include "b.anvl";
+x := 1;

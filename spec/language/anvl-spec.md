@@ -651,7 +651,7 @@ A module attribute block after an include declaration is allowed; an include dec
 
 ## 6. Includes
 
-An include declaration names another document whose statements join the module. The grammar is `include-decl` in anvl.ebnf; constraints C05 and C06 apply. Includes are not allowed in the AMP dialect (section 7).
+An include declaration names another document whose statements join the module. The grammar is `include-decl` in anvl.ebnf; constraints C05 and C06 apply. Includes are not allowed in the AMP dialect (section 7). A reader may be asked to refuse them (6.8).
 
 ### 6.1 Syntax and position
 
@@ -766,6 +766,28 @@ A top-level name that is held by two statements of the module is `4053 ANVL_ERR_
 - An included document that is later in the order than its includer: the repeat is in the included document. [INC-041]
 
 A module attribute key in an included document is not compared with the keys of other documents (5.5). Both keys are kept. [ATT-086, INC-061]
+
+### 6.8 Refusing includes
+
+A reader may be asked to refuse includes, so that a document cannot make it open other files. This is the reader's choice for text it does not trust. By default a reader follows includes, as sections 6.1 to 6.7 say. The probes ask for refusal with `--refuse-includes`. [INC-063, INC-001]
+
+With refusal asked, the word `include` where an include declaration may stand (6.1) is `4207 ANVL_ERR_INCLUDE_REFUSED`, reported at the word. With several declarations, the first is refused. Blanks, comments and a shebang may come before it. [INC-063, INC-067, INC-071]
+
+```anvl
+include "a.anvl";
+x := 1;
+```
+[INC-063]
+
+Nothing after the word is read. The path is not resolved and no file is opened or looked up, so the result is the same whether the named file exists or not, for a path used as written and for a path that names a directory. A declaration that would be malformed, such as one with a single-quoted path, `:=` after the word, or a path with no closing quote, is refused in the same way, at the word. [INC-063, INC-064, INC-065, INC-066, INC-068, INC-069, INC-070]
+
+An error earlier in the text is reported first (1.3): an invalid shebang is still 2011. [INC-072]
+
+Refusal changes nothing else:
+
+- `include` after a module attribute block or after the first statement is still 4201 (6.1). [INC-073, INC-074]
+- An include declaration in an AMP document is still 4202 (7.2). An AMP document cannot hold an include, so there is nothing to refuse. [INC-075]
+- A document with no include declaration is read as it is without refusal. This covers a name that starts with the word, such as `includes`, and the word in a string or a comment. [INC-076]
 
 ## 7. The AMP dialect
 
@@ -1307,7 +1329,7 @@ of further probes.
 | 2008 | ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK | An attribute block `@[]` with no attributes. | 5 | [ATT-035, ATT-036, ATT-060, ATT-071] | tested |
 | 2009 | ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_ATTRIBUTE | An attribute value starts with `$`. | 5 | [ATT-028, ATT-029, ATT-062, ATT-073] | tested |
 | 2010 | ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT | An AML value fragment that otherwise parses holds a variable reference, at any depth. | 8 | [VAL-088, VAL-089, VAL-090, VAL-107] | tested |
-| 2011 | ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT | A `#!` whose dialect token is not exactly `aml`, `amp` or `asl`, or with fewer than 5 bytes to the end of the input. | 2, 6 | [INC-032, INC-047, SRC-042, SRC-043] +5 | tested |
+| 2011 | ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT | A `#!` whose dialect token is not exactly `aml`, `amp` or `asl`, or with fewer than 5 bytes to the end of the input. | 2, 6 | [INC-032, INC-047, INC-072, SRC-042] +6 | tested |
 | 2012 | ANVL_ERR_HEADER_ASL_NOT_SUPPORTED | The document is AnvilScript (by its shebang or its `.asl` extension) and the reader is built without AnvilScript. | 1, 2, 6 | [INC-037, SRC-047, SRC-048, SRC-049] +4 | tested |
 | 3001 | ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD | A statement inside an object starts with `;`, `:`, `=`, `)` or `]`, or with a `,` that is not covered by 3004, instead of a name. | 4, 8 | [VAL-049, VAL-050, VAL-051, VAL-052] +3 | tested |
 | 3002 | ANVL_ERR_PARSER_EXPECTED_OBJECT_VALUE | Reserved: declared and never reported. |  |  | untestable (reserved) |
@@ -1358,11 +1380,12 @@ of further probes.
 | 4103 | ANVL_ERR_VARS_DUPLICATE_KEY | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4104 | ANVL_ERR_VARS_CIRCULAR_REF | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4105 | ANVL_ERR_VARS_KEY_NOT_FOUND | Reserved: declared and never reported. |  |  | untestable (reserved) |
-| 4201 | ANVL_ERR_INCLUDE_NOT_FIRST | An include declaration after a module attribute block or after the first statement, or in AML `include` as a statement name after the first statement. | 4, 5, 6, 7 | [AMP-030, ATT-087, DOC-035, INC-027] | tested |
-| 4202 | ANVL_ERR_INCLUDE_AMP_FORBIDDEN | An `include` declaration in the header of an AMP document. | 7 | [AMP-004, AMP-005, INC-046] | tested |
+| 4201 | ANVL_ERR_INCLUDE_NOT_FIRST | An include declaration after a module attribute block or after the first statement, or in AML `include` as a statement name after the first statement. | 4, 5, 6, 7 | [AMP-030, ATT-087, DOC-035, INC-027] +2 | tested |
+| 4202 | ANVL_ERR_INCLUDE_AMP_FORBIDDEN | An `include` declaration in the header of an AMP document. | 6, 7 | [AMP-004, AMP-005, INC-046, INC-075] | tested |
 | 4203 | ANVL_ERR_INCLUDE_DUPLICATE_ALIAS | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4204 | ANVL_ERR_INCLUDE_FILE_NOT_FOUND | An include names a file that does not exist, a directory, an empty path, or a file that cannot be read. | 4, 6 | [DOC-103, DOC-120, INC-004, INC-012] +8 | tested |
 | 4206 | ANVL_ERR_INCLUDE_CYCLIC | Includes lead back to a file that is still being loaded. | 6 | [INC-009, INC-010, INC-011, INC-056] | tested |
+| 4207 | ANVL_ERR_INCLUDE_REFUSED | When the reader is asked to refuse includes: the word `include` where an include declaration may stand, before anything after it is read. | 6 | [INC-063, INC-064, INC-065, INC-066] +5 | tested |
 | 4305 | ANVL_ERR_IMPORT_MODULE_NOT_FOUND | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4306 | ANVL_ERR_IMPORT_IN_AMP | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 4307 | ANVL_ERR_IMPORT_AFTER_STATEMENTS | Reserved: declared and never reported. |  |  | untestable (reserved) |
@@ -1413,14 +1436,14 @@ whose sentences cite its probes, the number of probes and the first and last ID 
 
 | Area | Cited in sections | Probes | IDs |
 |---|---|---|---|
-| AMP | 7 | 47 | AMP-001 to AMP-047 |
+| AMP | 2, 7 | 48 | AMP-001 to AMP-048 |
 | ATT | 4, 5, 6, 10 | 116 | ATT-001 to ATT-116 |
-| DOC | 1, 4, 5, 6 | 120 | DOC-001 to DOC-122 |
+| DOC | 1, 2, 4, 5, 6 | 124 | DOC-001 to DOC-126 |
 | EQV | 11 | 18 | EQV-001 to EQV-018 |
-| INC | 1, 4, 6, 7, 8 | 62 | INC-001 to INC-062 |
+| INC | 1, 4, 6, 7, 8 | 76 | INC-001 to INC-076 |
 | INH | 5, 9, 11 | 69 | INH-001 to INH-069 |
-| LEX | 1, 2, 3, 5 | 120 | LEX-001 to LEX-121 |
+| LEX | 1, 2, 3, 5 | 121 | LEX-001 to LEX-122 |
 | REF | 10 | 38 | REF-001 to REF-038 |
-| SRC | 1, 2, 3, 4 | 91 | SRC-001 to SRC-091 |
-| VAL | 4, 8, 10 | 114 | VAL-001 to VAL-114 |
+| SRC | 1, 2, 3, 4 | 99 | SRC-001 to SRC-099 |
+| VAL | 2, 4, 8, 10 | 115 | VAL-001 to VAL-115 |
 

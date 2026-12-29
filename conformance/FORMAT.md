@@ -55,6 +55,7 @@ quotes), and independent of the grammar being tested.
 anvil-dump 2
 mode document|fragment
 limit max-expanded=N              (only when the load had the expansion budget; see "The expansion budget")
+refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.refuse_includes)
 input-bytes N
 status ok|error
 dialect AML|AMP|ASL|ERROR         (document mode, when the root document exists; see below)
@@ -470,6 +471,16 @@ an unexpected `}`; a NUL byte in a name, a comment, between statements and first
 reference cycle with resolved and unresolved references, inheritance from a non-object, and an error in an included document; a nested base; the expansion
 budget (an exact size, over it, and the cycle winning); every include failure (missing, self, a cycle, a path over the limit, with and without a
 leaf before it, an include after a statement) and failing children and grandchildren; header errors after module attributes; and nesting of 257.
+
+## Refusing includes
+
+`anvil-dump --refuse-includes <file|->` (document mode only) loads with `anvil_load_options.refuse_includes` and prints a
+`refuse-includes` record where the `limit` record would stand. Every input of `cases/refuse-includes/` is run with it (the
+ANVL Language Specification, section 6.8): an include declaration is `error code=4207` at the word `include`, category
+`ANVIL_ERR_HEADER`, whether or not the named file exists and whatever follows the word; an earlier header fault, a late
+include (4201) and an include in AMP (4202) are unchanged; a document with no include declaration dumps as it does without
+the option, apart from the `refuse-includes` record. `existing.anvl` names a file that is there and `missing.anvl` one that
+is not: their dumps are identical byte for byte (the two inputs have the same length).
 
 ## Corpus layout
 
@@ -1279,6 +1290,7 @@ anvil-dump -                  stdin, loaded as a buffer
 anvil-dump --fragment <file|->  a standalone value expression
 anvil-dump --failed-document <file|->  a failed load also prints what the public API exposes ("A failed document", above)
 anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)
+anvil-dump --refuse-includes <file|->  a document loaded with includes refused (4207)
 anvil-dump --identity [--fragment] <file|->  value records carry the canonical id=N ("Identity mode", above)
 anvil-dump --writer-script <script>   run a writer script ("The writer script", above)
 anvil-dump --writer-output <script>   the same, printing only the output bytes

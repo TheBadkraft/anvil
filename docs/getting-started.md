@@ -49,6 +49,9 @@ that many bytes, nothing inferred. Passing `strlen(source)` (as above) is what y
 NUL-terminated C string; passing `0` parses an *empty* buffer, not "figure out the length
 yourself" — an easy mistake to make once, since an empty parse never reports an error either.
 
+**Text you do not trust:** `anvil_load_buffer` follows `include` declarations and reads the files they name. Use
+`anvil_load_buffer_ex` with `anvil_load_options.refuse_includes` set (error 4207 on an include).
+
 ## 3. Loading a Document
 
 Two ways in, otherwise identical. Given a `config.anvl` file:

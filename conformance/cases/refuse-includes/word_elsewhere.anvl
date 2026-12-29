@@ -1,0 +1,3 @@
+/* include "target.anvl"; */
+includes := 1;
+x := "include \"target.anvl\";";
