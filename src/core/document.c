@@ -339,8 +339,7 @@ static bool header_scan_attributes_body(module_document doc, anvl_err_code *err_
 
          // a key repeated anywhere in the module's attributes (4013), reported at the repeat
          bool duplicate = false;
-         if (!anvl_name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length,
-                                &duplicate)) {
+         if (!anvl_name_set_add(keys, key_slice, &duplicate)) {
             *err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
             return false;
          }

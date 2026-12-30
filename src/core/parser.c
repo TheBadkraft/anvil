@@ -86,6 +86,8 @@ typedef enum { ID_PLAIN = 0, ID_STMT_TOP, ID_STMT_NESTED } id_kind;
 // Per-thread parser state: two threads loading different documents must not share (or race on)
 // each other's last-error code. anvl_get_error() reports the calling thread's last parse.
 static _Thread_local parser_state parser = {0};
+// The name sets this thread has switched to the keyed hash (anvl_name_set_keyed_switches, for the tests).
+static _Thread_local usize keyed_switches = 0;
 
 // constant static data for reserved literals
 static const char *reserved_literals[] = {ANVL_KEYWORD_TRUE, ANVL_KEYWORD_FALSE, ANVL_KEYWORD_NULL};
@@ -151,30 +153,18 @@ static void parser_set_error_at(anvl_source, anvl_err_code, usize line, usize co
 /* ----------------------------------------------------------------- *
  * Grammar-consistency helpers (BR-2610-anvl-parser-005)
  * ----------------------------------------------------------------- */
-// The first (up to) 8 bytes of a name as one word. `limit` is the end of the buffer the name is in:
-// a name that ends within 8 bytes of it is gathered a byte at a time instead of read past the end.
-static uint64_t name_word(const char *p, usize n, const char *limit) {
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-   if ((usize)(limit - p) >= 8) {
-      uint64_t w;
-      memcpy(&w, p, 8);
-      return n >= 8 ? w : (w & (((uint64_t)1 << (8 * n)) - 1));
+// 64-bit FNV-1a over the whole name, with the high half folded into the low one, which picks the slot
+// (BR-2612-anvl-parser-006). Names built to collide under it move their set to anvl_keyed_hash.
+static uint64_t name_hash(const char *p, usize n) {
+   uint64_t h = UINT64_C(14695981039346656037);
+   for (usize i = 0; i < n; i++) {
+      h = (h ^ (unsigned char)p[i]) * UINT64_C(1099511628211);
    }
-#endif
-   uint64_t w = 0;
-   for (usize i = 0; i < n && i < 8; i++) {
-      w |= (uint64_t)(unsigned char)p[i] << (8 * i);
-   }
-   return w;
+   return h ^ (h >> 32);
 }
 static bool name_ref_equals(const name_ref *a, const name_ref *b) {
-   return a->n == b->n && a->w == b->w && (a->n <= 8 || memcmp(a->p + 8, b->p + 8, a->n - 8) == 0);
+   return a->h == b->h && a->n == b->n && memcmp(a->p, b->p, a->n) == 0;
 }
-static usize name_hash(const name_ref *r) {
-   return (usize)((r->w ^ ((uint64_t)r->n << 56)) * 0x9E3779B97F4A7C15ULL >> 24);
-}
-// name_hash sees only the first 8 bytes and the length, so names that share both collide; the keyed hash
-// reads the whole name (BR-2612-anvl-parser-006).
 typedef enum { NAME_ADDED, NAME_FOUND, NAME_FAR } name_insert;
 // Inserts into the table (which has room: load factor stays under one half). NAME_FOUND and NAME_FAR leave
 // it unchanged; NAME_FAR: the name would land beyond ANVL_PROBE_LIMIT in a table that is not keyed.
@@ -194,7 +184,7 @@ static name_insert name_table_probe(name_ref *table, usize cap, usize i, name_re
 }
 // The common case, an empty home slot, stays in the caller.
 static inline name_insert name_table_insert(name_ref *table, usize cap, name_ref ref, bool keyed) {
-   usize i = (keyed ? (usize)anvl_keyed_hash(ref.p, ref.n) : name_hash(&ref)) & (cap - 1);
+   usize i = (keyed ? (usize)anvl_keyed_hash(ref.p, ref.n) : (usize)ref.h) & (cap - 1);
    if (!table[i].p) {
       table[i] = ref;
       return NAME_ADDED;
@@ -221,6 +211,7 @@ static bool name_set_rebuild(name_set *set, usize cap, bool keyed) {
    if (set->table) {
       Allocator.dispose(set->table);
    }
+   keyed_switches += keyed && !set->keyed;
    set->table = table;
    set->cap = cap;
    set->keyed = keyed;
@@ -242,12 +233,12 @@ void anvl_name_set_dispose(name_set *set) {
 }
 // Records a name. *duplicate is set when the set already held it. False only when the table
 // could not be allocated (out of memory).
-static inline bool name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
+static inline bool name_set_add(name_set *set, anvl_slice name, bool *duplicate) {
    usize n = (usize)(name.end - name.start);
-   name_ref ref = {name.start, n, name_word(name.start, n, limit)};
+   name_ref ref = {name.start, n, name_hash(name.start, n)};
    *duplicate = false;
    if (!set->table) {
-      uint64_t bit = (uint64_t)1 << (name_hash(&ref) & 63);
+      uint64_t bit = (uint64_t)1 << (ref.h & 63);
       if (set->seen & bit) {
          for (usize i = 0; i < set->count; i++) {
             if (name_ref_equals(&set->small[i], &ref)) {
@@ -283,11 +274,11 @@ static inline bool name_set_add(name_set *set, anvl_slice name, const char *limi
    }
    return true;
 }
-bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
-   return name_set_add(set, name, limit, duplicate);
+bool anvl_name_set_add(name_set *set, anvl_slice name, bool *duplicate) {
+   return name_set_add(set, name, duplicate);
 }
 usize anvl_name_set_keyed_switches(void) {
-   return 0;
+   return keyed_switches;
 }
 // True if the text up to the first non-blank character after the cursor's `,` is `}`: the comma
 // is the last thing in its object body. Looks only past spaces, tabs and line breaks.
@@ -839,7 +830,7 @@ static bool parse_attribute_list_body(anvl_source src, list *out_attributes, nam
 
       // a key repeated within the block (4013), reported at the repeat
       bool duplicate = false;
-      if (!name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
+      if (!name_set_add(keys, key_slice, &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          dispose_attribute_list(attrs);
          return false;
@@ -1021,8 +1012,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
    }
    if (names) {
       bool duplicate = false;
-      if (!name_set_add(names, (*out_stmt)->name, (const char *)src->buffer.bucket + src->length,
-                        &duplicate)) {
+      if (!name_set_add(names, (*out_stmt)->name, &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          return false;
       }

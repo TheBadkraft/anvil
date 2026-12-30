@@ -62,8 +62,7 @@ void anvl_parser_clear_hook(void);
 typedef struct {
    const char *p;
    usize n;
-   uint64_t w; // the first 8 bytes of the name (zero-padded): for a name of up to 8 bytes, with n,
-               // this IS the name, so an equal pair needs no byte comparison
+   uint64_t h; // the hash of the whole name, compared before the bytes
 } name_ref;
 typedef struct {
    name_ref small[NAME_SET_SMALL];
@@ -79,11 +78,10 @@ typedef struct {
 void anvl_name_set_init(name_set *set);
 void anvl_name_set_dispose(name_set *set);
 /**
- * @brief Records a name. `limit` is the end of the buffer the name is in.
- * *duplicate is set when the set already held it. False only when the table could not be
+ * @brief Records a name. *duplicate is set when the set already held it. False only when the table could not be
  * allocated.
  */
-bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate);
+bool anvl_name_set_add(name_set *set, anvl_slice name, bool *duplicate);
 /**
  * @brief For the tests: how many of this thread's name sets have switched to the keyed hash. Ordinary
  * names must never make one switch.
