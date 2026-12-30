@@ -49,7 +49,11 @@ typedef struct {
    attr *items;
    size_t count;
    size_t cap;
+   wg_nameset *index; // the keys, once there are more than ATTR_SCAN_MAX (attr_list_has)
 } attr_list;
+
+// A list of up to this many keys is searched by a scan: up to here it costs less than building the set.
+#define ATTR_SCAN_MAX 64
 
 struct anvil_node_t {
    anvil_builder builder;
@@ -88,6 +92,8 @@ struct anvil_builder_t {
    header_item *header;
    size_t header_count;
    size_t header_cap;
+   wg_nameset header_keys; // the module attribute keys, once the header has more than ATTR_SCAN_MAX entries
+   size_t header_indexed;  // the header entries header_keys has seen
    struct anvil_member_t **members; // document-level statements, in order
    size_t member_count;
    size_t member_cap;
@@ -146,8 +152,25 @@ static void free_attr(attr *a) {
    free(a->value);
 }
 
-static bool attr_list_has(const attr_list *list, const char *key) {
-   for (size_t i = 0; i < list->count; i++) {
+// Adds the items the set doesn't hold yet (keys are unique, so it holds the first `count`). False: out of memory.
+static bool attr_index_update(attr_list *list) {
+   if (!list->index && !(list->index = calloc(1, sizeof *list->index))) {
+      return false;
+   }
+   for (size_t i = list->index->count; i < list->count; i++) {
+      if (wg_nameset_put(list->index, list->items[i].key, 1) < 0) {
+         return false;
+      }
+   }
+   return true;
+}
+
+static bool attr_list_has(attr_list *list, const char *key) {
+   if (list->count > ATTR_SCAN_MAX && attr_index_update(list)) {
+      return wg_nameset_get(list->index, key) != 0;
+   }
+   for (size_t i = 0; i < list->count; i++) { // few keys, or no memory for the set
+
       if (strcmp(list->items[i].key, key) == 0) {
          return true;
       }
@@ -205,6 +228,10 @@ void anvil_builder_dispose(anvil_builder b) {
          free_attr(&m->attrs.items[a]);
       }
       free(m->attrs.items);
+      if (m->attrs.index) {
+         wg_nameset_free(m->attrs.index);
+         free(m->attrs.index);
+      }
       free(m->name);
       free(m->base);
       free(m);
@@ -213,6 +240,7 @@ void anvil_builder_dispose(anvil_builder b) {
       free_attr(&b->header[i].item);
    }
    free(b->header);
+   wg_nameset_free(&b->header_keys);
    free(b->nodes);
    free(b->all_members);
    free(b->members);
@@ -228,14 +256,31 @@ anvil_writer_err_code anvil_builder_get_error(anvil_builder b) {
 /* ----------------------------------------------------------------------- *
  * Header
  * ----------------------------------------------------------------------- */
+static bool header_has_attribute(anvil_builder b, const char *key) {
+   if (b->header_count > ATTR_SCAN_MAX) {
+      while (b->header_indexed < b->header_count) {
+         const header_item *h = &b->header[b->header_indexed];
+         if (!h->is_include && wg_nameset_put(&b->header_keys, h->item.key, 1) < 0) {
+            break;
+         }
+         b->header_indexed++;
+      }
+      if (b->header_indexed == b->header_count) {
+         return wg_nameset_get(&b->header_keys, key) != 0;
+      }
+   }
+   for (size_t i = 0; i < b->header_count; i++) { // few entries, or no memory for the set
+      if (!b->header[i].is_include && strcmp(b->header[i].item.key, key) == 0) {
+         return true;
+      }
+   }
+   return false;
+}
+
 static bool add_header(anvil_builder b, bool is_include, const char *key, const char *value,
                        size_t value_len, bool quoted) {
-   if (!is_include) { // a module attribute key given twice (the reader rejects it)
-      for (size_t i = 0; i < b->header_count; i++) {
-         if (!b->header[i].is_include && strcmp(b->header[i].item.key, key) == 0) {
-            return outcome(b, ANVIL_WRITER_ERR_DUPLICATE_ATTRIBUTE_KEY);
-         }
-      }
+   if (!is_include && header_has_attribute(b, key)) { // a key given twice (the reader rejects it)
+      return outcome(b, ANVIL_WRITER_ERR_DUPLICATE_ATTRIBUTE_KEY);
    }
    if (!reserve((void **)&b->header, b->header_count, &b->header_cap, sizeof *b->header)) {
       return outcome(b, ANVIL_WRITER_ERR_MEMORY);

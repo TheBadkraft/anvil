@@ -278,7 +278,15 @@ static bool header_scan_includes(module_document doc, anvl_err_code *err_code) {
 
    return true;
 }
+static bool header_scan_attributes_body(module_document, anvl_err_code *, name_set *);
 static bool header_scan_attributes(module_document doc, anvl_err_code *err_code) {
+   name_set keys; // the module's keys, across all its blocks: a repeat is 4013
+   anvl_name_set_init(&keys);
+   bool ok = header_scan_attributes_body(doc, err_code, &keys);
+   anvl_name_set_dispose(&keys);
+   return ok;
+}
+static bool header_scan_attributes_body(module_document doc, anvl_err_code *err_code, name_set *keys) {
    anvl_source src = doc->source;
 
    while (true) {
@@ -330,16 +338,14 @@ static bool header_scan_attributes(module_document doc, anvl_err_code *err_code)
          }
 
          // a key repeated anywhere in the module's attributes (4013), reported at the repeat
-         for (usize i = 0, n = List.size(doc->header->attributes); i < n; i++) {
-            anvl_attribute prev = NULL;
-            List.get(doc->header->attributes, i, (object *)&prev);
-            if (prev && (usize)(prev->key.end - prev->key.start) == key_end - key_start &&
-                memcmp(prev->key.start, (const char *)src->buffer.bucket + key_start,
-                       key_end - key_start) == 0) {
-               header_fail_at(doc, err_code, ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY, key_line,
-                              key_col);
-               return false;
-            }
+         bool duplicate = false;
+         if (!anvl_name_set_add(keys, key_slice, &duplicate)) {
+            *err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+            return false;
+         }
+         if (duplicate) {
+            header_fail_at(doc, err_code, ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY, key_line, key_col);
+            return false;
          }
 
          anvl_attribute attr = Allocator.alloc(attribute_size);

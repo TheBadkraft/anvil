@@ -129,7 +129,7 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood $(UNIT_CASES)
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood test_dup_flood $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -165,7 +165,8 @@ all: $(BIN)/test_version \
 	$(BIN)/test_builder \
 	$(BIN)/test_builder_roundtrip \
 	$(BIN)/test_counted_blob \
-	$(BIN)/test_hash_flood
+	$(BIN)/test_hash_flood \
+	$(BIN)/test_dup_flood
 # test_writer links the writer and testbit only - no reader code at all.
 $(BIN)/test_writer: test_writer.c $(WRITER_SRCS) $(TESTBIT_SRC)
 	@mkdir -p $(BIN)
@@ -224,6 +225,16 @@ build_test_hash_flood: $(BIN)/test_hash_flood
 
 test_hash_flood: $(BIN)/test_version $(BIN)/test_hash_flood
 	$(call run_test_bin,test_hash_flood)
+
+# test_dup_flood (BR-2612-anvl-parser-006): the parser's and builder's duplicate checks stay linear.
+$(BIN)/test_dup_flood: test_dup_flood.c $(WRITER_SRCS) $(ANVIL_SRCS) $(TESTBIT_SRC)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $(filter-out $(ANVL)/src/core/keyed_hash.c,$(WRITER_SRCS)) $(ANVIL_SRCS) test_dup_flood.c $(TESTBIT_SRC) -lpthread -o $@
+
+build_test_dup_flood: $(BIN)/test_dup_flood
+
+test_dup_flood: $(BIN)/test_version $(BIN)/test_dup_flood
+	$(call run_test_bin,test_dup_flood)
 
 # test_types links src/anvil_types.c (TYPES_LIB) instead of plain ANVIL_SRCS
 # — the one binary in this suite that needs the opt-in type registry.
