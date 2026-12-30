@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Objects whose member names share their first 8 characters and their length no longer load in quadratic time (BR-2612-anvl-parser-006).** The duplicate-member check (4001) hashed only those 8 bytes and the length, so ordinary numbered names such as `property00000001` collided: 80,000 members took 14 s. A body that meets a long run of collisions now re-places its names under the keyed hash over the whole name. 4001 is still reported at the first repeat; no API or ABI change.
 - **Names chosen to collide no longer make loading, writing or building quadratic (BR-2612-anvl-core-001, hash flooding).** Identifiers were hashed with unseeded FNV-1a, so 80,000 names picked to collide took seconds to more than a minute where ordinary names take well under a second: top-level names, `$` references and inheritance, AnvilSchema and type definition loads, the writer and the builder. A table that meets a run of more than 64 slots now re-places its names under SipHash-1-3 with a random key drawn once per process. Results, error codes and positions are unchanged, and there is no API or ABI change. See `notes/hash-flooding.md`. Object members (BR-2612-anvl-parser-006) and attribute keys (BR-2612-anvl-parser-007) have their own tables and are still open.
 
 ### Changed

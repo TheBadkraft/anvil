@@ -24,7 +24,13 @@ HF01 pins it to the SipHash paper's vector and to CPython's SipHash13.
 
 Nothing observable depends on the key: no code walks a hash table to produce output.
 
+## Object members (BR-2612-anvl-parser-006)
+
+`name_set` in `src/core/parser.c` follows the same rule. Its cheap hash reads only a name's first 8 bytes and its
+length, so names such as `property00000001`, `property00000002` collide without anyone crafting them; the 66th of
+them moves that body's table to `anvl_keyed_hash` over the whole name. Ordinary names keep the cheap hash, so the
+common path is unchanged.
+
 ## Not covered here
 
-- `name_set` in `src/core/parser.c` (object members, BR-2612-anvl-parser-006) and the attribute-key scans
-  (BR-2612-anvl-parser-007). Both should call `anvl_keyed_hash`.
+- The attribute-key scans (BR-2612-anvl-parser-007).
