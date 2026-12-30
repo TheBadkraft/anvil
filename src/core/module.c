@@ -18,6 +18,8 @@
 #include "internal/asl_parser.h"
 #include "internal/constants.h"
 #include "internal/files.h"
+#include "internal/folder_reader.h"
+#include "anvil_flat.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include "internal/source_registry.h"
@@ -704,9 +706,16 @@ static void include_error_position(module_document parent, anvl_include inc, usi
 static anvl_result include_read_child(module_context ctx, module_document child, const char *path,
                                       anvl_err_code *out_err_code) {
    const char *bytes = NULL;
+   char *owned = NULL; // the folder reader's file, taken without its handle's buffer: loads may share the handle
    size_t length = 0;
-   // no bytes for a length is no answer
-   if (!ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length) || (!bytes && length)) {
+   bool found;
+   if (ctx->reader == anvil_folder_reader_read) {
+      found = anvl_folder_load(ctx->reader_user, path, strlen(path), &owned, &length);
+      bytes = owned;
+   } else {
+      found = ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length);
+   }
+   if (!found || (!bytes && length)) { // no bytes for a length is no answer
       *out_err_code = ANVL_ERR_IO_FILE_NOT_FOUND;
       return ANVL_RES_ERR;
    }
@@ -715,6 +724,7 @@ static anvl_result include_read_child(module_context ctx, module_document child,
    if (res == ANVL_RES_OK && !child->source->has_shebang) {
       child->source->dialect = Files.dialect_hint(path);
    }
+   Allocator.dispose(owned);
    return res;
 }
 
