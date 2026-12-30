@@ -83,27 +83,6 @@ typedef struct {
 // top-level statement, or the one that starts a statement nested in an object body.
 typedef enum { ID_PLAIN = 0, ID_STMT_TOP, ID_STMT_NESTED } id_kind;
 
-// The names already declared by one object body (the statements of one `{ ... }`), so a repeated
-// field is found as the second one is read. A body of up to NAME_SET_SMALL names is checked by a
-// linear scan of a stack array (no allocation: nearly every object is this small); a bigger one
-// spills into an open-addressing hash table, built on the heap and freed with the body.
-#define NAME_SET_SMALL 16
-typedef struct {
-   const char *p;
-   usize n;
-   uint64_t w; // the first 8 bytes of the name (zero-padded): for a name of up to 8 bytes, with n,
-               // this IS the name, so an equal pair needs no byte comparison
-} name_ref;
-typedef struct {
-   name_ref small[NAME_SET_SMALL];
-   usize count;
-   uint64_t seen;   // one bit per name (6 bits of its hash): a name whose bit is clear is new, and the
-                    // scan of `small` is skipped
-   name_ref *table; // NULL until count passes NAME_SET_SMALL; capacity is a power of two
-   usize cap;
-   bool keyed;      // the table is placed by anvl_keyed_hash, not name_hash (a probe passed ANVL_PROBE_LIMIT)
-} name_set;
-
 // Per-thread parser state: two threads loading different documents must not share (or race on)
 // each other's last-error code. anvl_get_error() reports the calling thread's last parse.
 static _Thread_local parser_state parser = {0};
@@ -239,14 +218,14 @@ static bool name_set_rebuild(name_set *set, usize cap, bool keyed) {
    return true;
 }
 // `small` is left as it is: only its first `count` entries are ever read.
-static void name_set_init(name_set *set) {
+void anvl_name_set_init(name_set *set) {
    set->count = 0;
    set->seen = 0;
    set->table = NULL;
    set->cap = 0;
    set->keyed = false;
 }
-static void name_set_dispose(name_set *set) {
+void anvl_name_set_dispose(name_set *set) {
    if (set->table) {
       Allocator.dispose(set->table);
       set->table = NULL;
@@ -254,7 +233,7 @@ static void name_set_dispose(name_set *set) {
 }
 // Records a name. *duplicate is set when the set already held it. False only when the table
 // could not be allocated (out of memory).
-static bool name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
+bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
    usize n = (usize)(name.end - name.start);
    name_ref ref = {name.start, n, name_word(name.start, n, limit)};
    *duplicate = false;
@@ -795,9 +774,9 @@ static void dispose_attribute_list(list attrs) {
 static bool parse_attribute_list_body(anvl_source, list *, name_set *);
 static bool parse_attribute_list(anvl_source src, list *out_attributes) {
    name_set keys; // the keys of this block: a repeat is 4013, found without scanning the list
-   name_set_init(&keys);
+   anvl_name_set_init(&keys);
    bool ok = parse_attribute_list_body(src, out_attributes, &keys);
-   name_set_dispose(&keys);
+   anvl_name_set_dispose(&keys);
    return ok;
 }
 static bool parse_attribute_list_body(anvl_source src, list *out_attributes, name_set *keys) {
@@ -845,7 +824,7 @@ static bool parse_attribute_list_body(anvl_source src, list *out_attributes, nam
 
       // a key repeated within the block (4013), reported at the repeat
       bool duplicate = false;
-      if (!name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
+      if (!anvl_name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          dispose_attribute_list(attrs);
          return false;
@@ -981,18 +960,18 @@ static bool parse_statement_list_body(anvl_source src, list *out_statements) {
 
    // the names this body has declared so far: a repeated one is 4001, at the repeat
    name_set names;
-   name_set_init(&names);
+   anvl_name_set_init(&names);
 
    while (!Source.is_eof(src) && Source.peek(src) != ANVL_TOK_RBRACE) {
       anvl_statement stmt = NULL;
       if (!parse_statement_in(src, &stmt, &names)) {
-         name_set_dispose(&names);
+         anvl_name_set_dispose(&names);
          List.dispose(statements);
          return false;
       }
       List.append(statements, stmt);
    }
-   name_set_dispose(&names);
+   anvl_name_set_dispose(&names);
 
    if (Source.peek(src) != ANVL_TOK_RBRACE) {
       parser_set_error(src, ANVL_ERR_PARSER_EXPECTED_OBJECT_CLOSE);
@@ -1027,7 +1006,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
    }
    if (names) {
       bool duplicate = false;
-      if (!name_set_add(names, (*out_stmt)->name, (const char *)src->buffer.bucket + src->length,
+      if (!anvl_name_set_add(names, (*out_stmt)->name, (const char *)src->buffer.bucket + src->length,
                         &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          return false;

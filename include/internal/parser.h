@@ -52,6 +52,40 @@ void anvl_parser_set_hook(anvl_parse_hook_fn fn, void *userdata);
 void anvl_parser_clear_hook(void);
 
 /* ----------------------------------------------------------------- *
+ * Name sets: the parser's duplicate checks (4001, 4013)
+ * ----------------------------------------------------------------- */
+// The names already declared by one object body (the statements of one `{ ... }`) or one attribute
+// block, so a repeat is found as the second one is read. A set of up to NAME_SET_SMALL names is checked by a
+// linear scan of a stack array (no allocation: nearly every object is this small); a bigger one
+// spills into an open-addressing hash table, built on the heap and freed with the set.
+#define NAME_SET_SMALL 16
+typedef struct {
+   const char *p;
+   usize n;
+   uint64_t w; // the first 8 bytes of the name (zero-padded): for a name of up to 8 bytes, with n,
+               // this IS the name, so an equal pair needs no byte comparison
+} name_ref;
+typedef struct {
+   name_ref small[NAME_SET_SMALL];
+   usize count;
+   uint64_t seen;   // one bit per name (6 bits of its hash): a name whose bit is clear is new, and the
+                    // scan of `small` is skipped
+   name_ref *table; // NULL until count passes NAME_SET_SMALL; capacity is a power of two
+   usize cap;
+   bool keyed;      // the table is placed by anvl_keyed_hash, not name_hash (a probe passed ANVL_PROBE_LIMIT)
+} name_set;
+
+/** Empties a set that holds nothing yet (`small` is left as it is). */
+void anvl_name_set_init(name_set *set);
+void anvl_name_set_dispose(name_set *set);
+/**
+ * @brief Records a name. `limit` is the end of the buffer the name is in.
+ * *duplicate is set when the set already held it. False only when the table could not be
+ * allocated.
+ */
+bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate);
+
+/* ----------------------------------------------------------------- *
  * Internal Parser Functions
  * ----------------------------------------------------------------- */
 anvl_result anvl_parse(anvl_source);
