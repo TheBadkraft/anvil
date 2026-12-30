@@ -3,6 +3,78 @@
 What changed in each release of Anvil, for people using it. Downloads are on the
 [download page](/download).
 
+## anvil.js v0.14.2-rc
+
+Released 2026-12-29. This is a release candidate.
+
+This is a security release of **anvil.js only**, the pure-JavaScript implementation. The C library and the Python and .NET
+packages are unchanged: their current downloads remain v0.14.1-rc. **Upgrade if you parse text you did not write.**
+
+In short: a new `refuseIncludes` load option lets a host refuse `include` lines in untrusted text, there is a new `getIo()`,
+and several slowdowns on hostile input are fixed. **By default, includes are still followed**, so you have to turn the option
+on. A later release will refuse includes by default for text that is loaded from memory.
+
+The package version is `0.14.2-rc`. `getVersion()` reports `0.14.1-rc+1041`: it names the Anvil Native version and build
+that anvil.js is checked against, not the package version.
+
+### Security
+
+- **Includes can be refused.** In Node, `include` statements are read from the file system, so untrusted text could read files
+  on the host or find out whether they exist. Pass `{ refuseIncludes: true }` to `parse()` or `parseDocument()`: an include is
+  then error 4207 and nothing is read. The option does not apply to `Schema` or `TypeRegistry` loads, which still follow
+  includes; see the security section of the package's README.
+- **Many `include` lines** (about 1 MB of them) took 8 to 14 seconds to load; now about 0.1 seconds.
+- **Many attributes in one block** (under 1 MB) took about 9 seconds; now well under a second.
+- **Names chosen to collide in the hash table** made loading take tens of seconds or longer; the table now switches to a keyed
+  hash.
+- **Long inheritance and `$` reference chains** could keep `parse()` busy for minutes. A 32 KB chain that took more than a
+  minute now takes about 35 ms.
+- **Deep nesting** is limited to 256 levels (see below) instead of being able to exhaust the stack.
+
+The last two were listed as known issues under v0.14.1-rc; they are fixed in anvil.js, not in the v0.14.1-rc C library, .NET
+or Python downloads.
+
+**Still true:** inherited members are copied into each derived object, so time and memory can grow with the square of the input
+size, and the size budget is checked after that work. Limit the size of untrusted input.
+
+### Changes that can affect existing documents
+
+- Arrays, tuples and objects nested deeper than 256 levels are refused (error 4023).
+- An include cycle is now detected however the file is spelled, including through symbolic and hard links (error 4206).
+- Included files are shared only when they are the same file, not when their contents are equal. Two identical copies that
+  declare the same names now collide (error 4053). Without a file system (browser builds, `setIo`), files are told apart by
+  their normalised path.
+- A `values` list on a Numeric rule or type compares by number (`90.0` matches `90`). A member that is not a number, including
+  a quoted number, is a `MALFORMED_CONSTRAINT` diagnostic and the whole list is then ignored. Check your schemas' diagnostics.
+- A Tuple rule now applies `items`, `min_items` and `max_items`.
+- `parseRawValue()` is as strict as a document: an unfinished comment, `@` without a tag or a keyword against a bracket fail.
+- A `.asl` file with no shebang is refused (error 2012).
+- The writer and builder write an integral double with `.0` (`value(2 ** 53)` is `9007199254740992.0`) and refuse attribute
+  values that would not read back.
+
+### Added
+
+- `refuseIncludes`, and `getIo()` (returns the reader installed with `setIo()`, or `null`).
+- `parseDocument()`: a document object for every load, failed or not, with the error, the root and the included documents.
+- `maxExpandedNodes`, an optional limit on the expanded size of a document (error 4055).
+- Counted blobs, `@tag#N` and `@#N`, and `AnvilWriter#blobCounted()`.
+- `double()` and `int()` on `AnvilWriter` and `AnvilBuilder`.
+- `AnvlNode#sameAs()` and `AnvlNode#id`, to tell shared `$` targets apart.
+- `warnings` on `Schema` and `TypeRegistry` for keys they do not use.
+
+### Performance
+
+`parse()` time, v0.14.2-rc divided by v0.14.1-rc, so lower is faster; one machine, pinned, each in its own process, both orders.
+Eleven of thirteen workloads are between 0.98x and 1.03x, with none above 1.02x in both orders. Inheritance without references
+is 0.16x (about six times faster) and inheritance with references 0.86x to 0.88x.
+
+### Downloads
+
+- [anvil.js-v0.14.2-rc.tar.gz](/assets/downloads/anvil.js-v0.14.2-rc.tar.gz), for Node 18 or later and for browsers
+  ([SHA256SUMS-v0.14.2-rc](/assets/downloads/SHA256SUMS-v0.14.2-rc)).
+
+Earlier downloads stay available at their addresses. The licence is unchanged from v0.14.1-rc (`LICENSE.txt` in the package).
+
 ## v0.14.1-rc
 
 Released 2026-11-05. This is a release candidate.

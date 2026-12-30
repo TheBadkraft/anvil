@@ -81,6 +81,10 @@ JS
 commit=$(node -p "require('$pkg/BUILD_INFO.json').binding_commit")
 mkdir "$work/conf" && cp -r "$pkg/src" "$pkg/node" "$pkg/package.json" "$pkg/BUILD_INFO.json" "$work/conf/"
 git -C "$repo" archive "$commit" js scripts/conformance.js | tar -x -C "$work/conf" || fail "no driver at binding commit $commit in $repo"
+# the drivers' pending list (scripts/pending.js, from parity b78a6256 on); older binding commits have none. A release
+# skips no corpus case: each count check below compares against the whole corpus.
+pend=$(git -C "$repo" ls-tree --name-only "$commit" scripts/pending.js scripts/pending-corpus.json)
+[ -z "$pend" ] || git -C "$repo" archive "$commit" $pend | tar -x -C "$work/conf" || fail "no pending list at $commit"
 ntag=${tag:-v$(node -p "require('$pkg/BUILD_INFO.json').version")}
 mkdir -p "$work/conf/vendor/anvil" && git -C "$core" archive "$ntag" conformance | tar -x -C "$work/conf/vendor/anvil"
 # the reader corpus: cases/writer (.wscript) and cases/builder (.bscript) are other contracts with their own drivers
@@ -96,15 +100,15 @@ git -C "$repo" archive "$commit" test/writer-c-api-only.json scripts/writer-conf
 git -C "$repo" archive "$commit" js | tar -x -C "$work/conf"
 wtotal=$(find "$work/conf/vendor/anvil/conformance/cases/writer" -type f -name '*.wscript' | wc -l)
 wout=$(cd "$work/conf" && node scripts/writer-conformance.js 2>&1) || { echo "$wout" | tail -8; fail "writer corpus through the installed copy"; }
-echo "$wout" | grep -q "^writer corpus: .* = $wtotal; 0 differ, 0 unlisted, 0 bad list entries" || { echo "$wout" | tail -3; fail "writer corpus count != $wtotal"; }
+echo "$wout" | grep -Eq "^writer corpus: .* = $wtotal; (0 pending; )?0 differ, 0 unlisted, 0 bad list entries" || { echo "$wout" | tail -3; fail "writer corpus count != $wtotal"; }
 echo "PASS js: writer corpus through the installed copy: $(echo "$wout" | tail -1 | sed 's/^writer corpus: //')"
 # the builder and schema corpora through the installed copy
 git -C "$repo" archive "$commit" test/builder-c-api-only.json test/schema-c-api-only.json scripts/builder-conformance.js scripts/schema-conformance.js | tar -x -C "$work/conf" || fail "no builder/schema driver at $commit"
 btotal=$(find "$work/conf/vendor/anvil/conformance/cases/builder" -type f -name '*.bscript' | wc -l)
 bout=$(cd "$work/conf" && node scripts/builder-conformance.js 2>&1) || { echo "$bout" | tail -8; fail "builder corpus through the installed copy"; }
-echo "$bout" | grep -q "^builder corpus: .* = $btotal; 0 differ, 0 unlisted, 0 bad list entries" || { echo "$bout" | tail -3; fail "builder corpus count != $btotal"; }
+echo "$bout" | grep -Eq "^builder corpus: .* = $btotal; (0 pending; )?0 differ, 0 unlisted, 0 bad list entries" || { echo "$bout" | tail -3; fail "builder corpus count != $btotal"; }
 echo "PASS js: builder corpus through the installed copy: $(echo "$bout" | tail -1 | sed 's/^builder corpus: //')"
 stotal=$(find "$work/conf/vendor/anvil/conformance/cases/schema" -type f -name '*.sscript' | wc -l)
 sout=$(cd "$work/conf" && node scripts/schema-conformance.js 2>&1) || { echo "$sout" | tail -8; fail "schema corpus through the installed copy"; }
-echo "$sout" | grep -q "^schema corpus: $stotal match native byte for byte of $stotal; 0 differ, 0 script errors, 0 bad list entries" || { echo "$sout" | tail -3; fail "schema corpus count != $stotal"; }
+echo "$sout" | grep -Eq "^schema corpus: $stotal match native byte for byte of $stotal; (0 pending; )?0 differ, 0 script errors, 0 bad list entries" || { echo "$sout" | tail -3; fail "schema corpus count != $stotal"; }
 echo "PASS js: schema corpus through the installed copy: $(echo "$sout" | tail -1 | sed 's/^schema corpus: //')"
