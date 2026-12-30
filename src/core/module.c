@@ -705,11 +705,54 @@ static anvl_result include_read_child(module_context ctx, module_document child,
                                       anvl_err_code *out_err_code) {
    const char *bytes = NULL;
    size_t length = 0;
-   if (!ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length)) {
+   // no bytes for a length is no answer
+   if (!ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length) || (!bytes && length)) {
       *out_err_code = ANVL_ERR_IO_FILE_NOT_FOUND;
       return ANVL_RES_ERR;
    }
-   return doc_load_source(child, ANVL_SOURCE_FROM_BUFFER, bytes, length, out_err_code);
+   anvl_result res = doc_load_source(child, ANVL_SOURCE_FROM_BUFFER, bytes ? bytes : "", length, out_err_code);
+   // the file alone decides its dialect (spec 6.6): its shebang, otherwise its extension
+   if (res == ANVL_RES_OK && !child->source->has_shebang) {
+      child->source->dialect = Files.dialect_hint(path);
+   }
+   return res;
+}
+
+// With a reader a file is its path: the document already loaded for this normalised path, or NULL.
+static module_document include_reader_find(module_context ctx, const char *identity) {
+   addr found = 0;
+   return ctx->reader_docs && Map.get(ctx->reader_docs, identity, strlen(identity), &found) ? (module_document)found : NULL;
+}
+
+static bool include_reader_keep(module_context ctx, const char *identity, module_document doc) {
+   if (!ctx->reader_docs) {
+      ctx->reader_docs = Map.new(16);
+      ctx->reader_keys = List.new(8, sizeof(char *));
+   }
+   usize length = strlen(identity);
+   char *key = ctx->reader_docs && ctx->reader_keys ? Allocator.alloc(length + 1) : NULL;
+   if (!key) {
+      return false;
+   }
+   memcpy(key, identity, length + 1);
+   List.append(ctx->reader_keys, (object)key);
+   return Map.set(ctx->reader_docs, key, length, (addr)doc) == 0;
+}
+
+static void include_reader_forget(module_context ctx) {
+   if (ctx->reader_docs) {
+      Map.dispose(ctx->reader_docs);
+      ctx->reader_docs = NULL;
+   }
+   if (ctx->reader_keys) {
+      for (usize i = 0; i < List.size(ctx->reader_keys); i++) {
+         char *key = NULL;
+         List.get(ctx->reader_keys, i, (object *)&key);
+         Allocator.dispose(key);
+      }
+      List.dispose(ctx->reader_keys);
+      ctx->reader_keys = NULL;
+   }
 }
 
 static anvl_result include_load_child(module_context ctx, module_document parent,
@@ -734,6 +777,11 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    char include_name[INCLUDE_PATH_MAX];
    memcpy(include_name, inc->path.start + 1, path_len);
    include_name[path_len] = '\0';
+   // A NUL would cut the path a reader is given, and so the identity of the document: no such file.
+   if (ctx->reader && memchr(include_name, '\0', path_len)) {
+      err_code = ANVL_ERR_INCLUDE_FILE_NOT_FOUND;
+      goto error;
+   }
 
    // Resolve relative to the parent document's directory. A reader is given paths relative to the root (spec 6.9),
    // so with one a declaration in the root (the frame with none above it) is used as written.
@@ -794,7 +842,8 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    // A document already registered for this very file is a diamond: reuse it and discard the freshly
    // loaded duplicate. Identity is the file, never the bytes: another file with the same bytes is its
    // own document, and its relative includes resolve from its own directory (BR-2611-anvl-include-002).
-   module_document existing = Registry.find(ctx, child_dev, child_ino);
+   module_document existing = ctx->reader && !child_ino ? include_reader_find(ctx, resolved_id)
+                                                        : Registry.find(ctx, child_dev, child_ino);
    if (existing) {
       inc->resolved = existing;
       doc_dispose(child);
@@ -803,6 +852,11 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    res = mod_ctx_register_doc(ctx, child, resolved, &err_code);
    if (res != ANVL_RES_OK) {
       goto error_child;
+   }
+
+   if (ctx->reader && !child_ino && !include_reader_keep(ctx, resolved_id, child)) {
+      err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+      goto error;
    }
 
    // New document registered — count its source toward the module's body-parse
@@ -915,6 +969,7 @@ anvl_result mod_load_includes(module_context ctx, module_document root, usize *o
    anvl_result res = include_load_dependencies(ctx, root, root_id, root_dev, root_ino, NULL, stack, &total, &err_code);
 
    List.dispose(stack);
+   include_reader_forget(ctx);
 
    if (out_body_size_hint) {
       *out_body_size_hint = total;

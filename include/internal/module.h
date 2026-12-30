@@ -63,6 +63,8 @@ struct anvl_mod_ctx_t {
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
    anvil_include_reader reader; // anvil_load_options.reader: when set, the only way an include is reached (spec 6.9)
    void *reader_user;
+   map reader_docs;  // with a reader, while includes load: normalised reader path -> document (a path is its identity)
+   list reader_keys; // the keys of reader_docs, which the map does not copy
 };
 
 typedef enum {
