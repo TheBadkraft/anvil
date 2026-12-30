@@ -61,10 +61,6 @@ struct anvl_mod_ctx_t {
                          // notes/resolution-phase.md.
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
-   anvil_include_reader reader; // anvil_load_options.reader: when set, the only way an include is reached (spec 6.9)
-   void *reader_user;
-   map reader_docs;  // with a reader, while includes load: normalised reader path -> document (a path is its identity)
-   list reader_keys; // the keys of reader_docs, which the map does not copy
 };
 
 typedef enum {
@@ -449,6 +445,14 @@ anvl_result doc_scan_header(module_document, anvl_err_code *);
  */
 anvl_result mod_load_includes(module_context ctx, module_document root, usize *out_body_size_hint,
                               anvl_err_code *out_err_code);
+
+/**
+ * @brief mod_load_includes with the load's include reader (anvil_load_options.reader), NULL for the file system.
+ * The reader is not kept in the context: the context is allocated once per load, and its size moves where the load's
+ * later allocations fall, which speed is sensitive to. Keep struct anvl_mod_ctx_t from growing.
+ */
+anvl_result mod_load_includes_through(module_context ctx, module_document root, anvil_include_reader reader,
+                                      void *reader_user, usize *out_body_size_hint, anvl_err_code *out_err_code);
 
 /**
  * @brief Parse the document body into a list of statements.

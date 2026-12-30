@@ -520,14 +520,23 @@ void mod_ctx_dispose_arena(bump_allocator arena) {
 
 // The file identity (st_dev, st_ino) of a document still being loaded, chained through the recursion
 // on the C stack (BR-2611-anvl-include-001). ino 0 = no file (a buffer): no identity.
+// A load's include reader and what it has given, for the include pass only (on the stack of mod_load_includes_through).
+typedef struct include_reading {
+   anvil_include_reader reader; // when set, the only way an include is reached (spec 6.9)
+   void *user;
+   map docs;  // normalised reader path -> document: a path is its identity
+   list keys; // the keys of docs, which the map does not copy
+} include_reading;
+
 typedef struct include_file_frame {
    uint64_t dev, ino;
    const struct include_file_frame *up;
+   include_reading *reading; // NULL for the file system
 } include_file_frame;
 
 static anvl_result include_load_dependencies(module_context ctx, module_document doc,
                                              const char *identity, uint64_t dev, uint64_t ino,
-                                             const include_file_frame *up, list stack,
+                                             const include_file_frame *up, include_reading *reading, list stack,
                                              usize *out_size, anvl_err_code *out_err_code);
 
 static void include_resolve_dir(const char *path, char *out_dir, usize out_size) {
@@ -704,18 +713,18 @@ static void include_error_position(module_document parent, anvl_include inc, usi
 }
 
 // The child's source from the load's reader. A file the reader does not give is a file that is not found.
-static anvl_result include_read_child(module_context ctx, module_document child, const char *path,
+static anvl_result include_read_child(const include_reading *reading, module_document child, const char *path,
                                       anvl_err_code *out_err_code) {
    const char *bytes = NULL;
    char *owned = NULL; // the folder reader's file, taken without its handle's buffer: loads may share the handle
    size_t length = 0;
    struct anvl_file_id file = {0, 0}; // only the folder reader names the file; a caller's reader is known by its paths
    bool found;
-   if (ctx->reader == anvil_folder_reader_read) {
-      found = anvl_folder_load(ctx->reader_user, path, strlen(path), &owned, &length, &file);
+   if (reading->reader == anvil_folder_reader_read) {
+      found = anvl_folder_load(reading->user, path, strlen(path), &owned, &length, &file);
       bytes = owned;
    } else {
-      found = ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length);
+      found = reading->reader(reading->user, path, strlen(path), &bytes, &length);
    }
    if (!found || (!bytes && length)) { // no bytes for a length is no answer
       *out_err_code = ANVL_ERR_IO_FILE_NOT_FOUND;
@@ -732,39 +741,39 @@ static anvl_result include_read_child(module_context ctx, module_document child,
 }
 
 // With a reader a file is its path: the document already loaded for this normalised path, or NULL.
-static module_document include_reader_find(module_context ctx, const char *identity) {
+static module_document include_reader_find(const include_reading *reading, const char *identity) {
    addr found = 0;
-   return ctx->reader_docs && Map.get(ctx->reader_docs, identity, strlen(identity), &found) ? (module_document)found : NULL;
+   return reading->docs && Map.get(reading->docs, identity, strlen(identity), &found) ? (module_document)found : NULL;
 }
 
-static bool include_reader_keep(module_context ctx, const char *identity, module_document doc) {
-   if (!ctx->reader_docs) {
-      ctx->reader_docs = Map.new(16);
-      ctx->reader_keys = List.new(8, sizeof(char *));
+static bool include_reader_keep(include_reading *reading, const char *identity, module_document doc) {
+   if (!reading->docs) {
+      reading->docs = Map.new(16);
+      reading->keys = List.new(8, sizeof(char *));
    }
    usize length = strlen(identity);
-   char *key = ctx->reader_docs && ctx->reader_keys ? Allocator.alloc(length + 1) : NULL;
+   char *key = reading->docs && reading->keys ? Allocator.alloc(length + 1) : NULL;
    if (!key) {
       return false;
    }
    memcpy(key, identity, length + 1);
-   List.append(ctx->reader_keys, (object)key);
-   return Map.set(ctx->reader_docs, key, length, (addr)doc) == 0;
+   List.append(reading->keys, (object)key);
+   return Map.set(reading->docs, key, length, (addr)doc) == 0;
 }
 
-static void include_reader_forget(module_context ctx) {
-   if (ctx->reader_docs) {
-      Map.dispose(ctx->reader_docs);
-      ctx->reader_docs = NULL;
+static void include_reader_forget(include_reading *reading) {
+   if (reading->docs) {
+      Map.dispose(reading->docs);
+      reading->docs = NULL;
    }
-   if (ctx->reader_keys) {
-      for (usize i = 0; i < List.size(ctx->reader_keys); i++) {
+   if (reading->keys) {
+      for (usize i = 0; i < List.size(reading->keys); i++) {
          char *key = NULL;
-         List.get(ctx->reader_keys, i, (object *)&key);
+         List.get(reading->keys, i, (object *)&key);
          Allocator.dispose(key);
       }
-      List.dispose(ctx->reader_keys);
-      ctx->reader_keys = NULL;
+      List.dispose(reading->keys);
+      reading->keys = NULL;
    }
 }
 
@@ -773,6 +782,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
                                       usize *out_size,
                                       anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
+   include_reading *reading = files->reading;
    const char *child_path = NULL; // set when the failure is in the child document's own content
    usize path_len = Source.slice_length(inc->path);
    if (path_len < 2) {
@@ -792,7 +802,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    include_name[path_len] = '\0';
    // A NUL would cut the path a reader is given, and so the identity of the document: no such file.
    // An empty path is no file (spec 6.2): a reader is not asked for that either.
-   if (ctx->reader && (path_len == 0 || memchr(include_name, '\0', path_len))) {
+   if (reading && (path_len == 0 || memchr(include_name, '\0', path_len))) {
       err_code = ANVL_ERR_INCLUDE_FILE_NOT_FOUND;
       goto error;
    }
@@ -800,7 +810,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    // Resolve relative to the parent document's directory. A reader is given paths relative to the root (spec 6.9),
    // so with one a declaration in the root (the frame with none above it) is used as written.
    char resolved[INCLUDE_PATH_MAX];
-   if (include_name[0] == '/' || (ctx->reader && !files->up)) {
+   if (include_name[0] == '/' || (reading && !files->up)) {
       if (strlen(include_name) >= INCLUDE_PATH_MAX) {
          err_code = ANVL_ERR_INVALID_ARGUMENT;
          goto error;
@@ -833,7 +843,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
       goto error;
    }
 
-   anvl_result res = ctx->reader ? include_read_child(ctx, child, resolved, &err_code)
+   anvl_result res = reading ? include_read_child(reading, child, resolved, &err_code)
                                  : doc_load_source(child, ANVL_SOURCE_FROM_FILE, resolved, 0, &err_code);
    if (res != ANVL_RES_OK) {
       if (err_code == ANVL_ERR_IO_FILE_NOT_FOUND || err_code == ANVL_ERR_IO_FILE_READ ||
@@ -856,7 +866,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    // A document already registered for this very file is a diamond: reuse it and discard the freshly
    // loaded duplicate. Identity is the file, never the bytes: another file with the same bytes is its
    // own document, and its relative includes resolve from its own directory (BR-2611-anvl-include-002).
-   module_document existing = ctx->reader && !child_ino ? include_reader_find(ctx, resolved_id)
+   module_document existing = reading && !child_ino ? include_reader_find(reading, resolved_id)
                                                         : Registry.find(ctx, child_dev, child_ino);
    if (existing) {
       inc->resolved = existing;
@@ -868,7 +878,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
       goto error_child;
    }
 
-   if (ctx->reader && !child_ino && !include_reader_keep(ctx, resolved_id, child)) {
+   if (reading && !child_ino && !include_reader_keep(reading, resolved_id, child)) {
       err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       goto error;
    }
@@ -887,7 +897,7 @@ static anvl_result include_load_child(module_context ctx, module_document parent
 
    inc->resolved = child;
 
-   res = include_load_dependencies(ctx, child, resolved_id, child_dev, child_ino, files, stack, out_size,
+   res = include_load_dependencies(ctx, child, resolved_id, child_dev, child_ino, files, reading, stack, out_size,
                                   &err_code);
    if (res != ANVL_RES_OK) {
       goto error;
@@ -916,7 +926,7 @@ error:
 // `identity` is the normalised path of `doc`, owned by the caller for the duration of the call.
 static anvl_result include_load_dependencies(module_context ctx, module_document doc,
                                              const char *identity, uint64_t dev, uint64_t ino,
-                                             const include_file_frame *up, list stack,
+                                             const include_file_frame *up, include_reading *reading, list stack,
                                              usize *out_size, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
 
@@ -927,7 +937,7 @@ static anvl_result include_load_dependencies(module_context ctx, module_document
 
    // Push this document's normalised path onto the recursion stack for cycle detection.
    List.append(stack, (object)identity);
-   const include_file_frame frame = {dev, ino, up};
+   const include_file_frame frame = {dev, ino, up, reading};
 
    for (usize i = 0; i < List.size(doc->header->includes); i++) {
       anvl_include inc = NULL;
@@ -955,6 +965,11 @@ error:
 
 anvl_result mod_load_includes(module_context ctx, module_document root, usize *out_body_size_hint,
                               anvl_err_code *out_err_code) {
+   return mod_load_includes_through(ctx, root, NULL, NULL, out_body_size_hint, out_err_code);
+}
+
+anvl_result mod_load_includes_through(module_context ctx, module_document root, anvil_include_reader reader,
+                                      void *reader_user, usize *out_body_size_hint, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
 
    if (out_err_code) {
@@ -979,11 +994,13 @@ anvl_result mod_load_includes(module_context ctx, module_document root, usize *o
    uint64_t root_dev = root->file.dev, root_ino = root->file.ino;
    char root_buf[INCLUDE_PATH_MAX];
    // A reader is never given the root's path, so no path it is asked for names the root ("" is no normalised path).
-   const char *root_id = ctx->reader ? "" : include_normalize_path(root->filepath, root_buf, sizeof(root_buf));
-   anvl_result res = include_load_dependencies(ctx, root, root_id, root_dev, root_ino, NULL, stack, &total, &err_code);
+   include_reading reading = {.reader = reader, .user = reader_user};
+   const char *root_id = reader ? "" : include_normalize_path(root->filepath, root_buf, sizeof(root_buf));
+   anvl_result res = include_load_dependencies(ctx, root, root_id, root_dev, root_ino, NULL, reader ? &reading : NULL,
+                                               stack, &total, &err_code);
 
    List.dispose(stack);
-   include_reader_forget(ctx);
+   include_reader_forget(&reading);
 
    if (out_body_size_hint) {
       *out_body_size_hint = total;

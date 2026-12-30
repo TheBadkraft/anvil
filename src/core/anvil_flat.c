@@ -136,9 +136,11 @@ static anvil_document load_common(anvl_source_origin origin, const char *source,
                                      : ANVIL_INCLUDES_DEFAULT;
    ctx->refuse_includes = includes == ANVIL_INCLUDES_DEFAULT ? origin == ANVL_SOURCE_FROM_BUFFER
                                                              : includes != ANVIL_INCLUDES_FOLLOW;
+   anvil_include_reader reader = NULL;
+   void *reader_user = NULL;
    if (opts && opts->size >= offsetof(anvil_load_options, reader_user) + sizeof opts->reader_user) {
-      ctx->reader = opts->reader;
-      ctx->reader_user = opts->reader_user;
+      reader = opts->reader;
+      reader_user = opts->reader_user;
    }
 
    module_document doc = NULL;
@@ -191,7 +193,7 @@ static anvil_document load_common(anvl_source_origin origin, const char *source,
    }
 
    usize size_hint = 0;
-   if (ANVL_RES_OK != mod_load_includes(ctx, doc, &size_hint, &err_code)) {
+   if (ANVL_RES_OK != mod_load_includes_through(ctx, doc, reader, reader_user, &size_hint, &err_code)) {
       // Also covers a nested include's own header-scan failure (mod_load_includes scans each
       // child's header as it recurses) - the root document's own header was fine, so
       // ANVIL_ERR_INCLUDE ("something went wrong resolving the include graph") is the more
