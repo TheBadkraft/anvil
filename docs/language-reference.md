@@ -521,8 +521,10 @@ not. Memory text that follows includes resolves a relative path against the work
 fragment holds no include. The rules are in section 6.8 of the ANVL Language Specification.
 
 ```c
-anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW}; // text you trust
-anvil_document doc = anvil_load_buffer_ex(text, length, &opts);
+const char *text = "x := 1;"; // text you trust
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW};
+anvil_document doc = anvil_load_buffer_ex(text, strlen(text), &opts);
+anvil_dispose(doc);
 ```
 
 **Include readers.** A caller can give one load its own way to included files: `anvil_load_options.reader`, a function
@@ -536,7 +538,8 @@ allow them. To a reader of your own a document's identity is its path with `.` a
 
 **The folder reader** comes with the library: the files under one folder and nothing else. It refuses an absolute path,
 a `..` that leads above the folder, a symbolic link that leads outside it, and anything that is not a regular file, all
-as 4204. A file reached by two spellings is one document. One handle may serve concurrent loads. POSIX only.
+as 4204. A hard link inside the folder to a file outside it cannot be told apart by its path and is served; keep the folder
+free of hard links where that matters. A file reached by two spellings is one document. One handle may serve concurrent loads. POSIX only.
 
 <!-- example: fragment uses a folder and a file that are not part of the example -->
 ```c

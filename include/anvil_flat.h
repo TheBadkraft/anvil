@@ -93,6 +93,9 @@ anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anv
  * outside the folder (links are followed first, then checked); anything but a regular file (a directory, a FIFO, a
  * device). A file reached by two spellings is one document, as from the file system.
  *
+ * A hard link inside the folder to a file outside it cannot be told from any other file of the folder by its path, and is
+ * served. A host that needs that guarantee keeps the folder free of hard links.
+ *
  * One folder handle may serve concurrent loads that install it as above. POSIX only.
  * @param folder The folder; resolved once, here.
  * @return The handle, or NULL when `folder` is NULL, is not a directory that can be opened, or memory ran out (and
