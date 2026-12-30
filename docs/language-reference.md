@@ -525,6 +525,28 @@ anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLO
 anvil_document doc = anvil_load_buffer_ex(text, length, &opts);
 ```
 
+**Include readers.** A caller can give one load its own way to included files: `anvil_load_options.reader`, a function
+`bool (*)(void *user, const char *path, size_t path_length, const char **bytes, size_t *length)`, and `reader_user`,
+passed back to it. The reader is then the only way the load reaches a file. It is given paths relative to the root
+document (as written in the root; joined by the include rule in an included document; a path that starts with `/` as
+written), never the root's own path, and answers with the bytes or `false` for no such file. The library copies the
+bytes; they need to stay valid only until the reader's next call or the end of the load. A path the reader refuses is
+reported as a missing file is (4204). The reader is never called while includes are refused, and giving one does not
+allow them. To a reader of your own a document's identity is its path with `.` and `..` collapsed.
+
+**The folder reader** comes with the library: the files under one folder and nothing else. It refuses an absolute path,
+a `..` that leads above the folder, a symbolic link that leads outside it, and anything that is not a regular file, all
+as 4204. A file reached by two spellings is one document. One handle may serve concurrent loads. POSIX only.
+
+<!-- example: fragment uses a folder and a file that are not part of the example -->
+```c
+anvil_folder_reader folder = anvil_folder_reader_new("config");
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW,
+                           .reader = anvil_folder_reader_read, .reader_user = folder};
+anvil_document doc = anvil_load_buffer_ex(text, length, &opts);
+anvil_folder_reader_dispose(folder);
+```
+
 **The shebang comes first.** When a document has a shebang, it is the first thing in the file; only white space may
 precede it. A comment before it is 2005, the same as a statement before it (message: "Shebang must come first; put
 comments after it"). Header comments (a licence, a copyright line, an author, a date, a description) go after the shebang:

@@ -159,6 +159,10 @@ typedef enum anvil_include_mode {
  * `*out_length` is 0. The library copies the bytes and never frees them: they stay the reader's, and need to stay valid
  * only until the reader's next call or the end of the load, whichever comes first. `path` is valid only during the call.
  * The reader is called on the loading thread; loads on several threads that share one `user` call it concurrently.
+ *
+ * A caller's reader's documents are identified by their path with `.` and `..` segments and repeated slashes
+ * collapsed, so two spellings of one path are one document; the reader is asked at each declaration. The folder
+ * reader's documents are identified by their file, as those from the file system are.
  */
 typedef bool (*anvil_include_reader)(void *user, const char *path, size_t path_length, const char **out_bytes,
                                      size_t *out_length);

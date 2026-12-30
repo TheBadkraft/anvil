@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An include reader per load, and a folder reader (FR-2612-anvl-load-001).** `anvil_load_options` gains `reader` and `reader_user`, appended after `includes`: the reader is then the only way the load reaches an included file, is given paths relative to the root document and answers with bytes or not-found (`anvil_include_reader`). It is never called while includes are refused.
+  `anvil_folder_reader_new` / `_read` / `_dispose` (also in the `Anvil` vtable) read the files of one folder and refuse, as a missing file (4204), absolute paths, `..` above the folder, symbolic links that lead outside it and anything but a regular file. POSIX only; a Windows folder reader is not written.
+  `anvil-dump` gains `--include-folder <dir>` and the corpus `cases/include-reader/`. Part of the same ABI level (5) as the include default below.
+
 ### Changed
 
 - **BREAKING: text loaded from memory refuses includes by default (BR-2612-anvl-load-003; owner 2026-12-29).** `anvil_load_buffer` and `anvil_load_buffer_ex` with no choice now fail an `include` with `ANVL_ERR_INCLUDE_REFUSED` (4207) at the word, without opening or looking up a file; a schema or type registry loaded from text goes through them. Loads by path (`anvil_load`, `anvil_load_ex`) still follow. A caller that relies on includes in memory text passes `anvil_load_options.includes = ANVIL_INCLUDES_FOLLOW`.
