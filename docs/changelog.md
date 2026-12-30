@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v0.15.0-rc] — (2026-12-30)
+
+"Lockdown", the security release. Tooling for this cut: `scripts/release/check-v015.sh` (the new behaviour, run against the packaged core), and the core grammar probe now asks its include-not-found question through a path load, because text in memory refuses includes (TASK-2612-anvl-release-001).
+
 ### Security
 
 - **Many attributes on one statement, module header or built member no longer take quadratic time (BR-2612-anvl-parser-007).** Each new key was compared with every earlier one: 80,000 attributes took 16 s to load, and the builder had the same scan for member and module attributes. Past a small number of keys both now look keys up in a hashed set. 4013 and the builder's duplicate-attribute error are still reported at the first repeat; no API or ABI change.
