@@ -78,8 +78,10 @@ typedef struct {
 struct sc_map_s {
    map_slot *buckets;
    usize count; // Number of occupied slots (excludes tombstones)
-   usize capacity;
-   bool keyed; // entries are placed by anvl_keyed_hash: an insert needed more than ANVL_PROBE_LIMIT probes under FNV-1a
+   // keyed shares the capacity word, so the struct keeps its size: 8 more bytes shifted the heap layout enough to
+   // make glibc fault 40% more pages in a process loading large documents (BR-2612-anvl-core-001).
+   usize capacity : sizeof(usize) * 8 - 1;
+   usize keyed : 1; // entries are placed by anvl_keyed_hash: an insert needed more than ANVL_PROBE_LIMIT probes under FNV-1a
 };
 
 // Sparse iterator operations for Map
