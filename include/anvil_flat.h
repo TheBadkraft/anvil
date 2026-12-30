@@ -45,8 +45,8 @@ extern "C" {
  * whether the document actually loaded cleanly. Returns NULL only when the
  * handle itself could not be allocated.
  *
- * Security: include declarations in the file are followed, and can name any file the process can read. For a file you do
- * not trust, use anvil_load_ex with anvil_load_options.refuse_includes set.
+ * Security: a load by path follows include declarations, and they can name any file the process can read. For a file you do
+ * not trust, use anvil_load_ex with anvil_load_options.includes set to ANVIL_INCLUDES_REFUSE.
  */
 anvil_document anvil_load(const char *filepath);
 
@@ -60,8 +60,10 @@ anvil_document anvil_load(const char *filepath);
  * category (check anvil_has_errors()/anvil_get_error()), NULL only if the
  * handle itself could not be allocated.
  *
- * Security: include declarations in the text are followed, and can name any file the process can read. For text you do
- * not trust, use anvil_load_buffer_ex with anvil_load_options.refuse_includes set.
+ * Includes are refused: a load of text from memory fails with ANVL_ERR_INCLUDE_REFUSED (4207) at the word `include`,
+ * and no file is opened or looked up. For text you trust, ask with anvil_load_buffer_ex and
+ * anvil_load_options.includes set to ANVIL_INCLUDES_FOLLOW; an include path can name any file the process can read, and
+ * a relative one is resolved against the working directory. (ANVL Language Specification, section 6.8.)
  */
 anvil_document anvil_load_buffer(const char *source, size_t length);
 
@@ -136,8 +138,8 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 4
-#define ANVL_ABI_LEVEL_MIN 1
+#define ANVL_ABI_LEVEL 5
+#define ANVL_ABI_LEVEL_MIN 5
 
 /**
  * @brief The public-ABI level of this core (FR-2612-anvl-api-006).

@@ -146,8 +146,9 @@ typedef enum anvil_include_mode {
 
 /**
  * @brief Options for anvil_load_ex and anvil_load_buffer_ex. A zero-initialised struct (with `size` set) loads exactly as
- * anvil_load does. `size` is the caller's sizeof, so the struct can grow at the end without breaking compiled callers:
- * members beyond `size` read as their defaults.
+ * the plain entry point does: anvil_load for a path, anvil_load_buffer for text in memory. `size` is the caller's
+ * sizeof, so the struct can grow at the end without breaking compiled callers: members beyond `size` read as their
+ * defaults.
  */
 typedef struct anvil_load_options {
    size_t size; // sizeof(anvil_load_options) as the caller compiled it
