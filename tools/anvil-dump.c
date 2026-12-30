@@ -4,12 +4,15 @@
  * conformance/FORMAT.md (version 1).                                      *
  *                                                                         *
  *   anvil-dump [--fragment] [--identity] [--max-expanded N]               *
- *              [--failed-document] <file | ->                             *
+ *              [--allow-includes | --refuse-includes] [--from-memory]     *
+ *              [--absolute-root] [--failed-document] <file | ->           *
  *   anvil-dump --positions [--fragment] <file | ->                        *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
  * A file is loaded with anvil_load (so includes resolve, and the file     *
- * extension is a dialect hint); "-" reads stdin and loads it as a buffer. *
+ * extension is a dialect hint); "-" reads stdin and loads it as a buffer, *
+ * as --from-memory does with a file. Text loaded as a buffer refuses       *
+ * includes unless --allow-includes is given (spec 6.8).                    *
  * --fragment parses the input as a standalone value expression.           *
  * --max-expanded N loads a document with the expansion budget N           *
  * (anvil_load_options.max_expanded_nodes) and prints a `limit` record.     *
@@ -51,6 +54,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define DUMP_FORMAT_VERSION 2
 
@@ -610,8 +614,27 @@ static char *read_all(FILE *f, size_t *len) {
 static bool g_limit_set;
 static uint64_t g_max_expanded;
 
-// The load option (--refuse-includes): anvil_load_options.refuse_includes. When given, a `refuse-includes` record announces it.
+// The load option anvil_load_options.includes: --allow-includes or --refuse-includes, and neither is the default of the
+// entry point. --from-memory loads the file bytes with anvil_load_buffer_ex, as text with no path (stdin does the same).
+// --absolute-root makes the path absolute before loading. Each given switch is announced by a record of its name.
 static bool g_refuse_includes;
+static bool g_allow_includes;
+static bool g_from_memory;
+static bool g_absolute_root;
+
+// `path` under the working directory when it is relative, as --absolute-root loads it; NULL on failure. Caller frees.
+static char *absolute_path(const char *path) {
+   if (path[0] == '/') {
+      return strdup(path);
+   }
+   char *cwd = getcwd(NULL, 0);
+   char *full = cwd ? malloc(strlen(cwd) + strlen(path) + 2) : NULL;
+   if (full) {
+      sprintf(full, "%s/%s", cwd, path);
+   }
+   free(cwd);
+   return full;
+}
 
 // The document records: the root, then every document its includes resolved to.
 static void dump_tree(module_document root) {
@@ -644,21 +667,31 @@ static int dump_one(const char *path, bool fragment) {
       return 2;
    }
 
+   bool memory = from_stdin || (g_from_memory && f);
+   char *full = g_absolute_root && !from_stdin ? absolute_path(path) : NULL;
+   if (g_absolute_root && !from_stdin && !full) {
+      free(bytes);
+      return 2;
+   }
+   const char *load_path = full ? full : path;
    anvil_document doc;
    if (fragment) {
       doc = anvil_parse_value_fragment(bytes, len);
-   } else if (g_limit_set || g_refuse_includes) {
+   } else if (g_limit_set || g_refuse_includes || g_allow_includes) {
       anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_limit_set ? g_max_expanded : 0,
-                                 .includes = g_refuse_includes ? ANVIL_INCLUDES_REFUSE : ANVIL_INCLUDES_DEFAULT};
-      doc = from_stdin ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(path, &opts);
-   } else if (from_stdin) {
+                                 .includes = g_refuse_includes  ? ANVIL_INCLUDES_REFUSE
+                                             : g_allow_includes ? ANVIL_INCLUDES_FOLLOW
+                                                                : ANVIL_INCLUDES_DEFAULT};
+      doc = memory ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(load_path, &opts);
+   } else if (memory) {
       doc = anvil_load_buffer(bytes, len);
    } else {
-      doc = anvil_load(path); // an unreadable file is a native I/O error, which the dump reports
+      doc = anvil_load(load_path); // an unreadable file is a native I/O error, which the dump reports
    }
    if (!doc) {
       fputs("anvil-dump: native returned no handle\n", stderr);
       free(bytes);
+      free(full);
       return 2;
    }
 
@@ -671,8 +704,17 @@ static int dump_one(const char *path, bool fragment) {
    if (g_limit_set) {
       printf("limit max-expanded=%llu\n", (unsigned long long)g_max_expanded);
    }
+   if (g_from_memory) {
+      puts("from-memory");
+   }
    if (g_refuse_includes) {
       puts("refuse-includes");
+   }
+   if (g_allow_includes) {
+      puts("allow-includes");
+   }
+   if (g_absolute_root) {
+      puts("absolute-root");
    }
    if (g_identity) {
       identity_reset();
@@ -699,6 +741,7 @@ static int dump_one(const char *path, bool fragment) {
 
    anvil_dispose(doc);
    free(bytes);
+   free(full);
    identity_reset();
    return 0;
 }
@@ -738,6 +781,12 @@ int main(int argc, char **argv) {
          }
       } else if (strcmp(argv[i], "--refuse-includes") == 0) {
          g_refuse_includes = true;
+      } else if (strcmp(argv[i], "--allow-includes") == 0) {
+         g_allow_includes = true;
+      } else if (strcmp(argv[i], "--from-memory") == 0) {
+         g_from_memory = true;
+      } else if (strcmp(argv[i], "--absolute-root") == 0) {
+         g_absolute_root = true;
       } else if (strcmp(argv[i], "--failed-document") == 0) {
          g_failed_document = true;
       } else if (strcmp(argv[i], "--emit-dir") == 0 && i + 1 < argc && !emit_dir) {
@@ -750,6 +799,19 @@ int main(int argc, char **argv) {
          path = NULL;
          break;
       }
+   }
+   bool load_switch = g_refuse_includes || g_allow_includes || g_from_memory || g_absolute_root;
+   if (g_refuse_includes && g_allow_includes) {
+      fputs("anvil-dump: --allow-includes and --refuse-includes cannot be combined\n", stderr);
+      return 2;
+   }
+   if (g_absolute_root && (g_from_memory || (path && strcmp(path, "-") == 0))) {
+      fputs("anvil-dump: --absolute-root applies to a load by path\n", stderr);
+      return 2;
+   }
+   if (load_switch && (fragment || batch || positions || writer_script || writer_output || builder_script || schema_script)) {
+      fputs("anvil-dump: --allow-includes, --refuse-includes, --from-memory and --absolute-root apply to a document load only\n", stderr);
+      return 2;
    }
    if (batch) {
       // Many inputs in one process (for the fuzz harness): paths one per line on stdin; each dump is
@@ -777,17 +839,13 @@ int main(int argc, char **argv) {
       free(line);
       return rc;
    }
-   if (positions && (g_identity || g_limit_set || g_refuse_includes || g_failed_document || batch || writer_script || writer_output ||
+   if (positions && (g_identity || g_limit_set || g_failed_document || batch || writer_script || writer_output ||
                      builder_script || schema_script || emit_dir)) {
       fputs("anvil-dump: --positions combines only with --fragment\n", stderr);
       return 2;
    }
    if (g_limit_set && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
       fputs("anvil-dump: --max-expanded applies to a document load only\n", stderr);
-      return 2;
-   }
-   if (g_refuse_includes && (fragment || batch || writer_script || writer_output || builder_script || schema_script)) {
-      fputs("anvil-dump: --refuse-includes applies to a document load only\n", stderr);
       return 2;
    }
    if (g_failed_document && (fragment || writer_script || writer_output || builder_script || schema_script)) {
@@ -799,7 +857,7 @@ int main(int argc, char **argv) {
    }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--refuse-includes] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--allow-includes | --refuse-includes]\n                  [--from-memory] [--absolute-root] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --positions [--fragment] <file | ->\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
