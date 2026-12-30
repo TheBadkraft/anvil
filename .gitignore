@@ -93,3 +93,6 @@ __pycache__/
 !conformance/drift-tables.txt
 !conformance/parity-ledger.txt
 !conformance/*-roundtrip-known.txt
+
+# .NET release-probe build output (dotnet build of scripts/release/probes/probe-net)
+scripts/release/probes/*/obj/
