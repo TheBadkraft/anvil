@@ -348,6 +348,28 @@ static void test_ir11_a_reader_may_load(void) {
    anvil_dispose(d);
 }
 
+// Gives the same document for every path, except that the one it is asked "outer.anvl" for includes nothing by name.
+static bool any_read(void *user, const char *path, size_t path_length, const char **out_bytes, size_t *out_length) {
+   (void)path_length;
+   (*(int *)user)++;
+   *out_bytes = strcmp(path, "outer.anvl") == 0 ? "\n  include \"\";" : "y := 2;\n";
+   *out_length = strlen(*out_bytes);
+   return true;
+}
+
+static void test_ir12_an_empty_path_is_not_asked(void) {
+   int calls = 0;
+   anvil_load_options o = {.size = sizeof o, .includes = ANVIL_INCLUDES_FOLLOW, .reader = any_read, .reader_user = &calls};
+   expect_error(memory("include \"\";", &o), "4204 1:1 ", "IR12: from memory");
+   put("main.anvl", "include \"\";\n");
+   o.includes = ANVIL_INCLUDES_DEFAULT;
+   expect_error(anvil_load_ex(in_dir("main.anvl"), &o), "4204 1:1 ", "IR12: by path");
+   TestBit.is_equal_int(0, calls, "IR12: the reader is never asked for it");
+   o.includes = ANVIL_INCLUDES_FOLLOW;
+   expect_error(memory("include \"outer.anvl\";", &o), "4204 2:3 outer.anvl", "IR12: in an included document");
+   TestBit.is_equal_int(1, calls, "IR12: asked for the document that holds it, only");
+}
+
 /* ---- the folder reader ----------------------------------------------------- *
  * lib/ is the folder; out.anvl and lib2/ stand beside it.                      */
 static anvil_document from_folder(anvil_folder_reader folder, const char *include) {
@@ -522,6 +544,35 @@ static void test_fr07_one_folder_for_many_loads(void) {
    anvil_folder_reader_dispose(g_shared);
 }
 
+// The folder "/" holds every file: a path is read below it, and the separator is not doubled.
+static void reads_from_the_root(const char *folder_name, const char *below, const char *what) {
+   anvil_folder_reader folder = anvil_folder_reader_new(folder_name);
+   TestBit.is_not_null(folder, what);
+   const char *bytes = NULL;
+   size_t length = 0;
+   TestBit.is_true(anvil_folder_reader_read(folder, below, strlen(below), &bytes, &length) && length == 8, what);
+   anvil_document d = from_folder(folder, below);
+   TestBit.is_equal_int(2, number(d, "y"), what);
+   anvil_dispose(d);
+   anvil_folder_reader_dispose(folder);
+}
+
+static void test_fr08_the_folder_may_be_the_root_of_the_file_system(void) {
+   char below[512];
+   snprintf(below, sizeof below, "%s", in_dir("lib/a.anvl") + 1); // without the leading slash
+   reads_from_the_root("/", below, "FR08: the folder /");
+   TestBit.is_equal_int(0, chdir("/"), "FR08: chdir");
+   reads_from_the_root(".", below, "FR08: . with / as the working directory");
+   (void)!chdir(g_home);
+   char climbing[600];
+   snprintf(climbing, sizeof climbing, "tmp/../%s", below);
+   reads_from_the_root("/", climbing, "FR08: .. back to /");
+   anvil_folder_reader folder = anvil_folder_reader_new("/");
+   folder_refuses(folder, "../etc/hostname");
+   folder_refuses(folder, "tmp/../..");
+   anvil_folder_reader_dispose(folder);
+}
+
 /* ---- anvil-dump ------------------------------------------------------------ */
 static int dump(const char *args, char *out, size_t cap) {
    static int built;
@@ -576,6 +627,7 @@ int main(void) {
    TestBit.run_ex("IR09_odd_answers_and_paths", NULL, test_ir09_odd_answers_and_paths, th);
    TestBit.run_ex("IR10_the_size_gates_the_reader", NULL, test_ir10_the_size_gates_the_reader, th);
    TestBit.run_ex("IR11_a_reader_may_load", NULL, test_ir11_a_reader_may_load, th);
+   TestBit.run_ex("IR12_an_empty_path_is_not_asked", NULL, test_ir12_an_empty_path_is_not_asked, th);
    TestBit.run_ex("FR01_new_and_dispose", NULL, test_fr01_new_and_dispose, th);
    TestBit.run_ex("FR02_reads_inside_the_folder", NULL, test_fr02_reads_inside_the_folder, th);
    TestBit.run_ex("FR03_refuses_what_leaves_the_folder", NULL, test_fr03_refuses_what_leaves_the_folder, th);
@@ -583,6 +635,8 @@ int main(void) {
    TestBit.run_ex("FR05_identity_is_the_file", NULL, test_fr05_identity_is_the_file, th);
    TestBit.run_ex("FR06_the_function_itself", NULL, test_fr06_the_function_itself, th);
    TestBit.run_ex("FR07_one_folder_for_many_loads", NULL, test_fr07_one_folder_for_many_loads, th);
+   TestBit.run_ex("FR08_the_folder_may_be_the_root_of_the_file_system", NULL,
+                  test_fr08_the_folder_may_be_the_root_of_the_file_system, th);
    TestBit.run_ex("DS01_include_folder", NULL, test_ds01_include_folder, th);
 
    char cmd[128];
