@@ -172,9 +172,6 @@ static void parser_set_error_at(anvl_source, anvl_err_code, usize line, usize co
 /* ----------------------------------------------------------------- *
  * Grammar-consistency helpers (BR-2610-anvl-parser-005)
  * ----------------------------------------------------------------- */
-static bool name_equals(const char *a, usize an, const char *b, usize bn) {
-   return an == bn && memcmp(a, b, an) == 0;
-}
 // The first (up to) 8 bytes of a name as one word. `limit` is the end of the buffer the name is in:
 // a name that ends within 8 bytes of it is gathered a byte at a time instead of read past the end.
 static uint64_t name_word(const char *p, usize n, const char *limit) {
@@ -240,6 +237,14 @@ static bool name_set_rebuild(name_set *set, usize cap, bool keyed) {
    set->cap = cap;
    set->keyed = keyed;
    return true;
+}
+// `small` is left as it is: only its first `count` entries are ever read.
+static void name_set_init(name_set *set) {
+   set->count = 0;
+   set->seen = 0;
+   set->table = NULL;
+   set->cap = 0;
+   set->keyed = false;
 }
 static void name_set_dispose(name_set *set) {
    if (set->table) {
@@ -787,7 +792,15 @@ static void dispose_attribute_list(list attrs) {
 // fresh list per statement rather than appending into a pre-existing document-level one. No
 // trailing comma before ']' — matches header_scan_attributes's own behavior, not a separate
 // design choice.
+static bool parse_attribute_list_body(anvl_source, list *, name_set *);
 static bool parse_attribute_list(anvl_source src, list *out_attributes) {
+   name_set keys; // the keys of this block: a repeat is 4013, found without scanning the list
+   name_set_init(&keys);
+   bool ok = parse_attribute_list_body(src, out_attributes, &keys);
+   name_set_dispose(&keys);
+   return ok;
+}
+static bool parse_attribute_list_body(anvl_source src, list *out_attributes, name_set *keys) {
    Source.consume(src, 2); // "@["
    Source.skip_whitespace_and_comments(src);
 
@@ -831,15 +844,16 @@ static bool parse_attribute_list(anvl_source src, list *out_attributes) {
       }
 
       // a key repeated within the block (4013), reported at the repeat
-      for (usize i = 0, n = List.size(attrs); i < n; i++) {
-         anvl_attribute prev = NULL;
-         List.get(attrs, i, (object *)&prev);
-         if (prev && name_equals(prev->key.start, (usize)(prev->key.end - prev->key.start), key_start,
-                                 (usize)(key_end - key_start))) {
-            parser_set_error_at(src, ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY, key_line, key_col);
-            dispose_attribute_list(attrs);
-            return false;
-         }
+      bool duplicate = false;
+      if (!name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
+         parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
+         dispose_attribute_list(attrs);
+         return false;
+      }
+      if (duplicate) {
+         parser_set_error_at(src, ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY, key_line, key_col);
+         dispose_attribute_list(attrs);
+         return false;
       }
 
       anvl_attribute attr = Allocator.alloc(sizeof(anvl_attribute_t));
@@ -967,11 +981,7 @@ static bool parse_statement_list_body(anvl_source src, list *out_statements) {
 
    // the names this body has declared so far: a repeated one is 4001, at the repeat
    name_set names;
-   names.count = 0;
-   names.seen = 0;
-   names.table = NULL;
-   names.cap = 0;
-   names.keyed = false;
+   name_set_init(&names);
 
    while (!Source.is_eof(src) && Source.peek(src) != ANVL_TOK_RBRACE) {
       anvl_statement stmt = NULL;
