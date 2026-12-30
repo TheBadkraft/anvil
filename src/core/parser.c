@@ -178,10 +178,10 @@ static usize name_hash(const name_ref *r) {
 typedef enum { NAME_ADDED, NAME_FOUND, NAME_FAR } name_insert;
 // Inserts into the table (which has room: load factor stays under one half). NAME_FOUND and NAME_FAR leave
 // it unchanged; NAME_FAR: the name would land beyond ANVL_PROBE_LIMIT in a table that is not keyed.
-static name_insert name_table_insert(name_ref *table, usize cap, name_ref ref, bool keyed) {
+static name_insert name_table_probe(name_ref *table, usize cap, usize i, name_ref ref, bool keyed) {
    usize mask = cap - 1;
-   usize i = (keyed ? (usize)anvl_keyed_hash(ref.p, ref.n) : name_hash(&ref)) & mask;
-   for (usize probe = 0; keyed || probe <= ANVL_PROBE_LIMIT; probe++, i = (i + 1) & mask) {
+   // a keyed table has an empty slot somewhere (it is at most half full); an unkeyed one is held to the limit
+   for (usize left = keyed ? cap : ANVL_PROBE_LIMIT + 1; left > 0; left--, i = (i + 1) & mask) {
       if (!table[i].p) {
          table[i] = ref;
          return NAME_ADDED;
@@ -191,6 +191,15 @@ static name_insert name_table_insert(name_ref *table, usize cap, name_ref ref, b
       }
    }
    return NAME_FAR;
+}
+// The common case, an empty home slot, stays in the caller.
+static inline name_insert name_table_insert(name_ref *table, usize cap, name_ref ref, bool keyed) {
+   usize i = (keyed ? (usize)anvl_keyed_hash(ref.p, ref.n) : name_hash(&ref)) & (cap - 1);
+   if (!table[i].p) {
+      table[i] = ref;
+      return NAME_ADDED;
+   }
+   return name_table_probe(table, cap, i, ref, keyed);
 }
 // Places the set's names (from its table, else from its small array) in a new table of `cap` slots,
 // switching to the keyed hash if name_hash would put one beyond the limit. False: out of memory, the set
@@ -233,7 +242,7 @@ void anvl_name_set_dispose(name_set *set) {
 }
 // Records a name. *duplicate is set when the set already held it. False only when the table
 // could not be allocated (out of memory).
-bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
+static inline bool name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
    usize n = (usize)(name.end - name.start);
    name_ref ref = {name.start, n, name_word(name.start, n, limit)};
    *duplicate = false;
@@ -273,6 +282,9 @@ bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *
       set->count++;
    }
    return true;
+}
+bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
+   return name_set_add(set, name, limit, duplicate);
 }
 // True if the text up to the first non-blank character after the cursor's `,` is `}`: the comma
 // is the last thing in its object body. Looks only past spaces, tabs and line breaks.
@@ -824,7 +836,7 @@ static bool parse_attribute_list_body(anvl_source src, list *out_attributes, nam
 
       // a key repeated within the block (4013), reported at the repeat
       bool duplicate = false;
-      if (!anvl_name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
+      if (!name_set_add(keys, key_slice, (const char *)src->buffer.bucket + src->length, &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          dispose_attribute_list(attrs);
          return false;
@@ -1006,7 +1018,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
    }
    if (names) {
       bool duplicate = false;
-      if (!anvl_name_set_add(names, (*out_stmt)->name, (const char *)src->buffer.bucket + src->length,
+      if (!name_set_add(names, (*out_stmt)->name, (const char *)src->buffer.bucket + src->length,
                         &duplicate)) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
          return false;
