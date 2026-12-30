@@ -428,7 +428,8 @@ anvl_result mod_ctx_register_doc(module_context ctx, module_document doc, const 
       }
       doc->filepath = String.copy((string)filepath);
       if (!doc->filepath) {
-         err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+         // String.copy gives nothing for an empty string too: that is a bad path, not a failed allocation
+         err_code = *filepath ? ANVL_ERR_MEMORY_ALLOC_FAILED : ANVL_ERR_INVALID_ARGUMENT;
          goto error;
       }
    }
@@ -790,7 +791,8 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    memcpy(include_name, inc->path.start + 1, path_len);
    include_name[path_len] = '\0';
    // A NUL would cut the path a reader is given, and so the identity of the document: no such file.
-   if (ctx->reader && memchr(include_name, '\0', path_len)) {
+   // An empty path is no file (spec 6.2): a reader is not asked for that either.
+   if (ctx->reader && (path_len == 0 || memchr(include_name, '\0', path_len))) {
       err_code = ANVL_ERR_INCLUDE_FILE_NOT_FOUND;
       goto error;
    }

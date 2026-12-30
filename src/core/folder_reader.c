@@ -87,6 +87,7 @@ static bool folder_walk(const char *root, const char *path, char *at) {
          slash[slash == at ? 1 : 0] = '\0';
       } else if (n != 0 && !(n == 1 && p[0] == '.')) {
          size_t len = strlen(at);
+         len -= at[len - 1] == '/'; // the folder "/" ends in the separator already
          if (len + 1 + n >= PATH_MAX) {
             return false;
          }
