@@ -2,12 +2,13 @@
  * Copyright (c) 2026 Quantum Override. All rights reserved.              *
  * SPDX-License-Identifier: Apache-2.0                                    *
  * ---------------------------------------------------------------------- *
- * test_dup_flood.c - BR-2612-anvl-parser-006: the duplicate checks of    *
- * the parser must stay linear for names that share their first 8 bytes   *
- * and their length. The growth cases compare CPU time against a control  *
+ * test_dup_flood.c - BR-2612-anvl-parser-006/007: the duplicate checks of*
+ * object members (4001) and attribute keys (4013, and the builder's)     *
+ * must stay linear. The growth cases compare CPU time against a control  *
  * of the same size in the same run, so a loaded machine scales both.     *
  * ********************************************************************** */
 
+#include "anvil_builder.h"
 #include "anvil_flat.h"
 #include "errors.h"
 #include "testbit.h"
@@ -140,8 +141,175 @@ static void test_mf02_members_block(void) {
    member_positions("x {\n", "block form, first repeat");
 }
 
+/* ---------------------------------------------------------------------- *
+ * AK01/AK02 - attribute keys (4013), BR-2612-anvl-parser-007
+ * ---------------------------------------------------------------------- */
+// `open`, then one key a line: keys [from, from + n), each followed by a comma except the last.
+static void add_keys(text *t, size_t from, size_t n) {
+   for (size_t i = from; i < from + n; i++) {
+      char name[32], line[48];
+      name_of(name, true, i);
+      snprintf(line, sizeof line, "%s%s\n", name, i + 1 < from + n ? "," : "");
+      add(t, line);
+   }
+}
+
+// The control for `n` attributes: the same keys, 8 to a statement.
+static text spread_attributes(size_t n) {
+   text t = {0};
+   add(&t, "#!aml\n");
+   for (size_t i = 0; i < n; i += 8) {
+      char line[32];
+      snprintf(line, sizeof line, "s%zu @[\n", i);
+      add(&t, line);
+      add_keys(&t, i, 8);
+      add(&t, "] := 1;\n");
+   }
+   return t;
+}
+
+static void attribute_growth(const char *open, const char *close, const char *msg) {
+   static const size_t sizes[] = {10000, 40000, 80000};
+   for (size_t s = 0; s < 3; s++) {
+      text flood = {0}, control = spread_attributes(sizes[s]);
+      add(&flood, "#!aml\n");
+      add(&flood, open);
+      add_keys(&flood, 0, sizes[s]);
+      add(&flood, close);
+      double tc = time_load(&control, msg);
+      double tf = time_load(&flood, msg);
+      bool ok = expect_linear(tf, tc, 0.4, sizes[s], msg);
+      free(flood.p);
+      free(control.p);
+      if (!ok) {
+         break;
+      }
+   }
+}
+
+// A repeat after `before` keys, of the first or the last of them, is 4013 at the first repeat.
+static void attribute_positions(const char *open, const char *split, const char *close, const char *msg) {
+   static const size_t befores[] = {1, 2, 15, 16, 17, 18, 63, 64, 65, 66, 100, 1000};
+   for (size_t b = 0; b < sizeof befores / sizeof *befores; b++) {
+      for (int last = 0; last < 2; last++) {
+         size_t n = befores[b];
+         char name[32], line[64];
+         name_of(name, true, last ? n - 1 : 0);
+         text t = {0};
+         add(&t, "#!aml\n");
+         add(&t, open);
+         add_keys(&t, 0, n);
+         add(&t, split);
+         snprintf(line, sizeof line, "  %s,\n", name);
+         add(&t, line);
+         add(&t, line); // a second repeat: the first is the one reported
+         add(&t, "z\n");
+         add(&t, close);
+         // line 1 is the shebang, line 2 opens the block, keys follow from line 3; `split` is one line
+         expect_error(&t, ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY, n + 4, 3, msg);
+         free(t.p);
+      }
+   }
+}
+
+static void test_ak01_statement_attributes(void) {
+   attribute_growth("s @[\n", "] := 1;\n", "statement attributes");
+   attribute_positions("s @[\n", ",\n", "] := 1;\n", "statement attributes, first repeat");
+}
+
+static void test_ak02_module_attributes(void) {
+   attribute_growth("@[\n", "]\nx := 1;\n", "module attributes");
+   attribute_positions("@[\n", ",\n", "]\nx := 1;\n", "module attributes, first repeat");
+   // and across blocks: the second block repeats a key of the first
+   attribute_positions("@[\n", "]@[\n", "]\nx := 1;\n", "module attribute blocks, first repeat");
+}
+
+/* ---------------------------------------------------------------------- *
+ * AK03/AK04 - the builder's attribute keys, BR-2612-anvl-parser-007
+ * ---------------------------------------------------------------------- */
+#define BUILDER_KEYS 32000
+
+// Adds `n` keys, `per` to a member (member attributes) or all to the module header (`per` 0).
+static double time_builder(size_t n, size_t per, bool header, const char *msg) {
+   anvil_builder b = anvil_builder_new(ANVIL_WRITER_AML);
+   anvil_member m = NULL;
+   bool ok = true;
+   double took = 0;
+   for (size_t i = 0; i < n; i++) {
+      char name[32];
+      name_of(name, true, i);
+      if (!header && i % per == 0) {
+         char member[32];
+         snprintf(member, sizeof member, "m%zu", i);
+         m = anvil_builder_add(b, NULL, member, anvil_builder_int(b, 1));
+      }
+      double t0 = cpu_now();
+      if (header) {
+         ok = ok && anvil_builder_attribute(b, name, NULL);
+      } else {
+         ok = ok && anvil_builder_member_attribute(b, m, name, NULL);
+      }
+      took += cpu_now() - t0;
+   }
+   TestBit.is_true(ok, msg);
+   anvil_builder_dispose(b);
+   return took;
+}
+
+// A repeat after `n` keys is refused, whichever call gives the key, and the builder goes on.
+static void builder_repeats(bool header, const char *msg) {
+   static const size_t befores[] = {1, 15, 16, 17, 64, 65, 1000};
+   for (size_t c = 0; c < sizeof befores / sizeof *befores; c++) {
+      size_t n = befores[c];
+      anvil_builder b = anvil_builder_new(ANVIL_WRITER_AML);
+      anvil_member m = anvil_builder_add(b, NULL, "m", anvil_builder_int(b, 1));
+      char name[32];
+      for (size_t i = 0; i <= n; i++) {
+         name_of(name, true, i);
+         bool added = header ? anvil_builder_attribute(b, name, NULL)
+                             : anvil_builder_member_attribute(b, m, name, NULL);
+         TestBit.is_true(added, msg);
+      }
+      static const size_t which[] = {0, 1, 2}; // the first, the middle and the last key given
+      for (size_t w = 0; w < 3; w++) {
+         name_of(name, true, which[w] * n / 2);
+         bool added = header ? anvil_builder_attribute(b, name, "1")
+                             : anvil_builder_member_attribute(b, m, name, "1");
+         TestBit.is_false(added, msg);
+         TestBit.is_equal_int(ANVIL_WRITER_ERR_DUPLICATE_ATTRIBUTE_KEY, anvil_builder_get_error(b), msg);
+         added = header ? anvil_builder_attribute_string(b, name, "v", 1)
+                        : anvil_builder_member_attribute_string(b, m, name, "v", 1);
+         TestBit.is_false(added, msg);
+         TestBit.is_equal_int(ANVIL_WRITER_ERR_DUPLICATE_ATTRIBUTE_KEY, anvil_builder_get_error(b), msg);
+      }
+      name_of(name, true, n + 1);
+      TestBit.is_true(header ? anvil_builder_attribute(b, name, NULL)
+                             : anvil_builder_member_attribute(b, m, name, NULL),
+                      msg);
+      anvil_builder_dispose(b);
+   }
+}
+
+static void test_ak03_builder_member_attributes(void) {
+   double tc = time_builder(BUILDER_KEYS, 8, false, "control member attributes");
+   double tf = time_builder(BUILDER_KEYS, BUILDER_KEYS, false, "one member's attributes");
+   expect_linear(tf, tc, 0.1, BUILDER_KEYS, "builder member attributes");
+   builder_repeats(false, "builder member attribute repeat");
+}
+
+static void test_ak04_builder_module_attributes(void) {
+   double tc = time_builder(BUILDER_KEYS, 8, false, "control member attributes");
+   double tf = time_builder(BUILDER_KEYS, 0, true, "module attributes");
+   expect_linear(tf, tc, 0.1, BUILDER_KEYS, "builder module attributes");
+   builder_repeats(true, "builder module attribute repeat");
+}
+
 int main(void) {
    TestBit.run_ex("MF01_members_assignment", NULL, test_mf01_members_assignment, th);
    TestBit.run_ex("MF02_members_block", NULL, test_mf02_members_block, th);
+   TestBit.run_ex("AK01_statement_attributes", NULL, test_ak01_statement_attributes, th);
+   TestBit.run_ex("AK02_module_attributes", NULL, test_ak02_module_attributes, th);
+   TestBit.run_ex("AK03_builder_member_attributes", NULL, test_ak03_builder_member_attributes, th);
+   TestBit.run_ex("AK04_builder_module_attributes", NULL, test_ak04_builder_module_attributes, th);
    return TestBit.report();
 }
