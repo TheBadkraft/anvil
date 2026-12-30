@@ -223,7 +223,7 @@ check-32bit:
 # prebuilt (uninstrumented) allocator object are otherwise invisible. BR-2610-anvl-registry-001.
 SIGMA_CORE ?= ../sigma.core
 TSAN_DIR    = build/tsan
-TSAN_MODES ?= different identical diamond cycle ids
+TSAN_MODES ?= different identical diamond cycle ids flood
 ifeq ($(WITH_ASL),1)
 TSAN_MODES += asl
 endif

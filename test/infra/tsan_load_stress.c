@@ -28,6 +28,10 @@
  *                                must agree on the id of one value, and  *
  *                                none may be the node address            *
  *                                FR-2611-anvl-api-001                    *
+ *   tsan_load_stress flood       every thread loads names that collide   *
+ *                                under FNV-1a, so the first loads draw   *
+ *                                the hash key at once                    *
+ *                                BR-2612-anvl-core-001                   *
  * ********************************************************************** */
 #include "anvil_flat.h"
 #include <pthread.h>
@@ -50,6 +54,24 @@ static uint64_t g_first_id;
 static atomic_int g_first_set;
 static const char *const g_cycle_files[] = {"self.anvl", "lnk.anvl", "hard.anvl", "hard2.anvl", "ok.anvl",
                                             "k1.anvl", "k2.anvl", "leaf.anvl", NULL};
+
+static char g_flood[8192];
+
+// 200 top-level names whose FNV-1a hashes agree in the low 12 bits: the identifier table switches to the keyed hash.
+static void flood_setup(void) {
+   size_t at = (size_t)snprintf(g_flood, sizeof g_flood, "#!aml\n");
+   for (unsigned i = 0, found = 0; found < 200; i++) {
+      char name[16];
+      snprintf(name, sizeof name, "n%u", i);
+      uint64_t h = UINT64_C(14695981039346656037);
+      for (const char *c = name; *c; c++) {
+         h = (h ^ (unsigned char)*c) * UINT64_C(1099511628211);
+      }
+      if ((h & 0xFFF) == 0) {
+         at += (size_t)snprintf(g_flood + at, sizeof g_flood - at, "%s := %u;\n", name, found++);
+      }
+   }
+}
 
 static void put_text(const char *name, const char *text) {
    char path[400];
@@ -183,6 +205,17 @@ static void *worker(void *arg) {
             }
          }
          pthread_barrier_wait(&g_barrier);
+      } else if (strcmp(g_mode, "flood") == 0) {
+         if (r == 0) {
+            pthread_barrier_wait(&g_barrier);
+         }
+         anvil_document d = anvil_load_buffer(g_flood, strlen(g_flood));
+         if (!d || anvil_has_errors(d)) {
+            fail("colliding names failed to load", id, r);
+         }
+         if (d) {
+            anvil_dispose(d);
+         }
       } else if (strcmp(g_mode, "asl") == 0) { // only run when built with WITH_ASL=1
          snprintf(text, sizeof(text),
                   "#!asl\nf%d_r%d (a, b = %d) => { var x = a + b * 2; return x; };\n", id, r, r);
@@ -228,12 +261,15 @@ static void *worker(void *arg) {
 int main(int argc, char **argv) {
    g_mode = argc > 1 ? argv[1] : "different";
    if (strcmp(g_mode, "different") && strcmp(g_mode, "identical") && strcmp(g_mode, "diamond") &&
-       strcmp(g_mode, "cycle") && strcmp(g_mode, "asl") && strcmp(g_mode, "ids")) {
-      fprintf(stderr, "usage: %s different|identical|diamond|cycle|asl|ids\n", argv[0]);
+       strcmp(g_mode, "cycle") && strcmp(g_mode, "asl") && strcmp(g_mode, "ids") && strcmp(g_mode, "flood")) {
+      fprintf(stderr, "usage: %s different|identical|diamond|cycle|asl|ids|flood\n", argv[0]);
       return 2;
    }
    if (strcmp(g_mode, "cycle") == 0) {
       cycle_setup();
+   }
+   if (strcmp(g_mode, "flood") == 0) {
+      flood_setup();
    }
    if (strcmp(g_mode, "ids") == 0) {
       const char *text = "#!aml\nt := { k := 1; };\n";

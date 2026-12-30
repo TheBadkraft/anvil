@@ -21,6 +21,7 @@
  * ********************************************************************** */
 
 #include "internal/constants.h"
+#include "internal/keyed_hash.h"
 #include "internal/module.h"
 #include "internal/source.h"
 // ----------------
@@ -222,7 +223,7 @@ static list own_fields(anvl_statement stmt) {
  * and searched its growing list for each candidate name, which was quadratic in the fields and cubic along a chain.
  *
  * Names already present are found by a linear scan when the lists are short (the common case: no allocation, no
- * hashing) and by a stamped open-addressing table otherwise. A chain of bases that leads back to itself is
+ * hashing) and by a stamped open-addressing table otherwise (keyed once a probe shows the names collide). A chain of bases that leads back to itself is
  * ANVL_ERR_RESOLVER_CYCLE_DETECTED (4050), found while walking up to the first merged ancestor.
  * ---------------------------------------------------------------------- */
 typedef struct {
@@ -241,6 +242,7 @@ typedef struct {
    mg_slot *slots; // names present in the list being merged
    usize slot_cap;
    uint32_t stamp;
+   bool keyed; // the table hashes by anvl_keyed_hash: a probe passed ANVL_PROBE_LIMIT (BR-2612-anvl-core-001)
 } mg_state;
 
 static usize mg_hash_name(const char *s, usize len) {
@@ -263,18 +265,22 @@ static bool fields_has_name(list fields, usize count, anvl_slice name) {
    return false;
 }
 
-// Returns true when `name` is in the table; otherwise inserts it and returns false. `mask` is the table size in use.
-static bool mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
+// Finds `name` in the table (1) or inserts it (0). `mask` is the table size in use. -1 when an unkeyed table would need
+// more than ANVL_PROBE_LIMIT probes: the caller switches to the keyed hash and fills the table again.
+static int mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
    usize len = Source.slice_length(name);
-   usize at = mg_hash_name(name.start, len) & mask;
-   while (m->slots[at].stamp == m->stamp) {
+   usize at = (m->keyed ? (usize)anvl_keyed_hash(name.start, len) : mg_hash_name(name.start, len)) & mask;
+   for (usize probe = 0; m->slots[at].stamp == m->stamp; probe++) {
       if (m->slots[at].len == len && (len == 0 || memcmp(m->slots[at].key, name.start, len) == 0)) {
-         return true;
+         return 1;
+      }
+      if (!m->keyed && probe == ANVL_PROBE_LIMIT) {
+         return -1;
       }
       at = (at + 1) & mask;
    }
    m->slots[at] = (mg_slot){name.start, len, m->stamp};
-   return false;
+   return 0;
 }
 
 // Appends to `fields` the fields of `from` whose names it does not hold. ANVL_RES_ERR on running out of memory.
@@ -303,22 +309,34 @@ static anvl_result mg_merge_one(mg_state *m, list fields, list from) {
          return ANVL_RES_ERR;
       }
    }
+refill:
    if (++m->stamp == 0) { // wrapped: no slot may keep a stamp from 2^32 merges ago
       memset(m->slots, 0, m->slot_cap * sizeof *m->slots);
       m->stamp = 1;
    }
    usize mask = need - 1;
-   for (usize i = 0; i < own; i++) {
+   // `fields` is what the table holds: after a switch this includes the fields appended before it, so the walk of
+   // `from` below finds them again and appends nothing twice.
+   for (usize i = 0, n = List.size(fields); i < n; i++) {
       anvl_statement s = NULL;
       List.get(fields, i, (object *)&s);
-      if (s) {
-         (void)mg_seen_or_add(m, mask, s->name);
+      if (s && mg_seen_or_add(m, mask, s->name) < 0) {
+         m->keyed = true;
+         goto refill;
       }
    }
    for (usize i = 0; i < count; i++) {
       anvl_statement field = NULL;
       List.get(from, i, (object *)&field);
-      if (field && !mg_seen_or_add(m, mask, field->name)) {
+      if (!field) {
+         continue;
+      }
+      int seen = mg_seen_or_add(m, mask, field->name);
+      if (seen < 0) {
+         m->keyed = true;
+         goto refill;
+      }
+      if (!seen) {
          List.append(fields, field);
       }
    }
