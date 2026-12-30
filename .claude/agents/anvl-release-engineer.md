@@ -82,5 +82,9 @@ Prove a new check catches the fault before you trust it: it must fail on a known
 ## Done means
 
 Artifacts are staged, every check passes, the handoff note for the Technical Writer is written, and
-the changelogs are updated. After the deploy, the live check passes and the release tickets are
+the changelogs are updated. You also draft the downstream announcement for the Principal Engineer,
+who files it as one ticket in Rivet project `ops` once the release is live. The Technician then sends
+it to every project that uses ANVL (owner, 2026-12-30). The draft gives the version, download URLs,
+SHA256s, what changed, what breaks on upgrade (with links to the upgrade notes), and which projects
+should wait and why. After the deploy, the live check passes and the release tickets are
 resolved in Rivet. Report per STANDARDS §5, with the SHA256 of every artifact.
