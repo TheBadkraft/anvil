@@ -1,0 +1,12 @@
+anvil-dump 2
+mode document
+input-bytes 31
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=31
+  include decl-span=0-21 decl="include \"target.anvl\"" path-span=8-21 path="\"target.anvl\"" resolved=1
+  stmt kind=ASSIGN name="x" name-span=23-24 base="" base-span=none attrs=0
+    value type=NUMERIC span=28-29 text="1" kind=integer overflow=0 i64=1
+doc 1 path="target.anvl" dialect=AML bytes=8
+  stmt kind=ASSIGN name="y" name-span=0-1 base="" base-span=none attrs=0
+    value type=NUMERIC span=5-6 text="2" kind=integer overflow=0 i64=2

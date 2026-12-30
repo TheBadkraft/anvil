@@ -51,7 +51,10 @@ quotes), and independent of the grammar being tested.
 anvil-dump 2
 mode document|fragment
 limit max-expanded=N              (only when the load had the expansion budget; see "The expansion budget")
-refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.refuse_includes)
+from-memory                       (only when the load had --from-memory; see "Text from memory")
+refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.includes)
+allow-includes                    (only when the load had --allow-includes: the same option)
+absolute-root                     (only when the load had --absolute-root)
 input-bytes N
 status ok|error
 dialect AML|AMP|ASL|ERROR         (document mode, when the root document exists; see below)
@@ -464,13 +467,25 @@ leaf before it, an include after a statement) and failing children and grandchil
 
 ## Refusing includes
 
-`anvil-dump --refuse-includes <file|->` (document mode only) loads with `anvil_load_options.refuse_includes` and prints a
+`anvil-dump --refuse-includes <file|->` (document mode only) loads with `anvil_load_options.includes` set to
+`ANVIL_INCLUDES_REFUSE` and prints a
 `refuse-includes` record where the `limit` record would stand. Every input of `cases/refuse-includes/` is run with it (the
 ANVL Language Specification, section 6.8): an include declaration is `error code=4207` at the word `include`, category
 `ANVIL_ERR_HEADER`, whether or not the named file exists and whatever follows the word; an earlier header fault, a late
 include (4201) and an include in AMP (4202) are unchanged; a document with no include declaration dumps as it does without
 the option, apart from the `refuse-includes` record. `existing.anvl` names a file that is there and `missing.anvl` one that
 is not: their dumps are identical byte for byte (the two inputs have the same length).
+
+## Text from memory
+
+Whether a load follows includes depends on how its text reached the reader (ANVL Language Specification, section 6.8):
+text in memory refuses them (4207 at the word `include`), a load by path follows them. `anvil-dump --from-memory <file>`
+loads the file bytes with `anvil_load_buffer`, as text with no path (`-`, stdin, does the same without the record).
+`--allow-includes` sets `anvil_load_options.includes` to `ANVIL_INCLUDES_FOLLOW`; a followed relative include in memory
+text is resolved against the working directory. `--absolute-root` makes the entry path absolute before a load by path.
+In `cases/include-default/`, an input named `memory_*` is run with `--from-memory`, `allow_*` with `--from-memory
+--allow-includes`, and any other by path with no option. `memory_existing.anvl` and `memory_missing.anvl` dump
+identically: a refused load opens nothing.
 
 ## Corpus layout
 
@@ -1275,7 +1290,10 @@ so on) and in `include/internal/module.h`, `keywords` (`word reserved|value`), `
 
 ```
 anvil-dump <file>             a file: includes resolve, the extension is the dialect hint
-anvil-dump -                  stdin, loaded as a buffer
+anvil-dump -                  stdin, loaded as a buffer (so includes are refused)
+anvil-dump --from-memory <file>  the file bytes loaded as a buffer ("Text from memory", above)
+anvil-dump --allow-includes <file|->  a document loaded with includes followed
+anvil-dump --absolute-root <file>  the entry path made absolute before loading
 anvil-dump --fragment <file|->  a standalone value expression
 anvil-dump --failed-document <file|->  a failed load also prints what the public API exposes ("A failed document", above)
 anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)

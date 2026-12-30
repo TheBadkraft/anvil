@@ -1,0 +1,9 @@
+anvil-dump 2
+mode document
+from-memory
+input-bytes 46
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=46
+  stmt kind=ASSIGN name="includes" name-span=0-8 base="" base-span=none attrs=0
+    value type=STRING span=13-27 text="include \\\"a\\\";" decoded="include \"a\";"
