@@ -32,10 +32,14 @@
       the same results; see <a href="/docs#Bindings-and-Ports.md">Bindings and ports</a>. Pick what matches where your code runs.
     </p>
 
-    <p class="lede" style="font-size: 15px;"><strong>v0.14.1-rc is the current release, for all four downloads.</strong>
-      It refuses a <code>$</code> reference that leads back to a value that contains it (error 4054), and the .NET and Python
-      downloads now carry the v0.14 changes, including the breaking rule that only a top-level statement may have a base (4022).
-      See the <a href="/docs#changelog.md">changelog</a> for the changes and the known issues before you upgrade.</p>
+    <p class="lede" style="font-size: 15px;"><strong>anvil.js v0.14.2-rc is a security release of the JavaScript package.
+      Upgrade if you parse text you did not write.</strong> It can refuse <code>include</code> lines in untrusted text
+      (<code>{ refuseIncludes: true }</code>, which you have to turn on) and fixes several slowdowns on hostile input.
+      The C library, .NET and Python downloads are unchanged and stay at v0.14.1-rc.</p>
+    <p class="lede" style="font-size: 15px;">v0.14.1-rc refuses a <code>$</code> reference that leads back to a value that
+      contains it (error 4054), and its .NET and Python downloads carry the v0.14 changes, including the breaking rule that only
+      a top-level statement may have a base (4022). See the <a href="/docs#changelog.md">changelog</a> for the changes and the
+      known issues before you upgrade.</p>
 
     <h2>Native library — C / C++</h2>
     <div class="card">
@@ -61,24 +65,24 @@ gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
     <div class="card">
       <div class="dl-row">
         <div>
-          <strong>anvil.js-v0.14.1-rc.tar.gz</strong> &mdash; the JavaScript package. Pure
+          <strong>anvil.js-v0.14.2-rc.tar.gz</strong> &mdash; the JavaScript package. Pure
           JavaScript, with no native code and no WebAssembly: it runs in Node 18 or later and in any
-          browser. <strong>It is now complete: reader, writer, builder, types and schema.</strong> It has the same API as
-          the Node.js binding, plus <code>isNull()</code>, and matches Anvil Native on the shared conformance
-          corpora: the reader (2,039 of 2,039), the writer (854 of 870), the builder (955 of 1,009) and the schema and
-          type registry (561 of 561). The other writer cases (16) and builder cases (54) are C-API-only, because they
-          pass a null, a handle of another builder or text that is not valid UTF-8, which JavaScript cannot
-          express. <code>value()</code> writes a safe integer as an integer, and
+          browser. <strong>It is now complete: reader, writer, builder, types and schema.</strong> It has the API of
+          the Node.js binding, with <code>isNull()</code> and the additions listed in the
+          <a href="/docs#changelog.md">changelog</a>, and matches Anvil Native on the shared conformance corpora: the reader
+          (2,399 cases), the writer (919), the builder (1,058) and the schema and type registry (608). Some writer and builder
+          cases are C-API-only, because they pass a null, a handle of another builder or text that is not valid UTF-8, which
+          JavaScript cannot express. <code>value()</code> writes a safe integer as an integer, and
           <code>setIo({ read(path) })</code> lets a browser resolve <code>include</code> from files you supply.
           Small documents are slower than in the Node.js binding; the
           <a href="/docs#Bindings-Guide.md">bindings guide</a> lists the measured gaps.
           It replaces the Node.js and WebAssembly downloads below, which stay downloadable at
           v0.11.0-rc.
         </div>
-        <a class="btn secondary" href="/assets/downloads/anvil.js-v0.14.1-rc.tar.gz">Download</a>
+        <a class="btn secondary" href="/assets/downloads/anvil.js-v0.14.2-rc.tar.gz">Download</a>
       </div>
       <!-- example: lang sh -->
-      <pre><code>npm install ./anvil.js-v0.14.1-rc.tar.gz</code></pre>
+      <pre><code>npm install ./anvil.js-v0.14.2-rc.tar.gz</code></pre>
       <!-- example: lang js -->
       <pre><code>import { parse, AnvilWriter, AnvilBuilder, TypeRegistry, Schema, AnvilDialect } from 'anvil.js';   // or: const anvl = require('anvil.js')
 const doc = parse('#!aml\nfoo := 1;');
@@ -217,9 +221,11 @@ doc.get('foo').asInt(); // 1</code></pre>
     <p class="lede" style="margin-top: 32px; font-size: 15px;">
       Verify any download with <a href="/assets/downloads/SHA256SUMS">SHA256SUMS</a>
       (<code>sha256sum -c SHA256SUMS</code> in the folder holding the files). <code>SHA256SUMS</code>
-      lists every release, current first; <a href="/assets/downloads/SHA256SUMS-v0.14.1-rc">SHA256SUMS-v0.14.1-rc</a>
-      lists only v0.14.1-rc (<code>SHA256SUMS-&lt;version&gt;</code> lists one release). The C library and anvil.js
-      downloads report the version <code>0.14.1-rc+585</code>, and so do the .NET and Python downloads. The native
+      lists every release, newest first; <a href="/assets/downloads/SHA256SUMS-v0.14.2-rc">SHA256SUMS-v0.14.2-rc</a>
+      lists only v0.14.2-rc (anvil.js) and <a href="/assets/downloads/SHA256SUMS-v0.14.1-rc">SHA256SUMS-v0.14.1-rc</a>
+      only v0.14.1-rc (<code>SHA256SUMS-&lt;version&gt;</code> lists one release). The C library, .NET and Python downloads
+      report the version <code>0.14.1-rc+585</code>. anvil.js v0.14.2-rc reports <code>0.14.1-rc+1041</code>: that names the
+      Anvil Native version and build it is checked against, not the package version. The native
       downloads (C library, .NET and Python) are Linux x86_64 only; anvil.js runs wherever JavaScript does.
     </p>
     <p class="lede" style="margin-top: 16px; font-size: 15px;">
@@ -229,6 +235,10 @@ doc.get('foo').asInt(); // 1</code></pre>
     </p>
     <p class="lede" style="margin-top: 16px; font-size: 15px;">
       Previous releases:
+      v0.14.1-rc &mdash;
+      <a href="/assets/downloads/anvil.js-v0.14.1-rc.tar.gz">anvil.js</a>
+      (the C library, .NET and Python downloads above are still v0.14.1-rc)
+      (<a href="/assets/downloads/SHA256SUMS-v0.14.1-rc">SHA256SUMS-v0.14.1-rc</a>);
       v0.14.0-rc &mdash;
       <a href="/assets/downloads/anvil-v0.14.0-rc-linux-x86_64.tar.gz">C library</a>,
       <a href="/assets/downloads/anvil.js-v0.14.0-rc.tar.gz">anvil.js</a>
