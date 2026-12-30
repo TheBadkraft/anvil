@@ -31,7 +31,8 @@ ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 				 $(ANVL)/src/core/parser.c \
 				 $(ANVL)/src/core/resolver.c \
 				 $(ANVL)/src/core/source.c \
-				 $(ANVL)/src/core/source_registry.c
+				 $(ANVL)/src/core/source_registry.c \
+				 $(ANVL)/src/core/folder_reader.c
 
 UTIL_SRCS  = $(ANVL)/src/utilities/utils.c
 

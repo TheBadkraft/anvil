@@ -1,0 +1,2 @@
+include "include-default/target.anvl";
+x := 1;

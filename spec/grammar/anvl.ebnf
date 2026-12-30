@@ -212,9 +212,10 @@ header            ::= S ( include-decl S )* ( attr-block S )*
    an include). S (with comments) is allowed between every piece, so
    include"a.anvl"; and include /*c*/ "a.anvl" /*d*/ ; are both valid.
    The path has NO escapes: it is every byte up to the next '"', and may
-   contain LF. A reader asked to refuse includes reports 4207 at the keyword,
-   before anything after it is read (Part I 6.8); that is a load option, not
-   a grammar rule. *)
+   contain LF. A load that refuses includes (by default for text in memory,
+   or by the caller's choice) reports 4207 at the keyword, before anything
+   after it is read (Part I 6.8); include readers are Part I 6.9. Both are
+   load options, not grammar rules. *)
 include-decl      ::= "include" !identifier-part S include-path S ";"
 include-path      ::= '"' [^#x22]* '"'
 

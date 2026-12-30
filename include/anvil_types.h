@@ -136,9 +136,47 @@ typedef enum {
 } anvil_value_type;
 
 /**
+ * @brief Whether a load follows include declarations (anvil_load_options.includes).
+ */
+typedef enum anvil_include_mode {
+   ANVIL_INCLUDES_DEFAULT = 0, // decided by the entry point: text from memory refuses, a load by path follows
+   ANVIL_INCLUDES_REFUSE = 1, // the value of the `bool refuse_includes` that stood in this slot, so true still refuses
+   ANVIL_INCLUDES_FOLLOW = 2,
+} anvil_include_mode;
+
+/**
+ * @brief An include reader, given for one load (anvil_load_options.reader; ANVL Language Specification, section 6.9).
+ * With a reader, it is the only way the load reaches an included file.
+ *
+ * `path` is relative to the root document: as written for a declaration in the root; for one in an included document,
+ * the path the reader was given for that document, joined with the declaration's path by the rule of section 6.2
+ * (`sub/a.anvl` including `b.anvl` gives `sub/b.anvl`; `a.anvl` including `b.anvl` gives `./b.anvl`); a path that
+ * starts with `/` as written. The reader is never given the root's own path. `path_length` is its length; a
+ * terminating NUL follows it, and a path holding a NUL is not found without asking the reader.
+ *
+ * Return true with `*out_bytes` and `*out_length` set to the file's bytes, or false for no such file (the include is
+ * then ANVL_ERR_INCLUDE_FILE_NOT_FOUND; a reader refuses a path the same way). `*out_bytes` may be NULL when
+ * `*out_length` is 0. The library copies the bytes and never frees them: they stay the reader's, and need to stay valid
+ * only until the reader's next call or the end of the load, whichever comes first. `path` is valid only during the call.
+ * The reader is called on the loading thread; loads on several threads that share one `user` call it concurrently.
+ *
+ * A caller's reader's documents are identified by their path with `.` and `..` segments and repeated slashes
+ * collapsed, so two spellings of one path are one document; the reader is asked at each declaration. The folder
+ * reader's documents are identified by their file, as those from the file system are.
+ */
+typedef bool (*anvil_include_reader)(void *user, const char *path, size_t path_length, const char **out_bytes,
+                                     size_t *out_length);
+
+/**
+ * @brief The provided include reader, limited to one folder (anvil_folder_reader_new in anvil_flat.h).
+ */
+typedef struct anvil_folder_reader_t *anvil_folder_reader;
+
+/**
  * @brief Options for anvil_load_ex and anvil_load_buffer_ex. A zero-initialised struct (with `size` set) loads exactly as
- * anvil_load does. `size` is the caller's sizeof, so the struct can grow at the end without breaking compiled callers:
- * members beyond `size` read as their defaults.
+ * the plain entry point does: anvil_load for a path, anvil_load_buffer for text in memory. `size` is the caller's
+ * sizeof, so the struct can grow at the end without breaking compiled callers: members beyond `size` read as their
+ * defaults.
  */
 typedef struct anvil_load_options {
    size_t size; // sizeof(anvil_load_options) as the caller compiled it
@@ -146,12 +184,19 @@ typedef struct anvil_load_options {
    // refers to and a derived statement counts the fields it inherits, as a walker that copied them would visit. A
    // document over the limit fails to resolve with ANVL_ERR_RESOLVER_EXPANSION_LIMIT (4055). See docs/language-reference.md.
    uint64_t max_expanded_nodes;
-   // When true, the load refuses includes: the first include declaration fails with ANVL_ERR_INCLUDE_REFUSED (4207),
-   // reported at the word `include` before anything after it is read, so no path is resolved and no file is opened or
-   // looked up, and the result is the same whether the named file exists or not. Set it for text you do not trust: by
-   // default an include reads any file the process can read. false (the default, and the value for a caller whose `size`
-   // ends before this member) follows includes. See the ANVL Language Specification, section 6.8.
-   bool refuse_includes;
+   // Whether the load follows includes. ANVIL_INCLUDES_DEFAULT (zero, and the value for a caller whose `size` ends
+   // before this member) is decided by the entry point: a load by path (anvil_load_ex) follows them, and text from
+   // memory (anvil_load_buffer_ex) refuses them. ANVIL_INCLUDES_FOLLOW and ANVIL_INCLUDES_REFUSE replace the default
+   // for this load. A value that is none of the three refuses, so an unknown or uninitialised setting never follows. A
+   // refused load fails with ANVL_ERR_INCLUDE_REFUSED (4207), reported at the word `include` before anything after it
+   // is read, so no path is resolved and no file is opened or looked up, and the result is the same whether the named
+   // file exists or not. See the ANVL Language Specification, section 6.8.
+   anvil_include_mode includes;
+   // The include reader of this load, and the pointer it is given back. NULL (and the value for a caller whose `size` ends
+   // before `reader_user`) reads included files from the file system. Giving a reader does not make a load follow
+   // includes: while they are refused it is never called.
+   anvil_include_reader reader;
+   void *reader_user;
 } anvil_load_options;
 
 /**

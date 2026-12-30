@@ -54,12 +54,14 @@ parsing. A blob is recorded as a span and is not decoded.
 
 That does not make untrusted text safe to load by default. An `include` makes the reader open the file that the text
 names, with the rights of your process, and the errors it causes can show what was read or whether a file exists.
-**A host that parses untrusted text must set `anvil_load_options.refuse_includes`** and load with `anvil_load_ex` or
-`anvil_load_buffer_ex`. An include declaration then fails with `ANVL_ERR_INCLUDE_REFUSED` (4207), and no file is opened
-or looked up for it (ANVL Language Specification, section 6.8). The default follows includes.
+**So text loaded from memory refuses includes by default** (`anvil_load_buffer`): an include declaration fails with
+`ANVL_ERR_INCLUDE_REFUSED` (4207), and no file is opened or looked up for it (ANVL Language Specification, section 6.8).
+A load by path (`anvil_load`) follows them, so for a file you do not trust set `anvil_load_options.includes` to
+`ANVIL_INCLUDES_REFUSE`. To let text in memory include files, set `ANVIL_INCLUDES_FOLLOW`, and give it
+`anvil_folder_reader_new`'s reader to keep it inside one folder.
 
 AMP forbids objects, attributes, inheritance and includes, rejected at parse time. The text chooses its own dialect
-with its shebang, so expecting AMP does not replace `refuse_includes`.
+with its shebang, so expecting AMP does not replace refusing includes.
 
 ### Weakly Typed by Default. Strongly Typed When You Opt In.
 

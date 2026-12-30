@@ -1,0 +1,3 @@
+status ok
+args --from-memory
+dump stmt kind=ASSIGN name="x"

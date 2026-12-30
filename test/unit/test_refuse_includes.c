@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
  * test_refuse_includes.c - BR-2612-anvl-load-001: the load option        *
- * anvil_load_options.refuse_includes (ANVL Language Specification 6.8).  *
+ * anvil_load_options.includes (ANVL Language Specification 6.8).         *
  * ---------------------------------------------------------------------- *
  * With it set, the word `include` where an include declaration may stand *
  * is ANVL_ERR_INCLUDE_REFUSED (4207) and nothing after the word is read: *
@@ -111,7 +111,7 @@ static void put(const char *name, const char *text) {
 }
 
 /* ---- loading ----------------------------------------------------------- */
-static const anvil_load_options REFUSE = {.size = sizeof(anvil_load_options), .refuse_includes = true};
+static const anvil_load_options REFUSE = {.size = sizeof(anvil_load_options), .includes = ANVIL_INCLUDES_REFUSE};
 
 static anvil_document buffer_with(const char *src, const anvil_load_options *opts) {
    return anvil_load_buffer_ex(src, strlen(src), opts);
@@ -160,7 +160,7 @@ static void test_ri01_the_code(void) {
 static void test_ri02_default_follows(void) {
    put("t.anvl", "y := 2;\n");
    put("main.anvl", "include \"t.anvl\";\nx := 1;\n");
-   anvil_load_options zero = {.size = sizeof zero}, off = {.size = sizeof off, .refuse_includes = false}, empty = {0};
+   anvil_load_options zero = {.size = sizeof zero}, off = {.size = sizeof off, .includes = ANVIL_INCLUDES_FOLLOW}, empty = {0};
    const anvil_load_options *variants[] = {NULL, &zero, &off, &empty};
    for (size_t i = 0; i < 4; i++) {
       anvil_document doc = anvil_load_ex(in_dir("main.anvl"), variants[i]);
@@ -180,8 +180,8 @@ static void test_ri03_the_size_decides(void) {
    /* The struct before the member ended after max_expanded_nodes: its size is what an old caller passes, and what lies past
     * it (here a set member) is not the option's to read. */
    const size_t old_size = offsetof(anvil_load_options, max_expanded_nodes) + sizeof(uint64_t);
-   const size_t with_member = offsetof(anvil_load_options, refuse_includes) + sizeof(bool);
-   TestBit.is_equal_int((long long)old_size, (long long)offsetof(anvil_load_options, refuse_includes), "RI03: appended after the old struct");
+   const size_t with_member = offsetof(anvil_load_options, includes) + sizeof(anvil_include_mode);
+   TestBit.is_equal_int((long long)old_size, (long long)offsetof(anvil_load_options, includes), "RI03: appended after the old struct");
    const struct {
       size_t size;
       long long code;
@@ -198,7 +198,7 @@ static void test_ri03_the_size_decides(void) {
       memset(&opts, 0xff, sizeof opts); /* the tail padding holds junk */
       opts.size = rows[i].size;
       opts.max_expanded_nodes = 0;
-      opts.refuse_includes = true;
+      opts.includes = ANVIL_INCLUDES_REFUSE;
       anvil_document doc = anvil_load_ex(in_dir("main.anvl"), &opts);
       TestBit.is_equal_int(rows[i].code, code_of(doc), rows[i].what);
       anvil_dispose(doc);
@@ -274,7 +274,8 @@ static void test_ri09_no_file_access(void) {
    /* the counter does see an include being followed */
    g_file_calls = 0;
    g_counting = true;
-   anvil_document doc = buffer_with(absolute, NULL);
+   const anvil_load_options follow = {.size = sizeof follow, .includes = ANVIL_INCLUDES_FOLLOW};
+   anvil_document doc = buffer_with(absolute, &follow);
    g_counting = false;
    TestBit.is_true(!anvil_has_errors(doc) && g_file_calls > 0, "RI09: the counter sees a followed include");
    anvil_dispose(doc);
@@ -333,7 +334,7 @@ static void test_ri11_through_the_vtable(void) {
 }
 
 static void test_ri12_the_budget_still_works(void) {
-   anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = 3, .refuse_includes = true};
+   anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = 3, .includes = ANVIL_INCLUDES_REFUSE};
    expect_error_at(buffer_with("a := [1, 2, 3];", &opts), ANVL_ERR_RESOLVER_EXPANSION_LIMIT, 1, 1, "RI12: both options together");
    opts.max_expanded_nodes = 100;
    anvil_document doc = buffer_with("a := [1, 2, 3];", &opts);
