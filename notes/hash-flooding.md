@@ -31,6 +31,10 @@ length, so names such as `property00000001`, `property00000002` collide without 
 them moves that body's table to `anvl_keyed_hash` over the whole name. Ordinary names keep the cheap hash, so the
 common path is unchanged.
 
-## Not covered here
+## Attribute keys (BR-2612-anvl-parser-007)
 
-- The attribute-key scans (BR-2612-anvl-parser-007).
+- The parser's two checks (a statement's `@[...]`, and the module header across all its blocks) use the same
+  `name_set` as object members: a scan up to 16 keys, then the table above.
+- The builder's member and module attribute checks scan up to 16 entries, then keep the keys in a `wg_nameset`
+  (the writer's set), built when first needed. If that allocation fails they go on scanning.
+- AnvilScript's duplicate-parameter check (4701, `src/core/asl_parser.c`) is still a list scan.
