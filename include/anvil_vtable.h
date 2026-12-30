@@ -57,6 +57,9 @@ typedef struct anvil_i {
    anvil_document (*load_buffer_ex)(const char *source, size_t length, const anvil_load_options *opts); // appended: existing offsets unchanged
    uint32_t (*get_abi_level)(void);                                                                        // appended: FR-2612-anvl-api-006
    uint32_t (*get_abi_level_min)(void);                                                                    // appended: FR-2612-anvl-api-006
+   anvil_folder_reader (*folder_reader_new)(const char *folder);                                           // appended: FR-2612-anvl-load-001
+   bool (*folder_reader_read)(void *user, const char *path, size_t path_length, const char **out_bytes, size_t *out_length);
+   void (*folder_reader_dispose)(anvil_folder_reader folder);
 } anvil_i;
 extern const anvil_i Anvil;
 

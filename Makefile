@@ -44,6 +44,7 @@ CORE_SRCS = src/core/anvil.c \
             src/core/resolver.c \
             src/core/source.c \
             src/core/source_registry.c \
+            src/core/folder_reader.c \
             src/sigma/list.c \
             src/sigma/map.c \
             src/sigma/math.c \

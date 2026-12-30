@@ -1,0 +1,2 @@
+include "../outside.anvl";
+x := 1;

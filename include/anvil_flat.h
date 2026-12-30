@@ -45,8 +45,8 @@ extern "C" {
  * whether the document actually loaded cleanly. Returns NULL only when the
  * handle itself could not be allocated.
  *
- * Security: include declarations in the file are followed, and can name any file the process can read. For a file you do
- * not trust, use anvil_load_ex with anvil_load_options.refuse_includes set.
+ * Security: a load by path follows include declarations, and they can name any file the process can read. For a file you do
+ * not trust, use anvil_load_ex with anvil_load_options.includes set to ANVIL_INCLUDES_REFUSE.
  */
 anvil_document anvil_load(const char *filepath);
 
@@ -60,8 +60,10 @@ anvil_document anvil_load(const char *filepath);
  * category (check anvil_has_errors()/anvil_get_error()), NULL only if the
  * handle itself could not be allocated.
  *
- * Security: include declarations in the text are followed, and can name any file the process can read. For text you do
- * not trust, use anvil_load_buffer_ex with anvil_load_options.refuse_includes set.
+ * Includes are refused: a load of text from memory fails with ANVL_ERR_INCLUDE_REFUSED (4207) at the word `include`,
+ * and no file is opened or looked up. For text you trust, ask with anvil_load_buffer_ex and
+ * anvil_load_options.includes set to ANVIL_INCLUDES_FOLLOW; an include path can name any file the process can read, and
+ * a relative one is resolved against the working directory. (ANVL Language Specification, section 6.8.)
  */
 anvil_document anvil_load_buffer(const char *source, size_t length);
 
@@ -81,6 +83,39 @@ anvil_document anvil_load_ex(const char *filepath, const anvil_load_options *opt
  * @return Same contract as anvil_load_buffer.
  */
 anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anvil_load_options *opts);
+
+/**
+ * @brief The provided include reader: files under one folder, nothing else (ANVL Language Specification, section 6.9).
+ *
+ * Use it as `opts.reader = anvil_folder_reader_read; opts.reader_user = folder;`. The root document stands at the top of
+ * the folder, so each path is read relative to it. Refused, exactly as a file that does not exist: a path that starts
+ * with `/`; `..` leading above the folder (`sub/../a.anvl` is fine); a file reached through a symbolic link that leads
+ * outside the folder (links are followed first, then checked); anything but a regular file (a directory, a FIFO, a
+ * device). A file reached by two spellings is one document, as from the file system.
+ *
+ * A hard link inside the folder to a file outside it cannot be told from any other file of the folder by its path, and is
+ * served. A host that needs that guarantee keeps the folder free of hard links.
+ *
+ * One folder handle may serve concurrent loads that install it as above. POSIX only.
+ * @param folder The folder; resolved once, here.
+ * @return The handle, or NULL when `folder` is NULL, is not a directory that can be opened, or memory ran out (and
+ * always on a platform without POSIX file calls).
+ */
+anvil_folder_reader anvil_folder_reader_new(const char *folder);
+
+/**
+ * @brief The reader function of a folder reader, an anvil_include_reader. `user` is the anvil_folder_reader.
+ *
+ * It may be wrapped by a caller's own reader. Called directly or wrapped, the returned bytes belong to the handle and
+ * are freed by its next such call or its disposal, so one handle must not be used that way from two threads at once;
+ * and a wrapped folder reader identifies documents by path, as any caller's reader does.
+ */
+bool anvil_folder_reader_read(void *user, const char *path, size_t path_length, const char **out_bytes, size_t *out_length);
+
+/**
+ * @brief Release a folder reader. NULL is ignored. No load may still be using it.
+ */
+void anvil_folder_reader_dispose(anvil_folder_reader folder);
 
 /**
  * @brief Parse a single, standalone value expression (a "Value Fragment")
@@ -136,8 +171,8 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 4
-#define ANVL_ABI_LEVEL_MIN 1
+#define ANVL_ABI_LEVEL 5
+#define ANVL_ABI_LEVEL_MIN 5
 
 /**
  * @brief The public-ABI level of this core (FR-2612-anvl-api-006).
