@@ -616,7 +616,8 @@ static uint64_t g_max_expanded;
 
 // The load option anvil_load_options.includes: --allow-includes or --refuse-includes, and neither is the default of the
 // entry point. --from-memory loads the file bytes with anvil_load_buffer_ex, as text with no path (stdin does the same).
-// --absolute-root makes the path absolute before loading. Each given switch is announced by a record of its name.
+// --absolute-root makes the path absolute before loading. Each given switch but --allow-includes is announced by a record
+// of its name: an allowed load dumps as one with no switch does.
 static bool g_refuse_includes;
 static bool g_allow_includes;
 static bool g_from_memory;
@@ -709,9 +710,6 @@ static int dump_one(const char *path, bool fragment) {
    }
    if (g_refuse_includes) {
       puts("refuse-includes");
-   }
-   if (g_allow_includes) {
-      puts("allow-includes");
    }
    if (g_absolute_root) {
       puts("absolute-root");
