@@ -84,8 +84,6 @@ static void test_id01_load_buffer_refuses_by_default(void) {
 
 static void test_id02_the_entry_point_decides(void) {
    TestBit.is_equal_int(0, (long long)ANVIL_INCLUDES_DEFAULT, "ID02: the default is zero");
-   TestBit.is_equal_int(1, (long long)ANVIL_INCLUDES_FOLLOW, "ID02: follow");
-   TestBit.is_equal_int(2, (long long)ANVIL_INCLUDES_REFUSE, "ID02: refuse");
    anvil_load_options zero = {.size = sizeof zero}, empty = {0}, stated = choosing(ANVIL_INCLUDES_DEFAULT);
    const anvil_load_options *variants[] = {NULL, &zero, &empty, &stated};
    for (size_t i = 0; i < sizeof variants / sizeof variants[0]; i++) {
@@ -144,6 +142,23 @@ static void test_id06_through_the_vtable(void) {
    expect(Anvil.load_buffer_ex(g_text, strlen(g_text), &follow), 0, "ID06: Anvil.load_buffer_ex, follow");
    expect(Anvil.load(g_main), 0, "ID06: Anvil.load");
    expect(Anvil.load_ex(g_main, &zero), 0, "ID06: Anvil.load_ex");
+}
+
+// The slot was `bool refuse_includes`: a caller compiled with it that set true (a byte of 1) must still be refused.
+static void test_id07_the_values_and_the_old_bool(void) {
+   TestBit.is_equal_int(0, (long long)ANVIL_INCLUDES_DEFAULT, "ID07: default");
+   TestBit.is_equal_int(1, (long long)ANVIL_INCLUDES_REFUSE, "ID07: refuse is the old true");
+   TestBit.is_equal_int(2, (long long)ANVIL_INCLUDES_FOLLOW, "ID07: follow");
+   const unsigned char junk[] = {0x00, 0xff}; // what an old caller's padding after the bool may hold
+   for (size_t i = 0; i < sizeof junk; i++) {
+      anvil_load_options old;
+      memset(&old, junk[i], sizeof old);
+      old.size = sizeof old;
+      old.max_expanded_nodes = 0;
+      *((unsigned char *)&old + offsetof(anvil_load_options, includes)) = 1;
+      expect(memory(&old), REFUSED, "ID07: the old true refuses from memory");
+      expect(anvil_load_ex(g_main, &old), REFUSED, "ID07: the old true refuses by path");
+   }
 }
 
 /* ---- anvil-dump --------------------------------------------------------- */
@@ -237,6 +252,7 @@ int main(void) {
    TestBit.run_ex("ID04_the_choice_is_for_one_load", NULL, test_id04_the_choice_is_for_one_load, th);
    TestBit.run_ex("ID05_an_unknown_value_refuses", NULL, test_id05_an_unknown_value_refuses, th);
    TestBit.run_ex("ID06_through_the_vtable", NULL, test_id06_through_the_vtable, th);
+   TestBit.run_ex("ID07_the_values_and_the_old_bool", NULL, test_id07_the_values_and_the_old_bool, th);
    TestBit.run_ex("DS01_from_memory", NULL, test_ds01_from_memory, th);
    TestBit.run_ex("DS02_allow_includes", NULL, test_ds02_allow_includes, th);
    TestBit.run_ex("DS03_refuse_includes_from_memory", NULL, test_ds03_refuse_includes_from_memory, th);
