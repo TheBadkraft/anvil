@@ -511,9 +511,9 @@ statement, when no shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTE
 
 An include path can name any file the process can read, and a document may be able to show what it read, or whether a
 file exists, in the errors it causes. Text in memory often comes from outside the program, so it refuses includes unless the
-caller allows them. The caller chooses for one load with `anvil_load_options.includes`: `ANVIL_INCLUDES_DEFAULT` (zero, so a
-zeroed struct or a `size` that ends before the member), `ANVIL_INCLUDES_FOLLOW` or `ANVIL_INCLUDES_REFUSE`; any other value
-refuses. **Do not load a file you do not trust with includes followed.**
+caller allows them. The caller chooses for one load with `anvil_load_options.includes`: `ANVIL_INCLUDES_DEFAULT` (0, so a
+zeroed struct or a `size` that ends before the member), `ANVIL_INCLUDES_REFUSE` (1) or `ANVIL_INCLUDES_FOLLOW` (2); any other
+value refuses. **Do not load a file you do not trust with includes followed.**
 
 A refused include is `ANVL_ERR_INCLUDE_REFUSED` (4207, category `ANVIL_ERR_HEADER`), reported at the word `include`, and
 nothing after the word is read: no file is opened or looked up, so the result is the same whether the named file exists or

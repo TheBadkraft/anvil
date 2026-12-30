@@ -140,8 +140,8 @@ typedef enum {
  */
 typedef enum anvil_include_mode {
    ANVIL_INCLUDES_DEFAULT = 0, // decided by the entry point: text from memory refuses, a load by path follows
-   ANVIL_INCLUDES_FOLLOW = 1,
-   ANVIL_INCLUDES_REFUSE = 2,
+   ANVIL_INCLUDES_REFUSE = 1, // the value of the `bool refuse_includes` that stood in this slot, so true still refuses
+   ANVIL_INCLUDES_FOLLOW = 2,
 } anvil_include_mode;
 
 /**
@@ -158,10 +158,11 @@ typedef struct anvil_load_options {
    uint64_t max_expanded_nodes;
    // Whether the load follows includes. ANVIL_INCLUDES_DEFAULT (zero, and the value for a caller whose `size` ends
    // before this member) is decided by the entry point: a load by path (anvil_load_ex) follows them, and text from
-   // memory (anvil_load_buffer_ex) refuses them. ANVIL_INCLUDES_FOLLOW and ANVIL_INCLUDES_REFUSE replace the default for
-   // this load; any other value refuses. A refused load fails with ANVL_ERR_INCLUDE_REFUSED (4207), reported at the word
-   // `include` before anything after it is read, so no path is resolved and no file is opened or looked up, and the
-   // result is the same whether the named file exists or not. See the ANVL Language Specification, section 6.8.
+   // memory (anvil_load_buffer_ex) refuses them. ANVIL_INCLUDES_FOLLOW and ANVIL_INCLUDES_REFUSE replace the default
+   // for this load. A value that is none of the three refuses, so an unknown or uninitialised setting never follows. A
+   // refused load fails with ANVL_ERR_INCLUDE_REFUSED (4207), reported at the word `include` before anything after it
+   // is read, so no path is resolved and no file is opened or looked up, and the result is the same whether the named
+   // file exists or not. See the ANVL Language Specification, section 6.8.
    anvil_include_mode includes;
 } anvil_load_options;
 
