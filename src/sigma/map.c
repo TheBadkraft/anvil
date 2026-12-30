@@ -25,6 +25,7 @@
 #include <sigma/math.h>
 #include <string.h>
 #include <sigma/internal/collections.h>
+#include "internal/keyed_hash.h"
 
 // FNV-1a 64-bit hash constants
 #define FNV1A_OFFSET UINT64_C(14695981039346656037)
@@ -545,4 +546,9 @@ static sc_queryable map_values(map m) {
    return (sc_queryable){
        .source = m, .element_size = 0, .bound = cap, .index = 0,
        .advance = map_values_query_advance};
+}
+
+int anvl_map_is_keyed(const struct sc_map_s *m) {
+   (void)m;
+   return 0;
 }
