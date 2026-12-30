@@ -32,6 +32,7 @@
 
 #include "internal/asl_parser.h"
 #include "internal/module.h"
+#include "internal/keyed_hash.h"
 #include "internal/parser.h"
 #include "internal/source.h"
 #include "anvil_builder.h" // ANVIL_BUILDER_MAX_DEPTH: the nesting limit, the reader's and the builder's alike
@@ -100,6 +101,7 @@ typedef struct {
                     // scan of `small` is skipped
    name_ref *table; // NULL until count passes NAME_SET_SMALL; capacity is a power of two
    usize cap;
+   bool keyed;      // the table is placed by anvl_keyed_hash, not name_hash (a probe passed ANVL_PROBE_LIMIT)
 } name_set;
 
 // Per-thread parser state: two threads loading different documents must not share (or race on)
@@ -195,19 +197,49 @@ static bool name_ref_equals(const name_ref *a, const name_ref *b) {
 static usize name_hash(const name_ref *r) {
    return (usize)((r->w ^ ((uint64_t)r->n << 56)) * 0x9E3779B97F4A7C15ULL >> 24);
 }
-// Inserts into the table (which has room: load factor stays under one half). True if the name was
-// already there; the table is left unchanged in that case.
-static bool name_table_insert(name_ref *table, usize cap, name_ref ref) {
+// name_hash sees only the first 8 bytes and the length, so names that share both collide; the keyed hash
+// reads the whole name (BR-2612-anvl-parser-006).
+typedef enum { NAME_ADDED, NAME_FOUND, NAME_FAR } name_insert;
+// Inserts into the table (which has room: load factor stays under one half). NAME_FOUND and NAME_FAR leave
+// it unchanged; NAME_FAR: the name would land beyond ANVL_PROBE_LIMIT in a table that is not keyed.
+static name_insert name_table_insert(name_ref *table, usize cap, name_ref ref, bool keyed) {
    usize mask = cap - 1;
-   for (usize i = name_hash(&ref) & mask;; i = (i + 1) & mask) {
+   usize i = (keyed ? (usize)anvl_keyed_hash(ref.p, ref.n) : name_hash(&ref)) & mask;
+   for (usize probe = 0; keyed || probe <= ANVL_PROBE_LIMIT; probe++, i = (i + 1) & mask) {
       if (!table[i].p) {
          table[i] = ref;
-         return false;
+         return NAME_ADDED;
       }
       if (name_ref_equals(&table[i], &ref)) {
-         return true;
+         return NAME_FOUND;
       }
    }
+   return NAME_FAR;
+}
+// Places the set's names (from its table, else from its small array) in a new table of `cap` slots,
+// switching to the keyed hash if name_hash would put one beyond the limit. False: out of memory, the set
+// is unchanged.
+static bool name_set_rebuild(name_set *set, usize cap, bool keyed) {
+   name_ref *table = Allocator.alloc(cap * sizeof(name_ref));
+   if (!table) {
+      return false;
+   }
+   memset(table, 0, cap * sizeof(name_ref));
+   const name_ref *from = set->table ? set->table : set->small;
+   usize slots = set->table ? set->cap : set->count;
+   for (usize i = 0; i < slots; i++) {
+      if (from[i].p && name_table_insert(table, cap, from[i], keyed) == NAME_FAR) {
+         Allocator.dispose(table);
+         return name_set_rebuild(set, cap, true);
+      }
+   }
+   if (set->table) {
+      Allocator.dispose(set->table);
+   }
+   set->table = table;
+   set->cap = cap;
+   set->keyed = keyed;
+   return true;
 }
 static void name_set_dispose(name_set *set) {
    if (set->table) {
@@ -236,38 +268,24 @@ static bool name_set_add(name_set *set, anvl_slice name, const char *limit, bool
          set->small[set->count++] = ref;
          return true;
       }
-      // spill: everything so far plus this name goes into a table of 64 slots
-      set->cap = 64;
-      set->table = Allocator.alloc(set->cap * sizeof(name_ref));
-      if (!set->table) {
+      // spill: everything so far goes into a table of 64 slots, then this name like any later one
+      if (!name_set_rebuild(set, 64, false)) {
          return false;
       }
-      memset(set->table, 0, set->cap * sizeof(name_ref));
-      for (usize i = 0; i < set->count; i++) {
-         name_table_insert(set->table, set->cap, set->small[i]);
-      }
-      *duplicate = name_table_insert(set->table, set->cap, ref);
-      set->count++;
-      return true;
    }
-   if ((set->count + 1) * 2 > set->cap) { // grow before inserting
-      usize new_cap = set->cap * 2;
-      name_ref *grown = Allocator.alloc(new_cap * sizeof(name_ref));
-      if (!grown) {
+   // grow before inserting
+   if ((set->count + 1) * 2 > set->cap && !name_set_rebuild(set, set->cap * 2, set->keyed)) {
+      return false;
+   }
+   name_insert at = name_table_insert(set->table, set->cap, ref, set->keyed);
+   if (at == NAME_FAR) {
+      if (!name_set_rebuild(set, set->cap, true)) {
          return false;
       }
-      memset(grown, 0, new_cap * sizeof(name_ref));
-      for (usize i = 0; i < set->cap; i++) {
-         if (set->table[i].p) {
-            name_table_insert(grown, new_cap, set->table[i]);
-         }
-      }
-      Allocator.dispose(set->table);
-      set->table = grown;
-      set->cap = new_cap;
+      at = name_table_insert(set->table, set->cap, ref, true);
    }
-   *duplicate = name_table_insert(set->table, set->cap, ref);
-   if (!*duplicate) {
+   *duplicate = at == NAME_FOUND;
+   if (at == NAME_ADDED) {
       set->count++;
    }
    return true;
@@ -953,6 +971,7 @@ static bool parse_statement_list_body(anvl_source src, list *out_statements) {
    names.seen = 0;
    names.table = NULL;
    names.cap = 0;
+   names.keyed = false;
 
    while (!Source.is_eof(src) && Source.peek(src) != ANVL_TOK_RBRACE) {
       anvl_statement stmt = NULL;
