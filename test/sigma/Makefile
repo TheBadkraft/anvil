@@ -24,6 +24,7 @@ SIGMA_SRCS = $(ANVL)/src/sigma/strings.c \
              $(ANVL)/src/sigma/list.c \
              $(ANVL)/src/sigma/stack.c \
              $(ANVL)/src/sigma/map.c \
+             $(ANVL)/src/core/keyed_hash.c \
              $(ANVL)/src/sigma/math.c \
              $(ANVL)/src/sigma/time.c
 

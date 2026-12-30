@@ -41,9 +41,10 @@ typedef struct {
    char **slots; // each name is preceded in memory by a size_t, the value of wg_nameset_put (0 for wg_nameset_add)
    size_t capacity; // power of two, or 0 before the first add
    size_t count;
+   bool keyed; // the slots are placed by anvl_keyed_hash, not FNV-1a (a probe passed ANVL_PROBE_LIMIT)
 } wg_nameset;
 
-/** The name set's hash: 64-bit FNV-1a on every target (exposed for the tests; BR-2610-anvl-writer-001). */
+/** The name set's hash until it is flooded: 64-bit FNV-1a on every target (exposed for the tests; BR-2610-anvl-writer-001). */
 uint64_t wg_hash_name(const char *s);
 
 /** @return 1 if added, 0 if already present, -1 on allocation failure. */

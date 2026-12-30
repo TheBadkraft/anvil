@@ -26,6 +26,7 @@ ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 			 $(ANVL)/src/core/document.c \
 			 $(ANVL)/src/core/errors.c \
 			 $(ANVL)/src/core/files.c \
+			 $(ANVL)/src/core/keyed_hash.c \
 			 $(ANVL)/src/core/module.c \
 			 $(ANVL)/src/core/parser.c \
 			 $(ANVL)/src/core/resolver.c \
@@ -67,7 +68,8 @@ SCHEMA_LIB  = $(TYPES_LIB) $(SCHEMA_SRCS)
 # The writer is a standalone add-on (src/writer/): it links no reader code, and the reader links
 # none of it. test_writer builds from WRITER_SRCS alone, which is the proof; the round-trip suite
 # links both. See FR/FR-2609-anvl-writer-001.md.
-WRITER_SRCS = $(ANVL)/src/writer/grammar.c \
+WRITER_SRCS = $(ANVL)/src/core/keyed_hash.c \
+              $(ANVL)/src/writer/grammar.c \
               $(ANVL)/src/writer/writer.c \
               $(ANVL)/src/writer/writer_vtable.c \
               $(ANVL)/src/writer/builder.c \
@@ -127,7 +129,7 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps $(UNIT_CASES)
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -162,7 +164,8 @@ all: $(BIN)/test_version \
 	$(BIN)/test_writer_roundtrip \
 	$(BIN)/test_builder \
 	$(BIN)/test_builder_roundtrip \
-	$(BIN)/test_counted_blob
+	$(BIN)/test_counted_blob \
+	$(BIN)/test_hash_flood
 # test_writer links the writer and testbit only - no reader code at all.
 $(BIN)/test_writer: test_writer.c $(WRITER_SRCS) $(TESTBIT_SRC)
 	@mkdir -p $(BIN)
@@ -210,6 +213,17 @@ build_test_counted_blob: $(BIN)/test_counted_blob
 
 test_counted_blob: $(BIN)/test_counted_blob
 	$(call run_test_bin,test_counted_blob)
+
+# test_hash_flood (BR-2612-anvl-core-001): colliding names through the reader, schema, types, writer and builder.
+# getrandom is wrapped so the /dev/urandom fallback can be exercised.
+$(BIN)/test_hash_flood: test_hash_flood.c $(WRITER_SRCS) $(SCHEMA_LIB) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -Wl,--wrap=getrandom $^ -lpthread -o $@
+
+build_test_hash_flood: $(BIN)/test_hash_flood
+
+test_hash_flood: $(BIN)/test_version $(BIN)/test_hash_flood
+	$(call run_test_bin,test_hash_flood)
 
 # test_types links src/anvil_types.c (TYPES_LIB) instead of plain ANVIL_SRCS
 # — the one binary in this suite that needs the opt-in type registry.
