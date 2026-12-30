@@ -649,7 +649,7 @@ static int dump_one(const char *path, bool fragment) {
       doc = anvil_parse_value_fragment(bytes, len);
    } else if (g_limit_set || g_refuse_includes) {
       anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_limit_set ? g_max_expanded : 0,
-                                 .refuse_includes = g_refuse_includes};
+                                 .includes = g_refuse_includes ? ANVIL_INCLUDES_REFUSE : ANVIL_INCLUDES_DEFAULT};
       doc = from_stdin ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(path, &opts);
    } else if (from_stdin) {
       doc = anvil_load_buffer(bytes, len);

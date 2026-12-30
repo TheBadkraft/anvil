@@ -136,6 +136,15 @@ typedef enum {
 } anvil_value_type;
 
 /**
+ * @brief Whether a load follows include declarations (anvil_load_options.includes).
+ */
+typedef enum anvil_include_mode {
+   ANVIL_INCLUDES_DEFAULT = 0, // decided by the entry point: text from memory refuses, a load by path follows
+   ANVIL_INCLUDES_FOLLOW = 1,
+   ANVIL_INCLUDES_REFUSE = 2,
+} anvil_include_mode;
+
+/**
  * @brief Options for anvil_load_ex and anvil_load_buffer_ex. A zero-initialised struct (with `size` set) loads exactly as
  * anvil_load does. `size` is the caller's sizeof, so the struct can grow at the end without breaking compiled callers:
  * members beyond `size` read as their defaults.
@@ -146,12 +155,13 @@ typedef struct anvil_load_options {
    // refers to and a derived statement counts the fields it inherits, as a walker that copied them would visit. A
    // document over the limit fails to resolve with ANVL_ERR_RESOLVER_EXPANSION_LIMIT (4055). See docs/language-reference.md.
    uint64_t max_expanded_nodes;
-   // When true, the load refuses includes: the first include declaration fails with ANVL_ERR_INCLUDE_REFUSED (4207),
-   // reported at the word `include` before anything after it is read, so no path is resolved and no file is opened or
-   // looked up, and the result is the same whether the named file exists or not. Set it for text you do not trust: by
-   // default an include reads any file the process can read. false (the default, and the value for a caller whose `size`
-   // ends before this member) follows includes. See the ANVL Language Specification, section 6.8.
-   bool refuse_includes;
+   // Whether the load follows includes. ANVIL_INCLUDES_DEFAULT (zero, and the value for a caller whose `size` ends
+   // before this member) is decided by the entry point: a load by path (anvil_load_ex) follows them, and text from
+   // memory (anvil_load_buffer_ex) refuses them. ANVIL_INCLUDES_FOLLOW and ANVIL_INCLUDES_REFUSE replace the default for
+   // this load; any other value refuses. A refused load fails with ANVL_ERR_INCLUDE_REFUSED (4207), reported at the word
+   // `include` before anything after it is read, so no path is resolved and no file is opened or looked up, and the
+   // result is the same whether the named file exists or not. See the ANVL Language Specification, section 6.8.
+   anvil_include_mode includes;
 } anvil_load_options;
 
 /**

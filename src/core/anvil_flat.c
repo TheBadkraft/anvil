@@ -129,8 +129,8 @@ static anvil_document load_common(anvl_source_origin origin, const char *source,
    ctx->max_expanded = opts && opts->size >= offsetof(anvil_load_options, max_expanded_nodes) + sizeof opts->max_expanded_nodes
                           ? opts->max_expanded_nodes
                           : 0;
-   ctx->refuse_includes = opts && opts->size >= offsetof(anvil_load_options, refuse_includes) + sizeof opts->refuse_includes &&
-                          opts->refuse_includes;
+   ctx->refuse_includes = opts && opts->size >= offsetof(anvil_load_options, includes) + sizeof opts->includes &&
+                          opts->includes == ANVIL_INCLUDES_REFUSE;
 
    module_document doc = NULL;
    if (ANVL_RES_OK != doc_initialize(&doc, &err_code) || !doc) {

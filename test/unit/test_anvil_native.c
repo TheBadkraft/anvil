@@ -2716,6 +2716,11 @@ static void test_anv93_missing_include_still_not_found(void) {
    rm_all(dir, names);
 }
 
+// Text in memory refuses includes by default (BR-2612-anvl-load-003); these cases are about what a followed one does.
+static anvil_document load_following(const char *text) {
+   const anvil_load_options follow = {.size = sizeof follow, .includes = ANVIL_INCLUDES_FOLLOW};
+   return anvil_load_buffer_ex(text, strlen(text), &follow);
+}
 
 // Two distinct files with the same bytes are two documents (not a cycle), while a symbolic link to an
 // ancestor is that ancestor's file (a cycle): identity is the file, not the spelling and not the content.
@@ -2762,7 +2767,7 @@ static void test_anv95_buffer_load_after_a_file_load_is_no_cycle(void) {
    include_outcome first = load_outcome(f);
    TestBit.is_false(first.errored, "ANV95: the file loads clean");
    snprintf(text, sizeof text, "include \"%s\";\nx := 1;\n", f);
-   anvil_document d = anvil_load_buffer(text, strlen(text));
+   anvil_document d = load_following(text);
    TestBit.is_true(d != NULL, "ANV95: buffer loaded");
    if (d) {
       TestBit.is_false(anvil_has_errors(d), "ANV95: a buffer that includes the file just loaded is no cycle");
@@ -2805,7 +2810,7 @@ static void test_anv97_failed_read_leaves_no_stale_identity(void) {
       anvil_dispose(dirdoc);
    }
    snprintf(text, sizeof text, "include \"%s\";\nx := 1;\n", f);
-   anvil_document d = anvil_load_buffer(text, strlen(text));
+   anvil_document d = load_following(text);
    TestBit.is_true(d && !anvil_has_errors(d), "ANV97: after failed reads a buffer including the file is clean");
    if (d) {
       anvil_dispose(d);
@@ -3035,7 +3040,7 @@ static void test_anv101_a_file_with_the_bytes_of_the_root_buffer_is_its_own_docu
    put_at(dir, "r/r/t.anvl", "z := 1;\n");
    TestBit.is_true(getcwd(cwd, sizeof cwd) != NULL, "ANV101: cwd");
    TestBit.is_equal_int(0, chdir(dir), "ANV101: chdir");
-   anvil_document d = anvil_load_buffer(text, strlen(text));
+   anvil_document d = load_following(text);
    (void)chdir(cwd);
    TestBit.is_true(d && !anvil_has_errors(d), "ANV101: loads clean");
    if (d) {
