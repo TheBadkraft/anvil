@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Names chosen to collide no longer make loading, writing or building quadratic (BR-2612-anvl-core-001, hash flooding).** Identifiers were hashed with unseeded FNV-1a, so 80,000 names picked to collide took seconds to more than a minute where ordinary names take well under a second: top-level names, `$` references and inheritance, AnvilSchema and type definition loads, the writer and the builder. A table that meets a run of more than 64 slots now re-places its names under SipHash-1-3 with a random key drawn once per process. Results, error codes and positions are unchanged, and there is no API or ABI change. See `notes/hash-flooding.md`. Object members (BR-2612-anvl-parser-006) and attribute keys (BR-2612-anvl-parser-007) have their own tables and are still open.
+
 ### Changed
 
 - **Release tooling: the .NET release probe's build output is ignored (repo hygiene only).** `scripts/release/probes/*/obj/` joins `bin/` in `.gitignore`, so a release check no longer leaves an untracked folder in the checkout or in a binding's `vendor/anvil`.
