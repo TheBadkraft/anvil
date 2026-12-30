@@ -1,0 +1,6 @@
+status ok
+dump include decl-span=
+dump resolved=1
+dump stmt kind=ASSIGN name="x"
+dump stmt kind=ASSIGN name="y"
+args --include-folder lib

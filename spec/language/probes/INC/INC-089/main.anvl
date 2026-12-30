@@ -1,0 +1,2 @@
+include "sub";
+x := 1;

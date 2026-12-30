@@ -412,7 +412,7 @@ static void test_p5_unchanged(void) {
       CASE_ERR("P5.06 a keyword attribute name with a value", "x @[import=1, vars=2] := 1;", 4004, SYN, 1, 5),
       CASE_ERR("P5.07 a block and a name repeated at top level is 4053 (4015 is not used)", "x { a := 1; };\nx := 2;", 4053, RES, 2, 1),
       CASE_ERR("P5.08 a missing := is 2002 (3016 is not used)", "x = 1;", 2002, SYN, 1, 3),
-      CASE_ERR("P5.09 include as a name at the start is a header error", "include := 1;", 3100, HDR, 1, 9),
+      CASE_ERR("P5.09 include at the start of text in memory is refused at the word", "include := 1;", 4207, HDR, 1, 1),
    };
    RUN(cases);
 }

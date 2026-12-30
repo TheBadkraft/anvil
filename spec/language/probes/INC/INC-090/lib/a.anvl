@@ -1,0 +1,3 @@
+
+  include "../outside.anvl";
+y := 2;

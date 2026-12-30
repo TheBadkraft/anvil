@@ -49,8 +49,9 @@ that many bytes, nothing inferred. Passing `strlen(source)` (as above) is what y
 NUL-terminated C string; passing `0` parses an *empty* buffer, not "figure out the length
 yourself" — an easy mistake to make once, since an empty parse never reports an error either.
 
-**Text you do not trust:** `anvil_load_buffer` follows `include` declarations and reads the files they name. Use
-`anvil_load_buffer_ex` with `anvil_load_options.refuse_includes` set (error 4207 on an include).
+**Includes:** text loaded from memory refuses them: `anvil_load_buffer` fails on an `include` with error 4207 and opens
+no file. A load by path follows them. `anvil_load_options.includes` chooses for one load
+(`ANVIL_INCLUDES_FOLLOW` or `ANVIL_INCLUDES_REFUSE`); refuse them for a file you do not trust.
 
 ## 3. Loading a Document
 
@@ -351,7 +352,9 @@ base_name := common;
 <!-- example: uses base.anvl -->
 ```c
 const char *src = "#!aml\ninclude \"base.anvl\";\nmain := 1;\n";
-anvil_document doc = anvil_load_buffer(src, strlen(src));
+// Text in memory refuses includes by default. This text is the program's own, so it asks to follow them.
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW};
+anvil_document doc = anvil_load_buffer_ex(src, strlen(src), &opts);
 
 anvil_document_iterator it = anvil_document_get_includes(doc);
 anvil_document includeed = NULL;
