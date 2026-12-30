@@ -52,8 +52,8 @@ typedef struct {
    wg_nameset *index; // the keys, once there are more than ATTR_SCAN_MAX (attr_list_has)
 } attr_list;
 
-// A list of up to this many keys is searched by a scan.
-#define ATTR_SCAN_MAX 16
+// A list of up to this many keys is searched by a scan: up to here it costs less than building the set.
+#define ATTR_SCAN_MAX 64
 
 struct anvil_node_t {
    anvil_builder builder;

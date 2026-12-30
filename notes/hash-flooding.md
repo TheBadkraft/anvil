@@ -26,15 +26,17 @@ Nothing observable depends on the key: no code walks a hash table to produce out
 
 ## Object members (BR-2612-anvl-parser-006)
 
-`name_set` in `src/core/parser.c` follows the same rule. Its cheap hash reads only a name's first 8 bytes and its
-length, so names such as `property00000001`, `property00000002` collide without anyone crafting them; the 66th of
-them moves that body's table to `anvl_keyed_hash` over the whole name. Ordinary names keep the cheap hash, so the
-common path is unchanged.
+`name_set` in `src/core/parser.c` follows the same rule. Its cheap hash is FNV-1a over the whole name, with the
+high half folded into the low one. The first version hashed only the first 8 bytes and the length, and took the slot
+from little more than a shared prefix, so ordinary families (`field01`.., `f0`.., `service_0`..) switched to SipHash
+and cost up to 1.17x in time; test_dup_flood's MF03/MF04 keep such families on the cheap hash
+(`anvl_name_set_keyed_switches` counts the switches, for the tests).
 
 ## Attribute keys (BR-2612-anvl-parser-007)
 
 - The parser's two checks (a statement's `@[...]`, and the module header across all its blocks) use the same
   `name_set` as object members: a scan up to 16 keys, then the table above.
-- The builder's member and module attribute checks scan up to 16 entries, then keep the keys in a `wg_nameset`
+- The builder's member and module attribute checks scan up to 64 entries (at 32 keys a set cost 9% more
+  instructions than the scan), then keep the keys in a `wg_nameset`
   (the writer's set), built when first needed. If that allocation fails they go on scanning.
 - AnvilScript's duplicate-parameter check (4701, `src/core/asl_parser.c`) is still a list scan.
