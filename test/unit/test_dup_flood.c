@@ -10,7 +10,9 @@
 
 #include "anvil_builder.h"
 #include "anvil_flat.h"
+#include "../../src/writer/grammar.h"
 #include "errors.h"
+#include "internal/parser.h"
 #include "testbit.h"
 // ----------------
 #include <stdio.h>
@@ -304,6 +306,122 @@ static void test_ak04_builder_module_attributes(void) {
    builder_repeats(true, "builder module attribute repeat");
 }
 
+/* ---------------------------------------------------------------------- *
+ * MF03..MF05 - the keyed hash is for attacks: realistic name families must
+ * stay on the cheap hash, and names that do collide must still switch
+ * ---------------------------------------------------------------------- */
+typedef enum { AS_MEMBERS, AS_STATEMENT_ATTRIBUTES, AS_MODULE_ATTRIBUTES } placement;
+
+static text placed(placement where, char (*names)[32], size_t n) {
+   static const char *const open[] = {"x := {\n", "s @[\n", "@[\n"};
+   static const char *const close[] = {"};\n", "] := 1;\n", "]\nx := 1;\n"};
+   text t = {0};
+   add(&t, "#!aml\n");
+   add(&t, open[where]);
+   for (size_t i = 0; i < n; i++) {
+      add(&t, names[i]);
+      add(&t, where == AS_MEMBERS ? " := 1;\n" : i + 1 < n ? ",\n" : "\n");
+   }
+   add(&t, close[where]);
+   return t;
+}
+
+// The switches to the keyed hash that loading `names` causes.
+static size_t switches(placement where, char (*names)[32], size_t n) {
+   text t = placed(where, names, n);
+   size_t before = anvl_name_set_keyed_switches();
+   time_load(&t, "the family loads");
+   free(t.p);
+   return anvl_name_set_keyed_switches() - before;
+}
+
+// The parser's hash of a name: FNV-1a over all of it, then the high half folded into the low.
+static uint64_t parser_hash(const char *s) {
+   uint64_t h = UINT64_C(14695981039346656037);
+   for (; *s; s++) {
+      h = (h ^ (unsigned char)*s) * UINT64_C(1099511628211);
+   }
+   return h ^ (h >> 32);
+}
+
+#define COLLIDERS 200
+
+// Names whose hashes agree in their low 12 bits: one home slot in every table they can fill.
+static char (*colliders(void))[32] {
+   char(*names)[32] = malloc(COLLIDERS * sizeof *names);
+   size_t found = 0;
+   for (unsigned long i = 0; found < COLLIDERS; i++) {
+      char name[32];
+      snprintf(name, sizeof name, "c%lu", i);
+      if ((parser_hash(name) & 0xFFF) == 0) {
+         memcpy(names[found++], name, sizeof name);
+      }
+   }
+   return names;
+}
+
+static void expect_switch(placement where) {
+   char(*names)[32] = colliders();
+   TestBit.is_equal_int(1, (long long)switches(where, names, COLLIDERS), "colliding names switch the set");
+   free(names);
+}
+
+static const struct {
+   const char *fmt;
+   size_t n;
+} families[] = {{"field%02zu", 66},   {"field_%zu", 10000}, {"attr%02zu", 99},  {"service_%zu", 10000},
+                {"user%zu", 10000},   {"item_%zu", 10000},  {"id%zu", 100000},  {"f%zu", 100000},
+                {"property%08zu", 20000}};
+
+static void families_stay_cheap(placement where) {
+   for (size_t f = 0; f < sizeof families / sizeof *families; f++) {
+      size_t n = families[f].n;
+      char(*names)[32] = malloc(n * sizeof *names);
+      wg_nameset set = {0}; // the writer's and builder's set, over the same names
+      for (size_t i = 0; i < n; i++) {
+         snprintf(names[i], sizeof names[i], families[f].fmt, i + 1);
+         wg_nameset_add(&set, names[i]);
+      }
+      TestBit.is_equal_int(0, (long long)switches(where, names, n), families[f].fmt);
+      TestBit.is_false(set.keyed, families[f].fmt);
+      wg_nameset_free(&set);
+      free(names);
+   }
+}
+
+static void test_mf03_member_families(void) {
+   expect_switch(AS_MEMBERS);
+   families_stay_cheap(AS_MEMBERS);
+}
+
+static void test_mf04_attribute_families(void) {
+   expect_switch(AS_STATEMENT_ATTRIBUTES);
+   families_stay_cheap(AS_STATEMENT_ATTRIBUTES);
+   expect_switch(AS_MODULE_ATTRIBUTES);
+   families_stay_cheap(AS_MODULE_ATTRIBUTES);
+}
+
+// After the switch 4001 and 4013 are still found, at the first repeat.
+static void test_mf05_colliding_names(void) {
+   static const anvl_err_code codes[] = {ANVL_ERR_PARSER_DUPLICATE_FIELD_IN_OBJECT,
+                                         ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY,
+                                         ANVL_ERR_PARSER_DUPLICATE_ATTRIBUTE_KEY};
+   char(*names)[32] = colliders();
+   for (int where = AS_MEMBERS; where <= AS_MODULE_ATTRIBUTES; where++) {
+      expect_switch((placement)where);
+      char(*again)[32] = malloc((COLLIDERS + 2) * sizeof *again);
+      memcpy(again, names, COLLIDERS * sizeof *names);
+      memcpy(again[COLLIDERS], names[0], sizeof *names);
+      memcpy(again[COLLIDERS + 1], names[COLLIDERS - 1], sizeof *names);
+      text t = placed((placement)where, again, COLLIDERS + 2);
+      // line 1 is the shebang, line 2 opens, the names follow from line 3
+      expect_error(&t, codes[where], COLLIDERS + 3, 1, "the first repeat among colliding names");
+      free(t.p);
+      free(again);
+   }
+   free(names);
+}
+
 int main(void) {
    TestBit.run_ex("MF01_members_assignment", NULL, test_mf01_members_assignment, th);
    TestBit.run_ex("MF02_members_block", NULL, test_mf02_members_block, th);
@@ -311,5 +429,8 @@ int main(void) {
    TestBit.run_ex("AK02_module_attributes", NULL, test_ak02_module_attributes, th);
    TestBit.run_ex("AK03_builder_member_attributes", NULL, test_ak03_builder_member_attributes, th);
    TestBit.run_ex("AK04_builder_module_attributes", NULL, test_ak04_builder_module_attributes, th);
+   TestBit.run_ex("MF03_member_families", NULL, test_mf03_member_families, th);
+   TestBit.run_ex("MF04_attribute_families", NULL, test_mf04_attribute_families, th);
+   TestBit.run_ex("MF05_colliding_names", NULL, test_mf05_colliding_names, th);
    return TestBit.report();
 }

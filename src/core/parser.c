@@ -286,6 +286,9 @@ static inline bool name_set_add(name_set *set, anvl_slice name, const char *limi
 bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate) {
    return name_set_add(set, name, limit, duplicate);
 }
+usize anvl_name_set_keyed_switches(void) {
+   return 0;
+}
 // True if the text up to the first non-blank character after the cursor's `,` is `}`: the comma
 // is the last thing in its object body. Looks only past spaces, tabs and line breaks.
 static bool comma_ends_object(anvl_source src) {

@@ -84,6 +84,11 @@ void anvl_name_set_dispose(name_set *set);
  * allocated.
  */
 bool anvl_name_set_add(name_set *set, anvl_slice name, const char *limit, bool *duplicate);
+/**
+ * @brief For the tests: how many of this thread's name sets have switched to the keyed hash. Ordinary
+ * names must never make one switch.
+ */
+usize anvl_name_set_keyed_switches(void);
 
 /* ----------------------------------------------------------------- *
  * Internal Parser Functions
