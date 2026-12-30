@@ -182,6 +182,14 @@ static void expect_dump(const char *args, const char *record, bool refused, cons
    }
 }
 
+// An allowed load dumps as a load with no switch does (probe INC-081): no record names --allow-includes.
+static void expect_dump_allowed(const char *args, const char *what) {
+   char out[8192];
+   expect_dump(args, NULL, false, what);
+   TestBit.is_equal_int(0, dump(args, out, sizeof out), what);
+   TestBit.is_true(strstr(out, "allow-includes") == NULL, what);
+}
+
 static void expect_usage(const char *args, const char *what) {
    char out[8192];
    TestBit.is_equal_int(2, dump(args, out, sizeof out), what);
@@ -194,8 +202,8 @@ static void test_ds01_from_memory(void) {
 }
 
 static void test_ds02_allow_includes(void) {
-   expect_dump("--from-memory --allow-includes main.anvl", "\nallow-includes\n", false, "DS02: from memory, allowed");
-   expect_dump("--allow-includes main.anvl", "\nallow-includes\n", false, "DS02: by path, allowed");
+   expect_dump_allowed("--from-memory --allow-includes main.anvl", "DS02: from memory, allowed");
+   expect_dump_allowed("--allow-includes main.anvl", "DS02: by path, allowed");
    expect_usage("--allow-includes --refuse-includes main.anvl", "DS02: not both");
 }
 
@@ -205,7 +213,7 @@ static void test_ds03_refuse_includes_from_memory(void) {
 
 static void test_ds04_stdin_is_memory(void) {
    expect_dump("- < main.anvl", NULL, true, "DS04: stdin refuses by default");
-   expect_dump("--allow-includes - < main.anvl", "\nallow-includes\n", false, "DS04: stdin, allowed");
+   expect_dump_allowed("--allow-includes - < main.anvl", "DS04: stdin, allowed");
 }
 
 static void test_ds05_absolute_root(void) {
