@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.15.0-rc] — (2026-12-30)
 
-"Lockdown", the security release. Tooling for this cut: `scripts/release/check-v015.sh` (the new behaviour, run against the packaged core), and the core grammar probe now asks its include-not-found question through a path load, because text in memory refuses includes (TASK-2612-anvl-release-001).
+"Lockdown", the security release. Tooling for this cut: `scripts/release/check-v015.sh` (the new behaviour, run against the packaged core), and the core grammar probe now asks its include-not-found question through a path load, because text in memory refuses includes; `verify-staged.sh` takes `CORE_ONLY=1` for a native-only release (TASK-2612-anvl-release-001).
 
 ### Security
 
