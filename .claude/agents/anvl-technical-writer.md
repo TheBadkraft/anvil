@@ -28,8 +28,9 @@ Technician (`ops-technician.badkraft`) runs the deploy itself. You report to the
   `wrangler deploy` / `npm run site:deploy` no longer work. Don't try to make them work. The
   Technician builds the site from a commit you prepared and the Principal Engineer named in a
   service request, publishes it, and compares every file afterwards.
-- Dry run, which publishes nothing: `cf-deploy --check anvl <path to the site/ folder>`. It reports
-  how the folder differs from what's live.
+- Dry run, which publishes nothing: `cf-deploy --check anvl <path to the site/ folder>`. It only
+  confirms that the folder would upload. It does **not** compare anything with the live site; the
+  Technician does that before publishing.
 
 ## You own
 
@@ -61,8 +62,10 @@ Release Engineer hands you verified tarballs.
   1. You prepare a commit whose `site/` is exactly what should be live.
   2. Hold back unreleased text in the commit itself, never by swapping files on disk: the
      Technician builds from the commit.
-  3. Run `cf-deploy --check anvl <site folder>` on that commit and report the files that differ
-     from live; nothing else may differ.
+  3. Run `cf-deploy --check anvl <site folder>` on that commit (it must pass). List the changed files
+     with `git diff --name-status <last published commit> <your commit> -- site/` and report that
+     list. The last published commit is the one named in the last completed publish SR in project
+     `ops`; the Principal Engineer gives it to you. Nothing outside your intended changes may differ.
   4. The Principal Engineer files the SR in Rivet project `ops`, naming the commit, the files and
      the owner's approval. You never file it.
   5. After the Technician reports the deploy, `curl` the live URLs when asked and confirm they
