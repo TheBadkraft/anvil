@@ -153,11 +153,11 @@ $(LIB_RELEASE): $(RELEASE_OBJS)
 
 $(SO_DEBUG): $(DEBUG_OBJS) libanvil.exports
 	@mkdir -p $(DEBUG_DIR)
-	$(CC) -shared -Wl,-soname,libanvil.so -Wl,--version-script=libanvil.exports -o $@ $(filter-out libanvil.exports,$^)
+	$(CC) -shared -pthread -Wl,-soname,libanvil.so -Wl,--version-script=libanvil.exports -o $@ $(filter-out libanvil.exports,$^)
 
 $(SO_RELEASE): $(RELEASE_OBJS) libanvil.exports
 	@mkdir -p $(RELEASE_DIR)
-	$(CC) -shared -Wl,-soname,libanvil.so -Wl,--version-script=libanvil.exports -o $@ $(filter-out libanvil.exports,$^)
+	$(CC) -shared -pthread -Wl,-soname,libanvil.so -Wl,--version-script=libanvil.exports -o $@ $(filter-out libanvil.exports,$^)
 	$(STRIP) --strip-debug --strip-unneeded $@
 
 $(DEBUG_OBJ)/%.o: src/%.c
@@ -213,7 +213,8 @@ check-cxx: lib-release so-release
 check-32bit:
 	@if echo '#include <stdint.h>' | $(CC) -m32 -E -x c - >/dev/null 2>&1; then \
 		$(CC) -m32 -std=$(STD) -Wall -Wextra -Werror -Woverflow $(INCLUDE) $(DEFS) -c src/writer/grammar.c -o /dev/null && \
-		echo "check-32bit OK: src/writer/grammar.c compiles clean with -m32"; \
+		$(CC) -m32 -std=$(STD) -Wall -Wextra -Werror -Woverflow $(INCLUDE) $(DEFS) -c src/core/keyed_hash.c -o /dev/null && \
+		echo "check-32bit OK: src/writer/grammar.c and src/core/keyed_hash.c compile clean with -m32"; \
 	else echo "check-32bit SKIPPED: no -m32 headers here (install gcc-multilib, or build with emcc)"; fi
 
 # Concurrent load/read/dispose under ThreadSanitizer (test/infra/tsan_load_stress.c): any data race in
