@@ -4,6 +4,7 @@
 #   failed-document/*              --failed-document, and --max-expanded N for "<name>.limit-<N>.<ext>" (FORMAT.md, "A failed document")
 #   expansion-budget/*.limit-<N>.* --max-expanded N
 #   refuse-includes/*              --refuse-includes (FORMAT.md, "Refusing includes")
+#   include-reader/*               --include-folder include-reader/lib, but not the files in that folder
 #   include-default/memory_*       --from-memory (FORMAT.md, "Text from memory"); allow_* also --allow-includes; the rest load by path
 #   value-identity/*               --identity (with --fragment for a ".frag")
 #   positions/*                    --positions (with --fragment for a ".frag"): FORMAT.md, "The positions mode"
@@ -16,6 +17,8 @@ conformance_opts() {
       positions/*) printf '%s\n' --positions;;
       expansion-budget/*.limit-[0-9]*) set -- "$1" "${1#*.limit-}"; printf '%s\n' "--max-expanded ${2%%.*}";;
       refuse-includes/*) printf '%s\n' --refuse-includes;;
+      include-reader/lib/*) ;;
+      include-reader/*) printf '%s\n' "--include-folder include-reader/lib";;
       include-default/memory_*) printf '%s\n' --from-memory;;
       include-default/allow_*) printf '%s\n' "--from-memory --allow-includes";;
       value-identity/*.frag) printf '%s\n' "--identity --fragment";;

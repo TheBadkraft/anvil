@@ -54,6 +54,7 @@ limit max-expanded=N              (only when the load had the expansion budget; 
 from-memory                       (only when the load had --from-memory; see "Text from memory")
 refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.includes)
 absolute-root                     (only when the load had --absolute-root)
+include-folder                    (only when the load had --include-folder; see "The folder reader")
 input-bytes N
 status ok|error
 dialect AML|AMP|ASL|ERROR         (document mode, when the root document exists; see below)
@@ -486,6 +487,15 @@ text is resolved against the working directory. `--absolute-root` makes the entr
 In `cases/include-default/`, an input named `memory_*` is run with `--from-memory`, `allow_*` with `--from-memory
 --allow-includes`, and any other by path with no option. `memory_existing.anvl` and `memory_missing.anvl` dump
 identically: a refused load opens nothing.
+
+## The folder reader
+
+`anvil-dump --include-folder <dir> <file>` loads with the include reader of `anvil_folder_reader_new(<dir>)`, `<dir>`
+relative to the working directory (ANVL Language Specification, section 6.9), and prints an `include-folder` record. The
+reader does not allow includes by itself: with `--from-memory` and no `--allow-includes` the dump is 4207. A directory
+that is not there is a tool error (exit 2). In `cases/include-reader/`, every input outside `lib/` is run with
+`--include-folder include-reader/lib`; the files in `lib/` are the folder's content and load by path as any input does.
+A document the reader gave has the path the reader was asked for.
 
 ## Corpus layout
 
@@ -1294,6 +1304,7 @@ anvil-dump -                  stdin, loaded as a buffer (so includes are refused
 anvil-dump --from-memory <file>  the file bytes loaded as a buffer ("Text from memory", above)
 anvil-dump --allow-includes <file|->  a document loaded with includes followed
 anvil-dump --absolute-root <file>  the entry path made absolute before loading
+anvil-dump --include-folder <dir> <file|->  includes read by the folder reader on <dir>
 anvil-dump --fragment <file|->  a standalone value expression
 anvil-dump --failed-document <file|->  a failed load also prints what the public API exposes ("A failed document", above)
 anvil-dump --max-expanded N <file|->   a document loaded with the expansion budget N ("The expansion budget", above)
