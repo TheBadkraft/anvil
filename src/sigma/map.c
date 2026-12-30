@@ -201,7 +201,6 @@ static int map_rebuild(map m, usize capacity, bool keyed) {
    if (!buckets) {
       return ERR;
    }
-   memset(buckets, 0, sizeof(map_slot) * capacity);
 
    bool rehash = keyed && !m->keyed;
    usize mask = capacity - 1;
