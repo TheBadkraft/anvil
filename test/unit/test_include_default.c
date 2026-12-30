@@ -153,7 +153,7 @@ static void test_id07_the_values_and_the_old_bool(void) {
    for (size_t i = 0; i < sizeof junk; i++) {
       anvil_load_options old;
       memset(&old, junk[i], sizeof old);
-      old.size = sizeof old;
+      old.size = offsetof(anvil_load_options, includes) + 8; // the struct as it was
       old.max_expanded_nodes = 0;
       *((unsigned char *)&old + offsetof(anvil_load_options, includes)) = 1;
       expect(memory(&old), REFUSED, "ID07: the old true refuses from memory");

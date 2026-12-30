@@ -32,6 +32,9 @@ const anvil_i Anvil = {
    .load_buffer_ex = anvil_load_buffer_ex,
    .get_abi_level = anvil_get_abi_level,
    .get_abi_level_min = anvil_get_abi_level_min,
+   .folder_reader_new = anvil_folder_reader_new,
+   .folder_reader_read = anvil_folder_reader_read,
+   .folder_reader_dispose = anvil_folder_reader_dispose,
 };
 
 const anvil_statement_i Statement = {

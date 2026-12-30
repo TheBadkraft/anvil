@@ -85,6 +85,36 @@ anvil_document anvil_load_ex(const char *filepath, const anvil_load_options *opt
 anvil_document anvil_load_buffer_ex(const char *source, size_t length, const anvil_load_options *opts);
 
 /**
+ * @brief The provided include reader: files under one folder, nothing else (ANVL Language Specification, section 6.9).
+ *
+ * Use it as `opts.reader = anvil_folder_reader_read; opts.reader_user = folder;`. The root document stands at the top of
+ * the folder, so each path is read relative to it. Refused, exactly as a file that does not exist: a path that starts
+ * with `/`; `..` leading above the folder (`sub/../a.anvl` is fine); a file reached through a symbolic link that leads
+ * outside the folder (links are followed first, then checked); anything but a regular file (a directory, a FIFO, a
+ * device). A file reached by two spellings is one document, as from the file system.
+ *
+ * One folder handle may serve concurrent loads that install it as above. POSIX only.
+ * @param folder The folder; resolved once, here.
+ * @return The handle, or NULL when `folder` is NULL, is not a directory that can be opened, or memory ran out (and
+ * always on a platform without POSIX file calls).
+ */
+anvil_folder_reader anvil_folder_reader_new(const char *folder);
+
+/**
+ * @brief The reader function of a folder reader, an anvil_include_reader. `user` is the anvil_folder_reader.
+ *
+ * It may be wrapped by a caller's own reader. Called directly or wrapped, the returned bytes belong to the handle and
+ * are freed by its next such call or its disposal, so one handle must not be used that way from two threads at once;
+ * and a wrapped folder reader identifies documents by path, as any caller's reader does.
+ */
+bool anvil_folder_reader_read(void *user, const char *path, size_t path_length, const char **out_bytes, size_t *out_length);
+
+/**
+ * @brief Release a folder reader. NULL is ignored. No load may still be using it.
+ */
+void anvil_folder_reader_dispose(anvil_folder_reader folder);
+
+/**
  * @brief Parse a single, standalone value expression (a "Value Fragment")
  * with no enclosing document/statement context — no header, no includes, no
  * top-level statements. Unlike anvil_load/anvil_load_buffer, a '$identifier'

@@ -145,6 +145,30 @@ typedef enum anvil_include_mode {
 } anvil_include_mode;
 
 /**
+ * @brief An include reader, given for one load (anvil_load_options.reader; ANVL Language Specification, section 6.9).
+ * With a reader, it is the only way the load reaches an included file.
+ *
+ * `path` is relative to the root document: as written for a declaration in the root; for one in an included document,
+ * the path the reader was given for that document, joined with the declaration's path by the rule of section 6.2
+ * (`sub/a.anvl` including `b.anvl` gives `sub/b.anvl`; `a.anvl` including `b.anvl` gives `./b.anvl`); a path that
+ * starts with `/` as written. The reader is never given the root's own path. `path_length` is its length; a
+ * terminating NUL follows it, and a path holding a NUL is not found without asking the reader.
+ *
+ * Return true with `*out_bytes` and `*out_length` set to the file's bytes, or false for no such file (the include is
+ * then ANVL_ERR_INCLUDE_FILE_NOT_FOUND; a reader refuses a path the same way). `*out_bytes` may be NULL when
+ * `*out_length` is 0. The library copies the bytes and never frees them: they stay the reader's, and need to stay valid
+ * only until the reader's next call or the end of the load, whichever comes first. `path` is valid only during the call.
+ * The reader is called on the loading thread; loads on several threads that share one `user` call it concurrently.
+ */
+typedef bool (*anvil_include_reader)(void *user, const char *path, size_t path_length, const char **out_bytes,
+                                     size_t *out_length);
+
+/**
+ * @brief The provided include reader, limited to one folder (anvil_folder_reader_new in anvil_flat.h).
+ */
+typedef struct anvil_folder_reader_t *anvil_folder_reader;
+
+/**
  * @brief Options for anvil_load_ex and anvil_load_buffer_ex. A zero-initialised struct (with `size` set) loads exactly as
  * the plain entry point does: anvil_load for a path, anvil_load_buffer for text in memory. `size` is the caller's
  * sizeof, so the struct can grow at the end without breaking compiled callers: members beyond `size` read as their
@@ -164,6 +188,11 @@ typedef struct anvil_load_options {
    // is read, so no path is resolved and no file is opened or looked up, and the result is the same whether the named
    // file exists or not. See the ANVL Language Specification, section 6.8.
    anvil_include_mode includes;
+   // The include reader of this load, and the pointer it is given back. NULL (and the value for a caller whose `size` ends
+   // before `reader_user`) reads included files from the file system. Giving a reader does not make a load follow
+   // includes: while they are refused it is never called.
+   anvil_include_reader reader;
+   void *reader_user;
 } anvil_load_options;
 
 /**

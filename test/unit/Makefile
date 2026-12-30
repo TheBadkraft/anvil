@@ -31,6 +31,7 @@ ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 			 $(ANVL)/src/core/resolver.c \
 			 $(ANVL)/src/core/source.c \
 			 $(ANVL)/src/core/source_registry.c \
+			 $(ANVL)/src/core/folder_reader.c \
 			 $(ANVL)/src/sigma/list.c \
 			 $(ANVL)/src/sigma/map.c \
 			 $(ANVL)/src/sigma/math.c \
@@ -126,7 +127,7 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps $(UNIT_CASES)
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -150,6 +151,7 @@ all: $(BIN)/test_version \
 	$(BIN)/test_expansion_budget \
 	$(BIN)/test_refuse_includes \
 	$(BIN)/test_include_default \
+	$(BIN)/test_include_reader \
 	$(BIN)/test_find_statement \
 	$(BIN)/test_failed_document \
 	$(BIN)/test_abi_level \
@@ -270,6 +272,16 @@ build_test_include_default: $(BIN)/test_include_default
 
 test_include_default: $(BIN)/test_version $(BIN)/test_include_default
 	$(call run_test_bin,test_include_default)
+
+# test_include_reader (FR-2612-anvl-load-001): the per-load include reader and the folder reader.
+$(BIN)/test_include_reader: test_include_reader.c $(ANVIL_SRCS) $(TESTBIT_SRC)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -lpthread -o $@
+
+build_test_include_reader: $(BIN)/test_include_reader
+
+test_include_reader: $(BIN)/test_version $(BIN)/test_include_reader
+	$(call run_test_bin,test_include_reader)
 
 # test_failed_document reads conformance/cases/failed-document (what a failed load exposes) through the public API only.
 $(BIN)/test_failed_document: test_failed_document.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
