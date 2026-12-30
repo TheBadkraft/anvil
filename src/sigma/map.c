@@ -16,7 +16,7 @@
  * copies or substantial portions of the Software.
  * ----------------------------------------------
  * File: map.c
- * Description: String-keyed hash map implementation with FNV-1a hashing
+ * Description: String-keyed hash map implementation with FNV-1a hashing, keyed when flooded
  */
 
 #include <sigma/map.h>
@@ -49,6 +49,8 @@ static sparse_iterator map_create_iterator(map m);
 // Forward declarations - helper functions
 static uint64_t fnv1a_hash(const char *data, usize len);
 static int map_resize(map m, usize new_capacity);
+static int map_rebuild(map m, usize capacity, bool keyed);
+static uint64_t map_hash(map m, const char *key, usize len);
 static int map_find_slot(map m, const char *key, usize len, uint64_t hash, usize *out_idx);
 
 // Forward declarations - sparse iterator helpers
@@ -64,7 +66,7 @@ static sc_queryable map_values(map m);
  * @brief Map bucket entry
  */
 typedef struct {
-   uint64_t hash;   // FNV-1a hash; 0 = empty slot, 1 = tombstone
+   uint64_t hash;   // FNV-1a hash, or the keyed hash once the map is keyed; 0 = empty slot, 1 = tombstone
    const char *key; // Key pointer (caller-owned)
    usize key_len;   // Key length in bytes
    addr value;      // Stored value
@@ -77,6 +79,7 @@ struct sc_map_s {
    map_slot *buckets;
    usize count; // Number of occupied slots (excludes tombstones)
    usize capacity;
+   bool keyed; // entries are placed by anvl_keyed_hash: an insert needed more than ANVL_PROBE_LIMIT probes under FNV-1a
 };
 
 // Sparse iterator operations for Map
@@ -122,20 +125,38 @@ static uint64_t fnv1a_hash(const char *data, usize len) {
 }
 
 /**
+ * @brief The hash a map places 'key' by. Never 0 or 1 (reserved for empty/tombstone).
+ *
+ * FNV-1a is cheap but its collisions are easy to make, so a map that meets a long probe (hash flooding) moves
+ * to the keyed hash for good (BR-2612-anvl-core-001). Nothing observable depends on which one is in use.
+ */
+static uint64_t map_hash(map m, const char *key, usize len) {
+   if (!m->keyed) {
+      return fnv1a_hash(key, len);
+   }
+   uint64_t hash = anvl_keyed_hash(key, len);
+   return hash > 1 ? hash : 2;
+}
+
+/**
  * @brief Find slot for key (for get/set/remove operations)
  * @param m The map
  * @param key Key bytes
  * @param len Key length
- * @param hash Pre-computed FNV-1a hash
+ * @param hash Pre-computed map_hash of the key
  * @param out_idx Receives the slot index
- * @return 1 if key found; 0 if not found (out_idx = first empty/tombstone)
+ * @return 1 if key found; 0 if not found (out_idx = first empty/tombstone, or the capacity when an unkeyed map
+ *         has none within ANVL_PROBE_LIMIT of the home slot)
  */
 static int map_find_slot(map m, const char *key, usize len, uint64_t hash, usize *out_idx) {
    usize mask = m->capacity - 1;
    usize idx = hash & mask;
    usize first_tombstone = m->capacity; // Invalid index
 
-   for (usize probe = 0; probe < m->capacity; probe++) {
+   // Every entry of an unkeyed map is within ANVL_PROBE_LIMIT of its home, so an absent key costs no more.
+   usize limit = m->keyed || m->capacity <= ANVL_PROBE_LIMIT ? m->capacity : ANVL_PROBE_LIMIT + 1;
+
+   for (usize probe = 0; probe < limit; probe++) {
       map_slot *bucket = &m->buckets[idx];
 
       // Empty slot - key not found
@@ -163,9 +184,53 @@ static int map_find_slot(map m, const char *key, usize len, uint64_t hash, usize
       idx = (idx + 1) & mask;
    }
 
-   // Table full - return tombstone if we saw one
-   *out_idx = (first_tombstone < m->capacity) ? first_tombstone : 0;
+   // No empty slot in reach - return a tombstone if we saw one
+   *out_idx = (first_tombstone < m->capacity) ? first_tombstone : (limit < m->capacity ? m->capacity : 0);
    return 0;
+}
+
+/**
+ * @brief Re-place every entry in a new bucket array
+ * @param m The map
+ * @param capacity New bucket count (a power of 2)
+ * @param keyed Place by the keyed hash; false keeps FNV-1a unless an entry would land beyond ANVL_PROBE_LIMIT
+ * @return 0 on success; -1 on allocation failure (the map is unchanged)
+ */
+static int map_rebuild(map m, usize capacity, bool keyed) {
+   map_slot *buckets = Allocator.alloc(sizeof(map_slot) * capacity);
+   if (!buckets) {
+      return ERR;
+   }
+   memset(buckets, 0, sizeof(map_slot) * capacity);
+
+   bool rehash = keyed && !m->keyed;
+   usize mask = capacity - 1;
+   for (usize i = 0; i < m->capacity; i++) {
+      map_slot bucket = m->buckets[i];
+      if (bucket.hash <= 1) {
+         continue; // empty or tombstone
+      }
+      if (rehash) {
+         uint64_t hash = anvl_keyed_hash(bucket.key, bucket.key_len);
+         bucket.hash = hash > 1 ? hash : 2;
+      }
+      usize idx = bucket.hash & mask, probe = 0;
+      while (buckets[idx].hash != 0) {
+         idx = (idx + 1) & mask;
+         probe++;
+      }
+      if (!keyed && probe > ANVL_PROBE_LIMIT) {
+         Allocator.dispose(buckets);
+         return map_rebuild(m, capacity, true);
+      }
+      buckets[idx] = bucket;
+   }
+
+   Allocator.dispose(m->buckets);
+   m->buckets = buckets;
+   m->capacity = capacity;
+   m->keyed = keyed;
+   return OK;
 }
 
 /**
@@ -175,44 +240,11 @@ static int map_find_slot(map m, const char *key, usize len, uint64_t hash, usize
  * @return 0 on success; -1 on allocation failure
  */
 static int map_resize(map m, usize new_capacity) {
-   map_slot *old_buckets = m->buckets;
-   usize old_capacity = m->capacity;
-
    usize normalized_capacity = 0;
    if (Math.normalize_pow_2_min_checked(new_capacity, 8, &normalized_capacity) != SC_MATH_OK) {
       return ERR;
    }
-   new_capacity = normalized_capacity;
-
-   map_slot *new_buckets = Allocator.alloc(sizeof(map_slot) * new_capacity);
-   if (!new_buckets) {
-      return ERR;
-   }
-
-   m->buckets = new_buckets;
-   m->capacity = new_capacity;
-   m->count = 0;
-
-   // Rehash all entries from old table
-   for (usize i = 0; i < old_capacity; i++) {
-      map_slot bucket = old_buckets[i];
-
-      // Skip empty and tombstone slots
-      if (bucket.hash > 1) {
-         // Re-insert into new table
-         usize idx;
-         map_find_slot(m, bucket.key, bucket.key_len, bucket.hash, &idx);
-         m->buckets[idx] = bucket;
-         m->count++;
-      }
-   }
-
-   // Dispose old bucket array
-   if (old_buckets) {
-      Allocator.dispose(old_buckets);
-   }
-
-   return OK;
+   return map_rebuild(m, normalized_capacity, m->keyed);
 }
 
 // API function definitions
@@ -229,6 +261,7 @@ static map map_new(usize capacity) {
    m->buckets = NULL;
    m->count = 0;
    m->capacity = 0;
+   m->keyed = false;
 
    map_init(&m, capacity);
    if (!m || !m->buckets) {
@@ -260,6 +293,7 @@ static void map_init(map *m_ptr, usize capacity) {
       m->count = 0;
       m->capacity = 0;
    }
+   m->keyed = false;
 
    if (m->buckets) {
       Allocator.dispose(m->buckets);
@@ -308,8 +342,6 @@ static int map_set(map m, const char *key, usize len, addr val) {
       return ERR;
    }
 
-   uint64_t hash = fnv1a_hash(key, len);
-
    // Check if we need to resize
    double load = (double)(m->count + 1) / m->capacity;
    if (load > LOAD_FACTOR_THRESHOLD) {
@@ -319,8 +351,16 @@ static int map_set(map m, const char *key, usize len, addr val) {
    }
 
    // Find insertion slot
+   uint64_t hash = map_hash(m, key, len);
    usize idx;
    int found = map_find_slot(m, key, len, hash, &idx);
+   if (!found && idx == m->capacity) { // a probe past the limit: switch to the keyed hash
+      if (map_rebuild(m, m->capacity, true) != OK) {
+         return ERR;
+      }
+      hash = map_hash(m, key, len);
+      found = map_find_slot(m, key, len, hash, &idx);
+   }
 
    map_slot bucket = {.hash = hash, .key = key, .key_len = len, .value = val};
    m->buckets[idx] = bucket;
@@ -341,7 +381,7 @@ static int map_get(map m, const char *key, usize len, addr *out_val) {
       return 0;
    }
 
-   uint64_t hash = fnv1a_hash(key, len);
+   uint64_t hash = map_hash(m, key, len);
 
    usize idx;
    if (map_find_slot(m, key, len, hash, &idx)) {
@@ -360,7 +400,7 @@ static int map_has(map m, const char *key, usize len) {
       return 0;
    }
 
-   uint64_t hash = fnv1a_hash(key, len);
+   uint64_t hash = map_hash(m, key, len);
    usize idx;
    return map_find_slot(m, key, len, hash, &idx);
 }
@@ -373,7 +413,7 @@ static int map_remove(map m, const char *key, usize len) {
       return 0;
    }
 
-   uint64_t hash = fnv1a_hash(key, len);
+   uint64_t hash = map_hash(m, key, len);
 
    usize idx;
    if (map_find_slot(m, key, len, hash, &idx)) {
@@ -548,7 +588,4 @@ static sc_queryable map_values(map m) {
        .advance = map_values_query_advance};
 }
 
-int anvl_map_is_keyed(const struct sc_map_s *m) {
-   (void)m;
-   return 0;
-}
+int anvl_map_is_keyed(const struct sc_map_s *m) { return m && m->keyed; }
