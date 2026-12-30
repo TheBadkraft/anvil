@@ -13,12 +13,19 @@ gcc your_program.c -I include -L lib -lanvil -o your_program        # static or 
 gcc your_program.c -I include lib/libanvil.a -o your_program
 ```
 
+## Upgrading from 0.14
+
+- Text loaded from memory (`anvil_load_buffer`, `anvil_load_buffer_ex`) refuses `include` with error 4207. For text you
+  trust, pass `anvil_load_options.includes = ANVIL_INCLUDES_FOLLOW`.
+- The ABI level and minimum are both 5: rebuild anything compiled against 0.14 headers.
+
 ## What's included
 
 - `lib/libanvil.a`, `lib/libanvil.so`
 - `include/anvil_flat.h`: the primary public API (plain function calls)
 - `include/anvil_vtable.h`: the same API as a vtable-style struct of function pointers
 - `include/anvil_types.h`: public ABI types (opaque handles, stable error categories)
+- `include/anvil_error_codes.h`: the stable specific error codes
 - `include/anvil_type_registry.h`: the opt-in type registry (`@[types]`)
 - `include/anvil_schema.h`: AnvilSchema (`@[schema]`)
 - `include/anvil_writer*.h`, `include/anvil_builder*.h`: the streaming writer and document builder
