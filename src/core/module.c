@@ -708,9 +708,10 @@ static anvl_result include_read_child(module_context ctx, module_document child,
    const char *bytes = NULL;
    char *owned = NULL; // the folder reader's file, taken without its handle's buffer: loads may share the handle
    size_t length = 0;
+   struct anvl_file_id file = {0, 0}; // only the folder reader names the file; a caller's reader is known by its paths
    bool found;
    if (ctx->reader == anvil_folder_reader_read) {
-      found = anvl_folder_load(ctx->reader_user, path, strlen(path), &owned, &length);
+      found = anvl_folder_load(ctx->reader_user, path, strlen(path), &owned, &length, &file);
       bytes = owned;
    } else {
       found = ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length);
@@ -724,6 +725,7 @@ static anvl_result include_read_child(module_context ctx, module_document child,
    if (res == ANVL_RES_OK && !child->source->has_shebang) {
       child->source->dialect = Files.dialect_hint(path);
    }
+   child->file = file;
    Allocator.dispose(owned);
    return res;
 }

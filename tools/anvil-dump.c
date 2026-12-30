@@ -5,7 +5,8 @@
  *                                                                         *
  *   anvil-dump [--fragment] [--identity] [--max-expanded N]               *
  *              [--allow-includes | --refuse-includes] [--from-memory]     *
- *              [--absolute-root] [--failed-document] <file | ->           *
+ *              [--absolute-root] [--include-folder <dir>]                 *
+ *              [--failed-document] <file | ->                             *
  *   anvil-dump --positions [--fragment] <file | ->                        *
  *   anvil-dump --writer-script <script> | --writer-output <script>        *
  *                                                                         *
@@ -622,6 +623,8 @@ static bool g_refuse_includes;
 static bool g_allow_includes;
 static bool g_from_memory;
 static bool g_absolute_root;
+// --include-folder <dir>: the load's include reader is the folder reader on <dir> (relative to the working directory).
+static anvil_folder_reader g_folder;
 
 // `path` under the working directory when it is relative, as --absolute-root loads it; NULL on failure. Caller frees.
 static char *absolute_path(const char *path) {
@@ -678,11 +681,13 @@ static int dump_one(const char *path, bool fragment) {
    anvil_document doc;
    if (fragment) {
       doc = anvil_parse_value_fragment(bytes, len);
-   } else if (g_limit_set || g_refuse_includes || g_allow_includes) {
+   } else if (g_limit_set || g_refuse_includes || g_allow_includes || g_folder) {
       anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = g_limit_set ? g_max_expanded : 0,
                                  .includes = g_refuse_includes  ? ANVIL_INCLUDES_REFUSE
                                              : g_allow_includes ? ANVIL_INCLUDES_FOLLOW
-                                                                : ANVIL_INCLUDES_DEFAULT};
+                                                                : ANVIL_INCLUDES_DEFAULT,
+                                 .reader = g_folder ? anvil_folder_reader_read : NULL,
+                                 .reader_user = g_folder};
       doc = memory ? anvil_load_buffer_ex(bytes, len, &opts) : anvil_load_ex(load_path, &opts);
    } else if (memory) {
       doc = anvil_load_buffer(bytes, len);
@@ -713,6 +718,9 @@ static int dump_one(const char *path, bool fragment) {
    }
    if (g_absolute_root) {
       puts("absolute-root");
+   }
+   if (g_folder) {
+      puts("include-folder");
    }
    if (g_identity) {
       identity_reset();
@@ -785,6 +793,12 @@ int main(int argc, char **argv) {
          g_from_memory = true;
       } else if (strcmp(argv[i], "--absolute-root") == 0) {
          g_absolute_root = true;
+      } else if (strcmp(argv[i], "--include-folder") == 0 && i + 1 < argc && !g_folder) {
+         g_folder = anvil_folder_reader_new(argv[++i]);
+         if (!g_folder) {
+            fprintf(stderr, "anvil-dump: --include-folder %s is not a folder\n", argv[i]);
+            return 2;
+         }
       } else if (strcmp(argv[i], "--failed-document") == 0) {
          g_failed_document = true;
       } else if (strcmp(argv[i], "--emit-dir") == 0 && i + 1 < argc && !emit_dir) {
@@ -798,7 +812,7 @@ int main(int argc, char **argv) {
          break;
       }
    }
-   bool load_switch = g_refuse_includes || g_allow_includes || g_from_memory || g_absolute_root;
+   bool load_switch = g_refuse_includes || g_allow_includes || g_from_memory || g_absolute_root || g_folder;
    if (g_refuse_includes && g_allow_includes) {
       fputs("anvil-dump: --allow-includes and --refuse-includes cannot be combined\n", stderr);
       return 2;
@@ -808,7 +822,7 @@ int main(int argc, char **argv) {
       return 2;
    }
    if (load_switch && (fragment || batch || positions || writer_script || writer_output || builder_script || schema_script)) {
-      fputs("anvil-dump: --allow-includes, --refuse-includes, --from-memory and --absolute-root apply to a document load only\n", stderr);
+      fputs("anvil-dump: --allow-includes, --refuse-includes, --from-memory, --absolute-root and --include-folder apply to a document load only\n", stderr);
       return 2;
    }
    if (batch) {
@@ -855,7 +869,7 @@ int main(int argc, char **argv) {
    }
    if (!path || ((writer_script || writer_output || builder_script || schema_script) && (fragment || (writer_script && writer_output) || (builder_script && (writer_script || writer_output)) || (schema_script && (writer_script || writer_output || builder_script)))) ||
        (emit_dir && !builder_script)) {
-      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--allow-includes | --refuse-includes]\n                  [--from-memory] [--absolute-root] [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
+      fputs("usage: anvil-dump [--fragment] [--identity] [--max-expanded N] [--allow-includes | --refuse-includes]\n                  [--from-memory] [--absolute-root] [--include-folder <dir>]\n                  [--failed-document] <file | ->\n       anvil-dump --batch  (paths on stdin)\n"
             "       anvil-dump --positions [--fragment] <file | ->\n"
             "       anvil-dump --writer-script <script> | --writer-output <script>\n"
             "       anvil-dump --builder-script <script> [--emit-dir <dir>]\n"
@@ -871,5 +885,7 @@ int main(int argc, char **argv) {
    if (writer_script || writer_output) {
       return writer_script_run(path, writer_output);
    }
-   return dump_one(path, fragment);
+   int rc = dump_one(path, fragment);
+   anvil_folder_reader_dispose(g_folder);
+   return rc;
 }
