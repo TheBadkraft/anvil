@@ -59,7 +59,7 @@ struct anvl_mod_ctx_t {
                          // lookup alike. NULL until mod_resolve_context runs. See
                          // notes/resolution-phase.md.
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
-   bool refuse_includes;  // the load option anvil_load_options.refuse_includes: the header scan refuses an include
+   bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
 };
 
 typedef enum {

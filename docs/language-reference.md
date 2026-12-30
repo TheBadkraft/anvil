@@ -284,8 +284,7 @@ Shared references are cheap to parse and expensive to expand. `w0 := { a := 1; }
 
 The limit is a **load option**, off by default. `anvil_load_ex(path, &opts)` and `anvil_load_buffer_ex(source, length, &opts)` take an
 `anvil_load_options` (`anvil_types.h`): `size` is the caller's `sizeof`, and `max_expanded_nodes` is the limit; `0`, a `NULL` options pointer
-or a `size` that ends before the member mean no limit. (The other member, `refuse_includes`, is in §7.) Without the option `anvil_load` and `anvil_load_buffer` behave exactly as before and the
-resolver does no extra work. A document over the limit fails to load with `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` (4055, public category
+or a `size` that ends before the member mean no limit. (The other member, `includes`, is in §7.) Without a limit the resolver does no extra work. A document over the limit fails to load with `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` (4055, public category
 `ANVIL_ERR_RESOLVE`, "The document expands to more values than the load option allows"), and nothing but the error is reported. A
 vtable caller uses `Anvil.load_ex` and `Anvil.load_buffer_ex`. Value fragments take no option: they hold no `$` reference, so their size is
 the size of the text.
@@ -503,13 +502,28 @@ attributes; the first statement ends it. An `include` after any statement is
 wherever it is, is `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` (2004); a `#!` that comes after a comment or
 statement, when no shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005).
 
-**Refusing includes.** By default an `include` is followed, and its path can name any file the process can read; a
-document may be able to show what it read, or whether a file exists, in the errors it causes. **Do not load text you do not
-trust with includes followed.** Set the load option `anvil_load_options.refuse_includes` (`anvil_load_ex`,
-`anvil_load_buffer_ex`): the word `include` where a declaration may stand is then `ANVL_ERR_INCLUDE_REFUSED` (4207,
-category `ANVIL_ERR_HEADER`), reported at the word, and nothing after it is read, so no file is opened or looked up and the
-result is the same whether the named file exists or not. An old caller whose `size` ends before the member follows
-includes. The rules are in section 6.8 of the ANVL Language Specification.
+**Whether a load follows includes** (a breaking change: memory text used to follow them) depends on how its text reached the reader:
+
+| Load | Includes by default |
+|---|---|
+| by path: `anvil_load`, `anvil_load_ex` | followed |
+| text in memory: `anvil_load_buffer`, `anvil_load_buffer_ex` (a schema or type registry loaded from text is loaded this way) | refused |
+
+An include path can name any file the process can read, and a document may be able to show what it read, or whether a
+file exists, in the errors it causes. Text in memory often comes from outside the program, so it refuses includes unless the
+caller allows them. The caller chooses for one load with `anvil_load_options.includes`: `ANVIL_INCLUDES_DEFAULT` (zero, so a
+zeroed struct or a `size` that ends before the member), `ANVIL_INCLUDES_FOLLOW` or `ANVIL_INCLUDES_REFUSE`; any other value
+refuses. **Do not load a file you do not trust with includes followed.**
+
+A refused include is `ANVL_ERR_INCLUDE_REFUSED` (4207, category `ANVIL_ERR_HEADER`), reported at the word `include`, and
+nothing after the word is read: no file is opened or looked up, so the result is the same whether the named file exists or
+not. Memory text that follows includes resolves a relative path against the working directory of the process. A value
+fragment holds no include. The rules are in section 6.8 of the ANVL Language Specification.
+
+```c
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW}; // text you trust
+anvil_document doc = anvil_load_buffer_ex(text, length, &opts);
+```
 
 **The shebang comes first.** When a document has a shebang, it is the first thing in the file; only white space may
 precede it. A comment before it is 2005, the same as a statement before it (message: "Shebang must come first; put
@@ -687,7 +701,7 @@ code 0 and an empty message; the category is unchanged. The names were spelled `
 | 4204 | `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` | an `include` of a file that does not exist, or of a directory |
 | 4202 | `ANVL_ERR_INCLUDE_AMP_FORBIDDEN` | `include` in an AMP document (§11) |
 | 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, found by normalised path |
-| 4207 | `ANVL_ERR_INCLUDE_REFUSED` | `include` in a load with the `refuse_includes` option (§7) |
+| 4207 | `ANVL_ERR_INCLUDE_REFUSED` | `include` in a load that refuses includes: text in memory by default, or by the `includes` load option (§7) |
 | 4401 | `ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR` | an AMP array or tuple element that is not a scalar (§11) |
 | 5001 | `ANVL_ERR_PARSER_UNEXPECTED_CHAR` | a control character where a token belongs |
 
