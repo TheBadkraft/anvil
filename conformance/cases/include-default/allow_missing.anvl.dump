@@ -1,7 +1,6 @@
 anvil-dump 2
 mode document
 from-memory
-allow-includes
 input-bytes 47
 status error
 dialect AML

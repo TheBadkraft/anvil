@@ -53,7 +53,6 @@ mode document|fragment
 limit max-expanded=N              (only when the load had the expansion budget; see "The expansion budget")
 from-memory                       (only when the load had --from-memory; see "Text from memory")
 refuse-includes                   (only when the load had --refuse-includes: anvil_load_options.includes)
-allow-includes                    (only when the load had --allow-includes: the same option)
 absolute-root                     (only when the load had --absolute-root)
 input-bytes N
 status ok|error
@@ -481,7 +480,8 @@ is not: their dumps are identical byte for byte (the two inputs have the same le
 Whether a load follows includes depends on how its text reached the reader (ANVL Language Specification, section 6.8):
 text in memory refuses them (4207 at the word `include`), a load by path follows them. `anvil-dump --from-memory <file>`
 loads the file bytes with `anvil_load_buffer`, as text with no path (`-`, stdin, does the same without the record).
-`--allow-includes` sets `anvil_load_options.includes` to `ANVIL_INCLUDES_FOLLOW`; a followed relative include in memory
+`--allow-includes` sets `anvil_load_options.includes` to `ANVIL_INCLUDES_FOLLOW` and adds no record (an allowed load dumps
+as one with no switch does); a followed relative include in memory
 text is resolved against the working directory. `--absolute-root` makes the entry path absolute before a load by path.
 In `cases/include-default/`, an input named `memory_*` is run with `--from-memory`, `allow_*` with `--from-memory
 --allow-includes`, and any other by path with no option. `memory_existing.anvl` and `memory_missing.anvl` dump
