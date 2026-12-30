@@ -412,3 +412,11 @@ covers Node and the browser); they are not variants, get no mirror tickets, and 
      closes the ticket with evidence that it is not affected: the reproduction it ran and the result.
    - **Closing the loop.** The fix's resolution lists every variant and its result: covered by corpus case X,
      mirror ticket Y, or not affected (with the evidence). A fix is not resolved while any variant is unaccounted for.
+7. **Bindings move only to full Native releases** (owner, Rivet Q-121, 2026-12-30: "we only bring bindings to parity
+   with full releases"). A binding's `vendor/anvil` pin is a Native release tag, so its parity claim is "100% of
+   Native release X". Its mirror tickets are filed when a Native release is cut, not at each merge (rule 4 still
+   applies to the ports). A pin between tags is moved to the next release tag at that binding's next pin move.
+8. **Frozen variants.** A variant with no consumer may be frozen at a full Native release: it gets no mirror
+   tickets, its repo and downloads stay, and the parity matrix marks it frozen. A revived variant moves to the
+   then-current release. Frozen since 2026-12-30 (Q-121): anvl-java-binding and anvl-net-binding
+   (Anvil.Net.Interop), both at full parity with Native 0.14.1-rc (`parity-matrix.py --strict v0.14.1-rc`).
