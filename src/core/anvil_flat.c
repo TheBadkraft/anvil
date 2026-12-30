@@ -136,6 +136,10 @@ static anvil_document load_common(anvl_source_origin origin, const char *source,
                                      : ANVIL_INCLUDES_DEFAULT;
    ctx->refuse_includes = includes == ANVIL_INCLUDES_DEFAULT ? origin == ANVL_SOURCE_FROM_BUFFER
                                                              : includes != ANVIL_INCLUDES_FOLLOW;
+   if (opts && opts->size >= offsetof(anvil_load_options, reader_user) + sizeof opts->reader_user) {
+      ctx->reader = opts->reader;
+      ctx->reader_user = opts->reader_user;
+   }
 
    module_document doc = NULL;
    if (ANVL_RES_OK != doc_initialize(&doc, &err_code) || !doc) {

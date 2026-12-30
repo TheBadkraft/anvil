@@ -19,6 +19,7 @@
  * ********************************************************************** */
 #pragma once
 
+#include "anvil_types.h"
 #include "types.h"
 #include "constants.h"
 #include "errors.h"
@@ -60,6 +61,8 @@ struct anvl_mod_ctx_t {
                          // notes/resolution-phase.md.
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
+   anvil_include_reader reader; // anvil_load_options.reader: when set, the only way an include is reached (spec 6.9)
+   void *reader_user;
 };
 
 typedef enum {

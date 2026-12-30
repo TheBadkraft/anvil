@@ -700,6 +700,18 @@ static void include_error_position(module_document parent, anvl_include inc, usi
    }
 }
 
+// The child's source from the load's reader. A file the reader does not give is a file that is not found.
+static anvl_result include_read_child(module_context ctx, module_document child, const char *path,
+                                      anvl_err_code *out_err_code) {
+   const char *bytes = NULL;
+   size_t length = 0;
+   if (!ctx->reader(ctx->reader_user, path, strlen(path), &bytes, &length)) {
+      *out_err_code = ANVL_ERR_IO_FILE_NOT_FOUND;
+      return ANVL_RES_ERR;
+   }
+   return doc_load_source(child, ANVL_SOURCE_FROM_BUFFER, bytes, length, out_err_code);
+}
+
 static anvl_result include_load_child(module_context ctx, module_document parent,
                                       anvl_include inc, const include_file_frame *files, list stack,
                                       usize *out_size,
@@ -723,9 +735,10 @@ static anvl_result include_load_child(module_context ctx, module_document parent
    memcpy(include_name, inc->path.start + 1, path_len);
    include_name[path_len] = '\0';
 
-   // Resolve relative to the parent document's directory.
+   // Resolve relative to the parent document's directory. A reader is given paths relative to the root (spec 6.9),
+   // so with one a declaration in the root (the frame with none above it) is used as written.
    char resolved[INCLUDE_PATH_MAX];
-   if (include_name[0] == '/') {
+   if (include_name[0] == '/' || (ctx->reader && !files->up)) {
       if (strlen(include_name) >= INCLUDE_PATH_MAX) {
          err_code = ANVL_ERR_INVALID_ARGUMENT;
          goto error;
@@ -758,7 +771,8 @@ static anvl_result include_load_child(module_context ctx, module_document parent
       goto error;
    }
 
-   anvl_result res = doc_load_source(child, ANVL_SOURCE_FROM_FILE, resolved, 0, &err_code);
+   anvl_result res = ctx->reader ? include_read_child(ctx, child, resolved, &err_code)
+                                 : doc_load_source(child, ANVL_SOURCE_FROM_FILE, resolved, 0, &err_code);
    if (res != ANVL_RES_OK) {
       if (err_code == ANVL_ERR_IO_FILE_NOT_FOUND || err_code == ANVL_ERR_IO_FILE_READ ||
           err_code == ANVL_ERR_IO_INVALID_PATH) {
@@ -896,7 +910,8 @@ anvl_result mod_load_includes(module_context ctx, module_document root, usize *o
    // The root's file identity is the one its load recorded in the document (ino 0 for a buffer).
    uint64_t root_dev = root->file.dev, root_ino = root->file.ino;
    char root_buf[INCLUDE_PATH_MAX];
-   const char *root_id = include_normalize_path(root->filepath, root_buf, sizeof(root_buf));
+   // A reader is never given the root's path, so no path it is asked for names the root ("" is no normalised path).
+   const char *root_id = ctx->reader ? "" : include_normalize_path(root->filepath, root_buf, sizeof(root_buf));
    anvl_result res = include_load_dependencies(ctx, root, root_id, root_dev, root_ino, NULL, stack, &total, &err_code);
 
    List.dispose(stack);

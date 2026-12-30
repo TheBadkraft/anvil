@@ -1,5 +1,5 @@
 level 5
-headers 3cd1b1acb761413a8c97d55a13013220547242ee872d914cac69bacfe0362127
+headers 5aac6b6ea60ea1639dc84421eed710d526b6d269bbdae6dbed718e3eebbdfc02
 export Anvil
 export Attribute
 export Builder
@@ -64,6 +64,9 @@ export anvil_error_get_line
 export anvil_error_get_message
 export anvil_error_get_name
 export anvil_error_get_source
+export anvil_folder_reader_dispose
+export anvil_folder_reader_new
+export anvil_folder_reader_read
 export anvil_get_abi_level
 export anvil_get_abi_level_min
 export anvil_get_error
