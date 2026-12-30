@@ -7,6 +7,7 @@
 
 #include "grammar.h"
 #include "constants.h"
+#include "internal/keyed_hash.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -298,7 +299,7 @@ bool wg_format_double(double value, char out[40]) {
 }
 
 /* ----------------------------------------------------------------------- *
- * Name set: open addressing, FNV-1a, grown at 50% load
+ * Name set: open addressing, FNV-1a (keyed when flooded), grown at 50% load
  * ----------------------------------------------------------------------- */
 // True 64-bit FNV-1a on every target (same constants as src/sigma/map.c). It used to accumulate in
 // a size_t, which silently truncated both constants on 32-bit targets (wasm32, 32-bit ARM, -m32):
@@ -316,22 +317,49 @@ uint64_t wg_hash_name(const char *s) {
    return h;
 }
 
-// A slot index: the low bits of the hash. capacity is a power of two, so the mask is < capacity.
-static size_t slot_for(const char *name, size_t capacity) {
-   return (size_t)(wg_hash_name(name) & (uint64_t)(capacity - 1));
+#define NO_SLOT SIZE_MAX
+
+// The hash the set places names by: FNV-1a until a probe passes ANVL_PROBE_LIMIT (hash flooding), then the keyed
+// hash for good (BR-2612-anvl-core-001). The slot index is its low bits; capacity is a power of two.
+static size_t slot_for(const char *name, size_t capacity, bool keyed) {
+   uint64_t h = keyed ? anvl_keyed_hash(name, strlen(name)) : wg_hash_name(name);
+   return (size_t)(h & (uint64_t)(capacity - 1));
 }
 
-static bool nameset_grow(wg_nameset *set) {
-   size_t capacity = set->capacity ? set->capacity * 2 : 64;
+// The slot holding `name` (*found), or the empty slot where it belongs. NO_SLOT when an unkeyed set has neither within
+// ANVL_PROBE_LIMIT of the home slot: every name of such a set is that close to home, so the name is absent.
+static size_t nameset_probe(const wg_nameset *set, const char *name, bool *found) {
+   size_t at = slot_for(name, set->capacity, set->keyed);
+   *found = false;
+   for (size_t probe = 0; set->keyed || probe <= ANVL_PROBE_LIMIT; probe++) {
+      if (!set->slots[at]) {
+         return at;
+      }
+      if (strcmp(set->slots[at], name) == 0) {
+         *found = true;
+         return at;
+      }
+      at = (at + 1) & (set->capacity - 1);
+   }
+   return NO_SLOT;
+}
+
+// Re-places every name in `capacity` slots; switches to the keyed hash if FNV-1a would put one beyond the limit.
+static bool nameset_rebuild(wg_nameset *set, size_t capacity, bool keyed) {
    char **slots = calloc(capacity, sizeof *slots);
    if (!slots) {
       return false;
    }
    for (size_t i = 0; i < set->capacity; i++) {
       if (set->slots[i]) {
-         size_t at = slot_for(set->slots[i], capacity);
+         size_t at = slot_for(set->slots[i], capacity, keyed), probe = 0;
          while (slots[at]) {
             at = (at + 1) & (capacity - 1);
+            probe++;
+         }
+         if (!keyed && probe > ANVL_PROBE_LIMIT) {
+            free(slots);
+            return nameset_rebuild(set, capacity, true);
          }
          slots[at] = set->slots[i];
       }
@@ -339,6 +367,7 @@ static bool nameset_grow(wg_nameset *set) {
    free(set->slots);
    set->slots = slots;
    set->capacity = capacity;
+   set->keyed = keyed;
    return true;
 }
 
@@ -360,27 +389,23 @@ static void name_free(char *name) {
    }
 }
 
-// One probe sequence for both add and put: the slot of `name`, or the empty slot where it belongs. -1 on allocation failure.
-static long nameset_slot(wg_nameset *set, const char *name, bool *found) {
-   if (set->count * 2 >= set->capacity && !nameset_grow(set)) {
-      return -1;
+// One probe sequence for both add and put: the slot of `name`, or the empty slot where it belongs. NO_SLOT on allocation failure.
+static size_t nameset_slot(wg_nameset *set, const char *name, bool *found) {
+   if (set->count * 2 >= set->capacity &&
+       !nameset_rebuild(set, set->capacity ? set->capacity * 2 : 64, set->keyed)) {
+      return NO_SLOT;
    }
-   size_t at = slot_for(name, set->capacity);
-   while (set->slots[at]) {
-      if (strcmp(set->slots[at], name) == 0) {
-         *found = true;
-         return (long)at;
-      }
-      at = (at + 1) & (set->capacity - 1);
+   size_t at = nameset_probe(set, name, found);
+   if (at == NO_SLOT && nameset_rebuild(set, set->capacity, true)) {
+      at = nameset_probe(set, name, found);
    }
-   *found = false;
-   return (long)at;
+   return at;
 }
 
 int wg_nameset_put(wg_nameset *set, const char *name, size_t value) {
    bool found;
-   long at = nameset_slot(set, name, &found);
-   if (at < 0) {
+   size_t at = nameset_slot(set, name, &found);
+   if (at == NO_SLOT) {
       return -1;
    }
    if (found) {
@@ -399,16 +424,14 @@ size_t wg_nameset_get(const wg_nameset *set, const char *name) {
    if (set->capacity == 0) {
       return 0;
    }
-   size_t at = slot_for(name, set->capacity);
-   while (set->slots[at]) {
-      if (strcmp(set->slots[at], name) == 0) {
-         size_t value;
-         memcpy(&value, set->slots[at] - sizeof value, sizeof value);
-         return value;
-      }
-      at = (at + 1) & (set->capacity - 1);
+   bool found;
+   size_t at = nameset_probe(set, name, &found);
+   if (!found) {
+      return 0;
    }
-   return 0;
+   size_t value;
+   memcpy(&value, set->slots[at] - sizeof value, sizeof value);
+   return value;
 }
 
 int wg_nameset_add(wg_nameset *set, const char *name) {
