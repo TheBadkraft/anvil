@@ -441,25 +441,89 @@ class ShippedDataTests(unittest.TestCase):
         self.assertTrue(es[0].summary)
         self.assertEqual(sorted(set(k for e in es for k in e.kinds)), sorted(pm.KINDS))
 
-    def test_the_shipped_config_names_the_six_variants(self):
+    # Every repo we ship that carries a vendor/anvil pin, with its kind. A new one is added here and to variants.conf
+    # together (the list is stated, not found by scanning the disk). The Java FFM binding is anvl-java-binding
+    # (JAVA-R0, 2026-12-15) and anvil.java the pure port; the .NET binding is anvl-net-binding (NET-R0, 2026-12-22,
+    # assembly Anvil.Net.Interop) and anvil.net the pure port.
+    SHIPPED = {"anvil.js": "port", "anvil.py": "port", "anvil.java": "port", "anvil.net": "port",
+               "anvl-py-binding": "binding", "anvl-net-binding": "binding", "anvl-java-binding": "binding"}
+    RETIRED = ("anvil.node", "anvil.wasm")  # owner 2026-12-12: retired with the anvil.js port
+
+    def config(self):
         path = os.path.join(HERE, "variants.conf")
         self.assertTrue(os.path.exists(path), path)
         with open(path) as f:
-            vs = {v.name: v for v in pm.parse_config(f.read())}
-        # anvil.node and anvil.wasm are retired (owner 2026-12-12): none of the two. The Java FFM binding was
-        # renamed anvl-java-binding (JAVA-R0, 2026-12-15); the name anvil.java is the pure port's,
-        # listed since its last feature phase (JAVA-P4, FR-2612-anvl-java-008) merged.
-        # The .NET binding was renamed anvl-net-binding (NET-R0, 2026-12-22); the pure port anvil.net is not
-        # listed until a phase of it is merged.
-        self.assertEqual(sorted(vs), sorted(["anvil.js", "anvil.py", "anvil.java", "anvl-py-binding", "anvl-net-binding", "anvl-java-binding"]))
-        self.assertEqual(vs["anvil.js"].kind, "port")
-        self.assertEqual(vs["anvil.py"].kind, "port")
-        self.assertEqual(vs["anvil.java"].kind, "port")
+            return {v.name: v for v in pm.parse_config(f.read())}
+
+    def test_the_shipped_config_lists_every_shipped_repo_with_a_pin(self):
+        vs = self.config()
+        self.assertEqual({n: v.kind for n, v in vs.items()}, self.SHIPPED)
         self.assertEqual(vs["anvil.java"].branch, "master")
-        self.assertEqual(vs["anvl-java-binding"].kind, "binding")
         self.assertEqual(vs["anvl-java-binding"].branch, "master")
-        self.assertEqual(vs["anvl-net-binding"].kind, "binding")
-        self.assertNotIn("anvil.net", vs)
+        for name, v in vs.items():
+            self.assertEqual(os.path.basename(v.path), name)
+        for name in self.RETIRED:
+            self.assertNotIn(name, vs)
+
+    def test_the_shipped_config_freezes_the_two_old_bindings_at_v0_14_1_rc(self):
+        frozen = {n: v.frozen for n, v in self.config().items() if v.frozen}
+        self.assertEqual(frozen, {"anvl-java-binding": "v0.14.1-rc", "anvl-net-binding": "v0.14.1-rc"})
+
+
+class FrozenTests(unittest.TestCase):
+    """A variant frozen at a Native release (STANDARDS 10.8): `frozen=REF` in the config."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        self.native, self.shas = make_native(self.root)
+        self.entries = ledger_for(self.shas)
+
+    def matrix(self, pin, frozen):
+        v = pm.Variant("v", "binding", make_variant(self.root, "v", pin), None, frozen)
+        return pm.compute_matrix(self.native, self.entries, [v])
+
+    def test_parse_config_reads_the_frozen_marker(self):
+        vs = pm.parse_config("a binding /p/a frozen=v1\nb binding /p/b master frozen=v2\nc port /p/c\n")
+        self.assertEqual([(v.branch, v.frozen) for v in vs], [(None, "v1"), ("master", "v2"), (None, None)])
+
+    def test_an_empty_frozen_marker_is_refused(self):
+        with self.assertRaises(pm.ConfigError) as cm:
+            pm.parse_config("a binding /p/a frozen=\n")
+        self.assertIn("line 1", str(cm.exception))
+
+    def test_the_text_matrix_shows_a_frozen_variant(self):
+        out = pm.render_text(self.matrix(self.shas["c2"], "v1"))
+        row = [ln for ln in out.splitlines() if ln.startswith("v ")][0]
+        self.assertIn("frozen at v1", row)
+        self.assertIn("2 of 3", row)
+
+    def test_strict_skips_what_a_frozen_variant_lacks_after_its_freeze(self):
+        m = self.matrix(self.shas["c2"], "v1")
+        self.assertEqual(pm.strict_failures(m, self.native, self.shas["c4"]), [])
+
+    def test_strict_still_fails_a_frozen_variant_short_of_its_freeze(self):
+        m = self.matrix(self.shas["c1"], "v1")
+        self.assertEqual([f[1] for f in pm.strict_failures(m, self.native, self.shas["c4"])], [self.shas["c2"]])
+
+    def test_the_cli_passes_strict_for_a_frozen_variant_and_refuses_an_unknown_freeze(self):
+        ledger = os.path.join(self.root, "ledger.txt")
+        with open(ledger, "w") as f:
+            f.write(HEADER + "".join("%s T-%s abi change %s\n" % (self.shas[n], n, n) for n in ("c2", "c3", "c4")))
+        old = make_variant(self.root, "old", self.shas["c2"])
+        config = os.path.join(self.root, "variants.conf")
+        cmd = [sys.executable, "-B", os.path.join(HERE, "parity-matrix.py"), "--native", self.native, "--ledger", ledger,
+               "--config", config, "--strict", self.shas["c4"]]
+        with open(config, "w") as f:
+            f.write("old binding %s frozen=v1\n" % old)
+        p = subprocess.run(cmd, capture_output=True, text=True, env=GIT_ENV)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(config, "w") as f:
+            f.write("old binding %s frozen=no-such-tag\n" % old)
+        p = subprocess.run(cmd, capture_output=True, text=True, env=GIT_ENV)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn("no-such-tag", p.stderr)
 
 
 if __name__ == "__main__":

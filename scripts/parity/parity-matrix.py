@@ -15,7 +15,7 @@ KINDS = ("behaviour", "abi", "error-code", "corpus-mode")
 Entry = collections.namedtuple("Entry", "commit tickets kinds summary line")
 
 
-Variant = collections.namedtuple("Variant", "name kind path branch")
+Variant = collections.namedtuple("Variant", "name kind path branch frozen", defaults=(None,))
 Pin = collections.namedtuple("Pin", "status sha ref detail")
 VARIANT_KINDS = ("port", "binding")
 
@@ -81,6 +81,8 @@ def parse_config(text):
         if not line or line.startswith("#"):
             continue
         f = line.split()
+        if f[-1].startswith("frozen="):
+            f.pop()
         if len(f) not in (3, 4):
             raise ConfigError("line %d: want '<name> <port|binding> <path> [<branch>]'" % no)
         if f[1] not in VARIANT_KINDS:
