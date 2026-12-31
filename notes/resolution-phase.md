@@ -74,7 +74,7 @@ The merge above copies a base's members into every derived object, which is quad
 
 **Costs** (U: slots along the chain, at most the number of members in the context; the critical bit falls at every step down, so a tree is at most log2 U + 1 deep, never more than 32): count O(1); at O(1) for an own member, else O(log U); find O(own) + O(log N); a whole cursor walk O(count); building a view O(own * log U) time and new nodes (20 bytes each), never O(inherited). Measured: about 230 bytes per object in a chain of 16000, about 520 per object deriving from a base of 32000 members.
 
-**Use.** `anvl_views_new`, `anvl_views_add` for every object with each base before what derives from it (the order of `mg_merge_chain`'s unwinding), `anvl_views_seal` once, `anvl_views_get`. A sealed set is read-only and may be read from any thread. Own members are copied out at `add`. Names must be unique within one own list, which the parser guarantees (3022).
+**Use.** `anvl_views_new`, `anvl_views_add` for every object with each base before what derives from it (the order of `mg_merge_chain`'s unwinding), `anvl_views_seal` once, `anvl_views_get`. A sealed set is read-only and may be read from any thread. Own members are copied out at `add`. Names must be unique within one own list, which the parser guarantees (error 4001, ANVL_ERR_PARSER_DUPLICATE_FIELD_IN_OBJECT).
 
 ## Why document processing order doesn't matter
 
