@@ -34,7 +34,6 @@
 
 #include "internal/module.h"
 
-#if WITH_ASL
 
 /* Deepest expression nesting asl_parse_body accepts: each '(' group and each prefix unary
  * operator counts one level. Past it the parse fails with ANVL_ERR_ASL_NESTING_TOO_DEEP
@@ -144,4 +143,3 @@ typedef asl_ast_node_t *asl_ast_node;
  */
 asl_ast_node asl_parse_body(anvl_slice body, bump_allocator arena, anvl_err_code *out_err_code);
 
-#endif

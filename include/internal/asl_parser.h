@@ -28,7 +28,6 @@
 
 #include "internal/module.h"
 
-#if WITH_ASL
 /**
  * @brief One parameter in a function declaration's parameter list: a name,
  * plus either an optional default literal (`greeting = "Hello"`) or a
@@ -74,4 +73,3 @@ typedef anvl_asl_param_t *anvl_asl_param;
  * set otherwise (dialect mismatch, or a malformed signature).
  */
 bool asl_parse_function_decl(anvl_source src, anvl_statement *out_stmt);
-#endif

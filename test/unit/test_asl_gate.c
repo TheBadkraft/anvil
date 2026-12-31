@@ -1,0 +1,280 @@
+/* ********************************************************************** *
+ * Copyright (c) 2026 Quantum Override. All rights reserved.              *
+ * SPDX-License-Identifier: Proprietary                                   *
+ * ---------------------------------------------------------------------- *
+ * test_asl_gate.c - the per-load flag that lets a load read AnvilScript  *
+ * ---------------------------------------------------------------------- *
+ * Author: BadKraft                                                       *
+ * File: test/unit/test_asl_gate.c                                        *
+ * ---------------------------------------------------------------------- *
+ * FR-2612-anvl-asl-001 (option D, slice (a) on main). The boundary         *
+ * reader is always compiled; whether a load may read a '#!asl' document  *
+ * is the internal flag module_context.allow_script, false by default.    *
+ * Nothing public changes. Built in the ordinary unit build, with no      *
+ * compile switch.                                                        *
+ * ********************************************************************** */
+
+#include "anvil.h"
+#include "types.h"
+#include "internal/constants.h"
+#include "internal/asl_parser.h"
+#include "internal/module.h"
+#include "internal/source.h"
+#include "internal/source_registry.h"
+#include "testbit.h"
+#include "std.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+// ----------------
+#include "../utilities/debug.h"
+#include "../utilities/helpers.h"
+#include <sigma/list.h>
+#include <sigma/types.h>
+
+static void th(void) {
+   (void)reset_context_spec_defaults(NULL);
+}
+
+/* Registers a fixture and scans its header with the flag as given. */
+static module_document gate_doc(const char *fixture, bool allow, module_context *out_ctx,
+                                anvl_result *out_scan, anvl_err_code *out_err) {
+   module_document doc = setup_registered_file(fixture, out_ctx);
+   if (!doc) {
+      return NULL;
+   }
+   (*out_ctx)->allow_script = allow;
+   *out_err = ANVL_ERR_NONE;
+   *out_scan = doc_scan_header(doc, out_err);
+   if (ANVL_RES_OK == *out_scan) {
+      usize size_hint = 0;
+      (void)mod_load_includes(*out_ctx, doc, &size_hint, out_err);
+      mod_ctx_create_arena(*out_ctx, mod_ctx_arena_size_hint(size_hint), out_err);
+   }
+   return doc;
+}
+
+/* The first statement of a flag-set document that parsed, or NULL after reporting why. */
+static anvl_statement first_statement(const char *tag, const char *fixture, module_context *out_ctx) {
+   anvl_result scan = ANVL_RES_ERR;
+   anvl_err_code err = ANVL_ERR_NONE;
+   module_document doc = gate_doc(fixture, true, out_ctx, &scan, &err);
+   TestBit.is_not_null(doc, tag);
+   if (!doc) {
+      return NULL;
+   }
+   TestBit.is_equal_int(ANVL_RES_OK, scan, tag);
+   if (ANVL_RES_OK != scan) {
+      return NULL;
+   }
+   anvl_result res = doc_parse_body(doc, &err);
+   TestBit.is_equal_int(ANVL_RES_OK, res, tag);
+   anvl_statement stmt = NULL;
+   if (ANVL_RES_OK == res) {
+      FArray.get(doc->body, 0, sizeof(anvl_statement), (object *)&stmt);
+   }
+   TestBit.is_not_null(stmt, tag);
+   return stmt;
+}
+
+/* AG01 - with no flag set, a '#!asl' document is refused with 2012 at header scan. */
+static void test_ag01_default_load_refuses_shebang_asl(void) {
+   module_context ctx = NULL;
+   anvl_result scan = ANVL_RES_OK;
+   anvl_err_code err = ANVL_ERR_NONE;
+   module_document doc = gate_doc("anvil_err_header_asl_not_supported.anvl", false, &ctx, &scan, &err);
+   TestBit.is_not_null(doc, "AG01: document registered");
+   if (doc) {
+      TestBit.is_equal_int(ANVL_RES_ERR, scan, "AG01: header scan refuses");
+      TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, err, "AG01: the code is 2012");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* AG02 - the flag set, the same document's header scans clean. */
+static void test_ag02_flag_set_reads_shebang_asl(void) {
+   module_context ctx = NULL;
+   anvl_result scan = ANVL_RES_ERR;
+   anvl_err_code err = ANVL_ERR_NONE;
+   module_document doc = gate_doc("anvil_err_header_asl_not_supported.anvl", true, &ctx, &scan, &err);
+   TestBit.is_not_null(doc, "AG02: document registered");
+   if (doc) {
+      TestBit.is_equal_int(ANVL_RES_OK, scan, "AG02: header scan accepts '#!asl'");
+      TestBit.is_equal_int(ANVL_ERR_NONE, err, "AG02: no error code");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* AG03 - flag set: a function statement carries its parameter names. */
+static void test_ag03_flag_set_function_carries_params(void) {
+   module_context ctx = NULL;
+   anvl_statement stmt = first_statement("AG03: reads", "asl_function_decl_params.anvl", &ctx);
+   if (stmt && stmt->value) {
+      TestBit.is_equal_int(ANVL_STMT_FUNCTION, (long long)stmt->kind, "AG03: kind is ANVL_STMT_FUNCTION");
+      TestBit.is_equal_int(3, (long long)List.size(stmt->value->function.params), "AG03: three parameters");
+      anvl_asl_param p = NULL;
+      List.get(stmt->value->function.params, 2, (object *)&p);
+      TestBit.is_true(p && Source.slice_equals(p->name, "c"), "AG03: the third parameter is 'c'");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* AG04 - flag set: a parameter's default literal is kept. */
+static void test_ag04_flag_set_function_carries_defaults(void) {
+   module_context ctx = NULL;
+   anvl_statement stmt = first_statement("AG04: reads", "asl_function_decl_default_string.anvl", &ctx);
+   if (stmt && stmt->value) {
+      anvl_asl_param p = NULL;
+      List.get(stmt->value->function.params, 1, (object *)&p);
+      TestBit.is_true(p && p->default_value && Source.slice_equals(p->default_value->text, "Hello"),
+                      "AG04: 'greeting' defaults to Hello");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* AG05 - flag set: the trailing [] marker is kept. */
+static void test_ag05_flag_set_function_carries_vararg_marker(void) {
+   module_context ctx = NULL;
+   anvl_statement stmt = first_statement("AG05: reads", "asl_function_decl_vararg.anvl", &ctx);
+   if (stmt && stmt->value) {
+      anvl_asl_param p = NULL;
+      List.get(stmt->value->function.params, 0, (object *)&p);
+      TestBit.is_true(p && p->is_vararg, "AG05: 'args' is the [] parameter array");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* AG06 - flag set: the body span is the brace-aware interior. */
+static void test_ag06_flag_set_function_carries_body_span(void) {
+   module_context ctx = NULL;
+   anvl_statement stmt = first_statement("AG06: reads", "asl_function_decl_nested_braces.anvl", &ctx);
+   if (stmt && stmt->value) {
+      anvl_slice body = anvl_function_body(stmt->value);
+      TestBit.is_equal_int(2, (long long)Source.slice_length(body), "AG06: body interior is '{}'");
+   }
+   mod_ctx_dispose(ctx);
+}
+
+/* The body of a non-AnvilScript document that has a '(' where ':=' belongs, read with the flag as given. */
+static anvl_err_code body_error(const char *fixture, bool allow) {
+   module_context ctx = NULL;
+   anvl_result scan = ANVL_RES_ERR;
+   anvl_err_code err = ANVL_ERR_NONE;
+   module_document doc = gate_doc(fixture, allow, &ctx, &scan, &err);
+   anvl_err_code code = ANVL_ERR_NONE;
+   if (doc && ANVL_RES_OK == scan) {
+      TestBit.is_equal_int(ANVL_RES_ERR, doc_parse_body(doc, &code), "the body is refused");
+   }
+   mod_ctx_dispose(ctx);
+   return code;
+}
+
+/* AG07 - default load: a '(' after a name in an AML or AMP document is the generic
+ * "expected ':='" error, as it always was; only a load that may read AnvilScript reaches the
+ * function-declaration reader (which names the dialect mismatch, 3100). */
+static void test_ag07_default_load_reads_no_function_declaration_in_aml(void) {
+   TestBit.is_equal_int(ANVL_ERR_PARSER_EXPECTED_ASSIGN, body_error("asl_function_decl_in_aml.anvl", false),
+                        "AG07: AML, no flag: expected ':='");
+   TestBit.is_equal_int(ANVL_ERR_PARSER_EXPECTED_ASSIGN, body_error("asl_function_decl_in_amp.anvl", false),
+                        "AG07: AMP, no flag: expected ':='");
+}
+
+/* A '#!asl' value fragment read with the flag as given: the parse result, and the code it recorded. */
+static anvl_result fragment_scan(bool allow, anvl_err_code *out_err) {
+   static const char text[] = "#!asl\n[1, 2]";
+   module_context ctx = NULL;
+   module_document doc = NULL;
+   anvl_result res = ANVL_RES_ERR;
+   *out_err = ANVL_ERR_NONE;
+   if (ANVL_RES_OK != mod_ctx_initialize(NULL, &ctx, out_err) || !ctx) {
+      return res;
+   }
+   if (ANVL_RES_OK != doc_initialize(&doc, out_err) || !doc) {
+      mod_ctx_dispose(ctx);
+      return res;
+   }
+   if (ANVL_RES_OK != doc_load_source(doc, ANVL_SOURCE_FROM_BUFFER, text, sizeof text - 1, out_err) ||
+       ANVL_RES_OK != mod_ctx_register_doc(ctx, doc, "<fragment>", out_err)) {
+      doc_dispose(doc);
+      mod_ctx_dispose(ctx);
+      return res;
+   }
+   ctx->allow_script = allow;
+   if (ANVL_RES_OK == mod_ctx_create_arena(ctx, mod_ctx_arena_size_hint(sizeof text), out_err)) {
+      anvl_value value = NULL;
+      res = anvl_parse_value_fragment(doc, &value, out_err);
+   }
+   mod_ctx_dispose(ctx);
+   return res;
+}
+
+/* AG08 - flag set: a '#!asl' value fragment is read; with no flag it is refused with 2012. */
+static void test_ag08_flag_set_reads_a_shebang_asl_fragment(void) {
+   anvl_err_code err = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_OK, fragment_scan(true, &err), "AG08: the fragment is read");
+   TestBit.is_equal_int(ANVL_RES_ERR, fragment_scan(false, &err), "AG08: no flag: refused");
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, err, "AG08: no flag: 2012");
+}
+
+/* AG09 - flag set: a shebang-less '.asl' file's header scans clean. */
+static void test_ag09_flag_set_reads_a_shebangless_asl_file(void) {
+   char dir[] = "/tmp/anvl_asl_gate_XXXXXX";
+   char path[128];
+   TestBit.is_not_null(mkdtemp(dir), "AG09: temp dir");
+   snprintf(path, sizeof path, "%s/a.asl", dir);
+   FILE *f = fopen(path, "wb");
+   TestBit.is_not_null(f, "AG09: temp file");
+   if (!f) {
+      rmdir(dir);
+      return;
+   }
+   fputs("name := David;\n", f);
+   fclose(f);
+
+   module_context ctx = NULL;
+   module_document doc = NULL;
+   anvl_err_code err = ANVL_ERR_NONE;
+   if (ANVL_RES_OK == mod_ctx_initialize(NULL, &ctx, &err) && ctx && ANVL_RES_OK == doc_initialize(&doc, &err) && doc) {
+      if (ANVL_RES_OK == doc_load_source(doc, ANVL_SOURCE_FROM_FILE, path, 0, &err) &&
+          ANVL_RES_OK == mod_ctx_register_doc(ctx, doc, path, &err)) {
+         ctx->allow_script = true;
+         TestBit.is_equal_int(ANVL_RES_OK, doc_scan_header(doc, &err), "AG09: header scan accepts a.asl");
+         TestBit.is_equal_int(ANVL_ERR_NONE, err, "AG09: no error code");
+      } else {
+         doc_dispose(doc);
+         TestBit.is_true(false, "AG09: a.asl loads and registers");
+      }
+   }
+   mod_ctx_dispose(ctx);
+   unlink(path);
+   rmdir(dir);
+}
+
+/* AG10 - no library source reads WITH_ASL: each preprocesses the same with no define, -DWITH_ASL=0 (what the
+ * downstream builds pass) and -DWITH_ASL=1. The shell prints the files that differ, or a failed preprocessor run. */
+static void test_ag10_no_library_source_depends_on_with_asl(void) {
+   static const char cmd[] =
+       "n=0; for f in ../../src/core/[!_]*.c ../../src/*.c ../../src/schema/*.c ../../src/writer/*.c; do "
+       "for d in '' -DWITH_ASL=0 -DWITH_ASL=1; do "
+       "out=$(gcc -E -P -std=c2x -I../../include -I/usr/local/include -D_POSIX_C_SOURCE=200809L -DANVL_BUILD=0 $d $f) "
+       "|| { echo \"preprocess failed: $f $d\" >&2; n=$((n+1)); continue; }; "
+       "if [ -z \"$d\" ]; then base=$out; elif [ \"$out\" != \"$base\" ]; then echo \"differs: $f $d\" >&2; n=$((n+1)); fi; "
+       "done; done; [ $n -eq 0 ]";
+   TestBit.is_equal_int(0, system(cmd), "AG10: every library source preprocesses the same with and without WITH_ASL");
+}
+
+int main(void) {
+   TestBit.run_ex("AG01_default_load_refuses_shebang_asl", NULL, test_ag01_default_load_refuses_shebang_asl, th);
+   TestBit.run_ex("AG02_flag_set_reads_shebang_asl", NULL, test_ag02_flag_set_reads_shebang_asl, th);
+   TestBit.run_ex("AG03_flag_set_function_carries_params", NULL, test_ag03_flag_set_function_carries_params, th);
+   TestBit.run_ex("AG04_flag_set_function_carries_defaults", NULL, test_ag04_flag_set_function_carries_defaults, th);
+   TestBit.run_ex("AG05_flag_set_function_carries_vararg_marker", NULL,
+                  test_ag05_flag_set_function_carries_vararg_marker, th);
+   TestBit.run_ex("AG06_flag_set_function_carries_body_span", NULL, test_ag06_flag_set_function_carries_body_span, th);
+   TestBit.run_ex("AG07_default_load_reads_no_function_declaration_in_aml", NULL,
+                  test_ag07_default_load_reads_no_function_declaration_in_aml, th);
+   TestBit.run_ex("AG08_flag_set_reads_a_shebang_asl_fragment", NULL, test_ag08_flag_set_reads_a_shebang_asl_fragment, th);
+   TestBit.run_ex("AG09_flag_set_reads_a_shebangless_asl_file", NULL, test_ag09_flag_set_reads_a_shebangless_asl_file, th);
+   TestBit.run_ex("AG10_no_library_source_depends_on_with_asl", NULL, test_ag10_no_library_source_depends_on_with_asl, th);
+   return TestBit.report();
+}

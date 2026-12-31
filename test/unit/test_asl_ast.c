@@ -37,6 +37,7 @@ static module_document setup_asl_doc(const char *fixture_name, module_context *o
    if (!doc) {
       return NULL;
    }
+   (*out_ctx)->allow_script = true; // FR-2612-anvl-asl-001: this suite reads AnvilScript
    anvl_err_code err_code = ANVL_ERR_NONE;
    if (ANVL_RES_OK != doc_scan_header(doc, &err_code)) {
       return doc;

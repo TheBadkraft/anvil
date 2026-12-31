@@ -126,8 +126,8 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: all clean val build test test_release
 .PHONY: build_test_writer build_test_writer_roundtrip build_test_builder build_test_builder_roundtrip
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
-.PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_ast build_test_types build_test_schema
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood test_dup_flood test_member_seam $(UNIT_CASES)
+.PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_gate build_test_asl_ast build_test_types build_test_schema
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_gate test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood test_dup_flood test_member_seam $(UNIT_CASES)
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -138,6 +138,7 @@ all: $(BIN)/test_version \
 	$(BIN)/test_body_amp \
 	$(BIN)/test_body_aml \
 	$(BIN)/test_body_asl \
+	$(BIN)/test_asl_gate \
 	$(BIN)/test_asl_ast \
 	$(BIN)/test_resolver \
 	$(BIN)/test_anvil_native \
@@ -452,6 +453,18 @@ build_test_body_amp: $(BIN)/test_body_amp
 
 test_body_amp: $(BIN)/test_version $(BIN)/test_body_amp
 	$(call run_test_bin,test_body_amp)
+	@if [ -z "$(filter build val,$(MAKECMDGOALS))" ]; then \
+		$(BIN)/test_version; \
+	fi
+
+$(BIN)/test_asl_gate: test_asl_gate.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -o $@
+
+build_test_asl_gate: $(BIN)/test_asl_gate
+
+test_asl_gate: $(BIN)/test_version $(BIN)/test_asl_gate
+	$(call run_test_bin,test_asl_gate)
 	@if [ -z "$(filter build val,$(MAKECMDGOALS))" ]; then \
 		$(BIN)/test_version; \
 	fi

@@ -61,6 +61,8 @@ struct anvl_mod_ctx_t {
                          // notes/resolution-phase.md.
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
+   bool allow_script;     // internal per-load flag: may this load read an AnvilScript document?
+                          // false (the default, on every public load) refuses it with 2012
 };
 
 typedef enum {
