@@ -947,8 +947,8 @@ static void test_b20_foreign_member(void) {
 
 /* ---------------------------------------------------------------------- *
  * B21 - the base checks of write/emit are linear in the number of members: a long chain, bases declared
- * later, and a ring, all under a generous bound (the first version walked every chain with a linear find,
- * so 3000 members took seconds; 100k must not blow the stack either)
+ * later, and a ring (the first version walked every chain with a linear find, so 3000 members took seconds; 100k must
+ * not blow the stack either). The time is checked as growth between two sizes, never as an absolute bound.
  * ---------------------------------------------------------------------- */
 static double seconds_since(const struct timespec *t0) {
    struct timespec t1;
@@ -977,22 +977,54 @@ static anvil_builder chain_builder(size_t n, bool ring) {
    return b;
 }
 
+// Process CPU time of one emit of b: neither other load on the machine nor waiting counts.
+static double emit_cpu_seconds(anvil_builder b) {
+   struct timespec t0, t1;
+   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t0);
+   anvil_builder_emit(b, NULL);
+   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t1);
+   return (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+}
+
+// GROWTH_BIG is 8x GROWTH_SMALL: a linear check costs about 8x as much (a little more once the graph leaves the caches), a
+// quadratic one about 64x. No bound is absolute, so a slow machine, load or valgrind moves both sides alike.
+#define GROWTH_SMALL 12500
+#define GROWTH_BIG 100000
+
+static void expect_linear_emit(anvil_builder small_b, anvil_builder big_b, const char *msg) {
+   double small = 1e9, big = 1e9;
+   for (int r = 0; r < 3; r++) {
+      double t = emit_cpu_seconds(small_b);
+      small = t < small ? t : small;
+   }
+   double limit = 24.0 * (small > 0.01 ? small : 0.01); // the floor keeps a few milliseconds of noise out
+   // the best of up to three, repeated only while over the limit; far over it is not noise
+   for (int r = 0; r < 3 && big >= limit; r++) {
+      double t = emit_cpu_seconds(big_b);
+      big = t < big ? t : big;
+      if (t > 4.0 * limit) {
+         break;
+      }
+   }
+   fprintf(stderr, "[growth] %s: %.3f s -> %.3f s (%.1fx, limit %.3f s)\n", msg, small, big,
+           big / (small > 0 ? small : 1e-9), limit);
+   TestBit.is_true(big < limit, msg);
+}
+
 static void test_b21_base_checks_are_linear(void) {
-   struct timespec t0;
-   clock_gettime(CLOCK_MONOTONIC, &t0);
    anvil_builder b = chain_builder(3000, false);
    size_t len = 0;
    const char *text = anvil_builder_emit(b, &len);
    TestBit.is_not_null(text, "B21: a 3000-member chain emits");
-   TestBit.is_true(seconds_since(&t0) < 2.0, "B21: a 3000-member chain emits in well under 2 s");
    anvil_builder_dispose(b);
 
    // a long chain, a ring and a chain that ends in a cycle: iterative, so the stack does not matter
-   b = chain_builder(100000, false);
-   clock_gettime(CLOCK_MONOTONIC, &t0); // the emit alone; a quadratic check would take minutes even natively
+   anvil_builder small = chain_builder(GROWTH_SMALL, false);
+   b = chain_builder(GROWTH_BIG, false);
    TestBit.is_not_null(anvil_builder_emit(b, NULL), "B21: a 100000-member chain emits");
-   TestBit.is_true(seconds_since(&t0) < 10.0, "B21: a 100000-member chain emits in well under 10 s");
+   expect_linear_emit(small, b, "B21: ... the base check grows linearly");
    anvil_builder_dispose(b);
+   anvil_builder_dispose(small);
    b = chain_builder(100000, true);
    TestBit.is_null(anvil_builder_emit(b, NULL), "B21: a 100000-member ring is refused");
    TestBit.is_equal_int(ANVIL_WRITER_ERR_INHERITANCE_CYCLE, anvil_builder_get_error(b), "B21: the ring is a cycle");
@@ -1425,40 +1457,6 @@ static anvil_builder ref_chain_builder(size_t n, bool ring, bool ladder) {
    return b;
 }
 
-// Process CPU time of one emit of b: neither other load on the machine nor waiting counts.
-static double emit_cpu_seconds(anvil_builder b) {
-   struct timespec t0, t1;
-   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t0);
-   anvil_builder_emit(b, NULL);
-   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t1);
-   return (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
-}
-
-// B31_BIG is 8x B31_SMALL: a linear check costs about 8x as much (a little more once the graph leaves the caches), a
-// quadratic one about 64x. No bound is absolute, so a slow machine, load or valgrind moves both sides alike.
-#define B31_SMALL 12500
-#define B31_BIG 100000
-
-static void expect_linear_emit(anvil_builder small_b, anvil_builder big_b, const char *msg) {
-   double small = 1e9, big = 1e9;
-   for (int r = 0; r < 3; r++) {
-      double t = emit_cpu_seconds(small_b);
-      small = t < small ? t : small;
-   }
-   double limit = 24.0 * (small > 0.01 ? small : 0.01); // the floor keeps a few milliseconds of noise out
-   // the best of up to three, repeated only while over the limit; far over it is not noise
-   for (int r = 0; r < 3 && big >= limit; r++) {
-      double t = emit_cpu_seconds(big_b);
-      big = t < big ? t : big;
-      if (t > 4.0 * limit) {
-         break;
-      }
-   }
-   fprintf(stderr, "[growth] %s: %.3f s -> %.3f s (%.1fx, limit %.3f s)\n", msg, small, big,
-           big / (small > 0 ? small : 1e-9), limit);
-   TestBit.is_true(big < limit, msg);
-}
-
 // one hub with n fields, each a reference to the same object
 static anvil_builder ref_hub_builder(size_t n) {
    anvil_builder b = anvil_builder_new(ANVIL_WRITER_AML);
@@ -1474,30 +1472,30 @@ static anvil_builder ref_hub_builder(size_t n) {
 }
 
 static void test_b31_reference_checks_are_linear(void) {
-   anvil_builder small = ref_chain_builder(B31_SMALL, false, false);
-   anvil_builder b = ref_chain_builder(B31_BIG, false, false);
+   anvil_builder small = ref_chain_builder(GROWTH_SMALL, false, false);
+   anvil_builder b = ref_chain_builder(GROWTH_BIG, false, false);
    TestBit.is_not_null(anvil_builder_emit(b, NULL), "B31: a 100000-member chain of references emits");
    expect_linear_emit(small, b, "B31: ... the chain check grows linearly");
    anvil_builder_dispose(b);
    anvil_builder_dispose(small);
 
-   small = ref_chain_builder(B31_SMALL, true, false);
-   b = ref_chain_builder(B31_BIG, true, false);
+   small = ref_chain_builder(GROWTH_SMALL, true, false);
+   b = ref_chain_builder(GROWTH_BIG, true, false);
    TestBit.is_null(anvil_builder_emit(b, NULL), "B31: a 100000-member ring of references is refused");
    TestBit.is_equal_int(ANVIL_WRITER_ERR_REFERENCE_CYCLE, anvil_builder_get_error(b), "B31: the ring is a reference cycle");
    expect_linear_emit(small, b, "B31: ... the ring check grows linearly");
    anvil_builder_dispose(b);
    anvil_builder_dispose(small);
 
-   small = ref_chain_builder(B31_SMALL, false, true);
-   b = ref_chain_builder(B31_BIG, false, true);
+   small = ref_chain_builder(GROWTH_SMALL, false, true);
+   b = ref_chain_builder(GROWTH_BIG, false, true);
    TestBit.is_not_null(anvil_builder_emit(b, NULL), "B31: a ladder (two references per member, 2^n paths) emits");
    expect_linear_emit(small, b, "B31: ... the ladder check grows linearly");
    anvil_builder_dispose(b);
    anvil_builder_dispose(small);
 
-   small = ref_hub_builder(B31_SMALL);
-   b = ref_hub_builder(B31_BIG);
+   small = ref_hub_builder(GROWTH_SMALL);
+   b = ref_hub_builder(GROWTH_BIG);
    TestBit.is_not_null(anvil_builder_emit(b, NULL), "B31: a hub of 100000 references to one object emits");
    expect_linear_emit(small, b, "B31: ... the hub check grows linearly");
    anvil_builder_dispose(b);
