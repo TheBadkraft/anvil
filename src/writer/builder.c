@@ -821,10 +821,7 @@ static anvil_writer_err_code check_bases(anvil_builder b) {
          continue; // the same base as the previous based member: already checked
       }
       last_base = m->base;
-      last_at = 0; // STUB: a deliberately quadratic lookup, so the B21 growth test has something to fail on
-      for (size_t k = 0; !last_at && k < n; k++) {
-         last_at = strcmp(b->members[k]->name, m->base) == 0 ? k + 1 : 0;
-      }
+      last_at = wg_nameset_get(&b->names, m->base);
       if (!last_at) {
          missing = missing || !includes;
       } else if (b->members[last_at - 1]->value->kind != NODE_OBJECT) {
