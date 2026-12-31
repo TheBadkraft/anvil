@@ -8,7 +8,7 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * asl_ast.h - AnvlScript body AST node type (WITH_ASL)                   *
+ * asl_ast.h - AnvlScript body AST node type                              *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * File: include/internal/asl_ast.h                                       *
@@ -142,4 +142,3 @@ typedef asl_ast_node_t *asl_ast_node;
  * @return The root ASL_STMT_BLOCK node, or NULL on failure.
  */
 asl_ast_node asl_parse_body(anvl_slice body, bump_allocator arena, anvl_err_code *out_err_code);
-

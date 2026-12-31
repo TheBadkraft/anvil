@@ -319,13 +319,12 @@ void mod_ctx_dispose(module_context ctx) {
          List.dispose(val->collection.items);
       } else if (val->type == ANVL_VALUE_OBJECT) {
          anvl_members_dispose(val);
-#if WITH_ASL
       } else if (val->type == ANVL_VALUE_FUNCTION) {
          // Same reasoning as .attributes elsewhere in this pass: each anvl_asl_param is its
          // own individual heap allocation (not arena-owned), so each needs disposing before
-         // the list container itself. This whole branch is WITH_ASL-only: anvl_asl_param
-         // isn't even declared otherwise (include/internal/asl_parser.h), consistent with
-         // nothing ever producing an ANVL_VALUE_FUNCTION value in that build either. Each
+         // the list container itself. Only an AnvilScript document, read when the load's internal
+         // allow_script flag is set (see include/internal/module.h), produces such a value; each
+         // of those params is its own heap allocation (include/internal/asl_parser.h). Each
          // param's own default_value (if any) is NOT disposed here -- it's an arena-owned
          // anvl_value, already reachable through this same pass as an ordinary ctx->values
          // entry (or, on a mid-parse failure, released by the arena itself), not a second,
@@ -337,7 +336,6 @@ void mod_ctx_dispose(module_context ctx) {
             Allocator.dispose(param);
          }
          List.dispose(val->function.params);
-#endif
       }
    }
 

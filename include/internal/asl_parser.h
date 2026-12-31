@@ -8,7 +8,7 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * asl_parser.h - AnvlScript function declaration signature (WITH_ASL)    *
+ * asl_parser.h - AnvlScript function declaration signature               *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * File: include/internal/asl_parser.h                                    *
@@ -17,12 +17,11 @@
  * The ANVL-owned half of an AnvlScript function declaration -- the       *
  * signature, `ident [@[...]] (params) => { body };`. Everything inside   *
  * '{ ... }' is AnvlScript's own grammar and is never parsed here; see    *
- * notes/anvilscript-design.md ("ANVL/AnvlScript boundary"). Compiled     *
- * unconditionally (src/core/asl_parser.c sits in CORE_SRCS, not a        *
- * separately-gated source list), but its one declaration below is       *
- * guarded by WITH_ASL so an ANVL-only build has no symbol, no grammar,   *
- * and no awareness of AnvlScript's function-declaration syntax at all -- *
- * parse_statement's own call site is guarded the same way.               *
+ * notes/anvilscript-design.md ("ANVL/AnvlScript boundary"). Always       *
+ * compiled (src/core/asl_parser.c sits in CORE_SRCS). Whether a load may *
+ * read an AnvilScript document at all is the internal allow_script flag  *
+ * on the module context, false by default: such a load is refused with   *
+ * 2012 at header scan, before parse_statement could reach this reader.   *
  * ********************************************************************** */
 #pragma once
 

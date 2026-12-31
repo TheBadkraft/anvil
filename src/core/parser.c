@@ -115,12 +115,12 @@ static bool parse_statement_list(anvl_source, list *);
 static bool parse_identifier_in(anvl_source, anvl_slice *, id_kind);
 static bool parse_attribute_list(anvl_source, list *);
 static void dispose_attribute_list(list);
-// Not static: shared with src/core/asl_parser.c (WITH_ASL only) for parameter-name parsing --
+// Not static: shared with src/core/asl_parser.c for parameter-name parsing --
 // see parser_set_error's own declaration just below for why.
 bool parse_identifier(anvl_source, anvl_slice *);
 static bool parse_value(anvl_source, anvl_value *, bool nested);
 static bool parse_value_body(anvl_source, anvl_value *);
-// Not static: shared with src/core/asl_parser.c (WITH_ASL only) for parameter default
+// Not static: shared with src/core/asl_parser.c for parameter default
 // literals -- see parser_set_error's own declaration below for why.
 bool parse_scalar_value(anvl_source, anvl_value *);
 static bool parse_reserved_literal(anvl_source, anvl_value *);
@@ -144,7 +144,7 @@ static bool parse_varref(anvl_source, anvl_value *);
 static bool is_value_boundary(anvl_source);
 static void skip_same_line_whitespace(anvl_source);
 static void skip_after_assign(anvl_source);
-// Not static: shared with src/core/asl_parser.c (WITH_ASL only), declared non-static here and
+// Not static: shared with src/core/asl_parser.c, declared non-static here and
 // in internal/parser.h so asl_parse_function_decl can record its own parse errors through the
 // exact same line/col computation, rather than duplicating it.
 void parser_set_error(anvl_source, anvl_err_code);
@@ -501,13 +501,15 @@ anvl_result anvl_parse_value_fragment(module_document doc, anvl_value *out_value
    anvl_source src = doc->source;
 
    // The shebang checks of doc_scan_header, with its codes, at the same positions: a shebang the
-   // source loader could not map to a dialect is 2011, '#!asl' in a build without AnvilScript is
-   // 2012. ('#!aml' and '#!amp' are accepted; '#!amp' selects the AMP profile.)
+   // source loader could not map to a dialect is 2011, '#!asl' in a load that may not read
+   // AnvilScript (the internal allow_script flag is off) is 2012. ('#!aml' and '#!amp' are
+   // accepted; '#!amp' selects the AMP profile.)
    // Recorded at the cursor before anything is skipped, as doc_scan_header does.
    anvl_err_code header_code = ANVL_ERR_NONE;
    if (Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ERROR) {
       header_code = ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT;
-   } else if (!WITH_ASL && Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ASL) {
+   } else if (!doc->context->allow_script && Source.is_shebang(src) &&
+              Source.dialect(src) == ANVL_DIALECT_ASL) {
       header_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
    } else {
       Source.skip_whitespace_and_comments(src);
@@ -1126,15 +1128,13 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
       }
       Source.consume(src, 1);
       Source.skip_whitespace_and_comments(src);
-#if WITH_ASL
-      // - a direct '(' is AnvlScript's own function declaration (dialect-gated inside
-      // asl_parse_function_decl itself -- AML/AMP both fall through to the generic
-      // ANVL_ERR_PARSER_EXPECTED_ASSIGN error below, same as today). Built only when
-      // WITH_ASL=1; an ANVL-only build has no branch, no symbol, and no grammar for this
-      // at all -- see include/internal/asl_parser.h.
-   } else if (Source.peek(src) == ANVL_TOK_LPAREN) {
+      // - a direct '(' is AnvlScript's own function declaration, read only by a load that may
+      // read AnvilScript (allow_script; dialect-gated inside asl_parse_function_decl itself).
+      // Any other load falls through to the generic ANVL_ERR_PARSER_EXPECTED_ASSIGN error
+      // below, as it always did -- see include/internal/asl_parser.h.
+   } else if (Source.peek(src) == ANVL_TOK_LPAREN && source_document(src) && source_document(src)->context &&
+              source_document(src)->context->allow_script) {
       return asl_parse_function_decl(src, out_stmt);
-#endif
    } else {
       // `@` after the name that does not open `@[` is a malformed attribute block (4011)
       parser_set_error(src, Source.peek(src) == ANVL_TOK_ATTRIB &&

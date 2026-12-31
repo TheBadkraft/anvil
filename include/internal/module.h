@@ -170,8 +170,8 @@ typedef struct anvl_value_t {
                            // (BR-2610-anvl-parser-004). Read it with anvl_function_body().
                            // See notes/anvilscript-design.md Open Question #1.
          struct asl_ast_node *ast; // lazily-parsed runtime AST; NULL until the ScriptEngine
-                           // first compiles this function. Always NULL when WITH_ASL=0 --
-                           // nothing exists to ever set it.
+                           // first compiles this function. Always NULL until a ScriptEngine exists --
+                           // nothing sets it yet.
       } function;
    };
 } anvl_value_t;
@@ -197,8 +197,8 @@ typedef enum {
    ANVL_STMT_VARS,         // vars { ... }
    ANVL_STMT_IMPORT,       // import "path"; (AnvlScript's foreign-code-bridge construct)
    ANVL_STMT_FUNCTION,     // ident [@[...]] (params) => { body }; (AnvlScript-only; see
-                           // src/core/asl_parser.c, built only when WITH_ASL=1 -- this tag
-                           // itself always exists, but nothing ever produces one otherwise)
+                           // src/core/asl_parser.c, read only when the load's allow_script is set -- this tag
+                           // always exists, but nothing produces one otherwise)
 } anvl_stmt_kind;
 
 /* ---------------------------------------------------------------------- *

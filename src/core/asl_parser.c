@@ -8,7 +8,7 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * asl_parser.c - AnvlScript function declaration signature (WITH_ASL)    *
+ * asl_parser.c - AnvlScript function declaration signature               *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * File: src/core/asl_parser.c                                            *
@@ -24,8 +24,6 @@
  * notes/anvilscript-design.md's "ANVL/AnvlScript boundary".              *
  * ********************************************************************** */
 #include "internal/asl_parser.h"
-
-#if WITH_ASL
 
 #include "internal/parser.h"
 #include "internal/source.h"
@@ -342,5 +340,3 @@ bool asl_parse_function_decl(anvl_source src, anvl_statement *out_stmt) {
 
    return true;
 }
-
-#endif
