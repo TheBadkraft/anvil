@@ -302,7 +302,7 @@ void mod_ctx_dispose(module_context ctx) {
    // notes/document-body-parse.md "Arena node iteration") — the arena release
    // below frees the pointed-to nodes themselves. But a value's own
    // collection/object list (.collection.items for ARRAY/TUPLE,
-   // .object.statements for OBJECT) is a separate list, heap-allocated via
+   // .object.own for OBJECT) is a separate list, heap-allocated via
    // List.new — not part of the arena, so the arena release doesn't touch it,
    // and nothing else walks the value tree to free it. No tree recursion
    // needed to reach every one, though: source_new_node already registers
@@ -366,10 +366,10 @@ void mod_ctx_dispose(module_context ctx) {
       // nesting depth), same as array/object values' items are in ctx->values, so this is
       // just releasing the list container, not walking into it again.
       //
-      // OBJECT_BLOCK also synthesizes its own OBJECT-kind .value aliasing this same .body
+      // OBJECT_BLOCK also synthesizes its own OBJECT-kind .value aliasing this same body
       // list (parser.c, so anvil_statement_get_value works uniformly for both statement
       // forms — see notes/public-api.md), and the value-tree pass above already disposes
-      // that same list via .value->object.statements — disposing it again here would
+      // that same list via .value->object.own — disposing it again here would
       // double-free. Skip whenever .value was synthesized (the normal case); the direct
       // dispose below is now only a defensive fallback for an OBJECT_BLOCK statement that
       // somehow never got its value synthesized.

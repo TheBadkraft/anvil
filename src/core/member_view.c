@@ -283,13 +283,14 @@ uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base
    if (!views || views->sealed || (base != ANVL_VIEW_NONE && base >= views->n)) {
       return ANVL_VIEW_NONE;
    }
-   size_t own = obj ? anvl_members_count(obj) : 0;
+   anvl_member_set list = obj ? anvl_members_own(obj) : (anvl_member_set){0};
+   size_t own = obj ? anvl_member_set_count(list) : 0;
    if (!reserve((void **)&views->views, &views->cap, views->n + 1, sizeof *views->views) ||
        !reserve((void **)&views->stmts, &views->stmt_cap, views->stmt_n + own, sizeof *views->stmts)) {
       return ANVL_VIEW_NONE;
    }
    for (size_t i = 0; i < own; i++) {
-      views->stmts[views->stmt_n + i] = anvl_members_at(obj, i);
+      views->stmts[views->stmt_n + i] = anvl_member_set_at(list, i);
    }
    views->views[views->n] = (anvl_view){.set = views, .base = base, .first = (uint32_t)views->stmt_n, .own = (uint32_t)own};
    views->stmt_n += own;

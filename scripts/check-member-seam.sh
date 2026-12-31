@@ -1,7 +1,7 @@
 #!/bin/sh
 # check-member-seam.sh [FILE...]
 #
-# BR-2612-anvl-resolve-001: an object's member array (anvl_value.object.statements, anvl_statement.body) is touched only by
+# BR-2612-anvl-resolve-001: an object's members (anvl_value.object, anvl_statement.own_body) are touched only by
 # include/internal/members.h, and so is anvl_value.collection.items, which shares its place in the value's union. Each file is compiled (syntax only) with those fields marked deprecated, so an access
 # through any variable name or alias is an error. No FILE: every library, tool and bench source. A probe first
 # proves the check can fail. Test sources are not checked: they look inside on purpose.
@@ -17,7 +17,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 2' HUP INT TERM
 
 printf '%s\n' '#include "internal/module.h"' \
-   'usize probe(anvl_value v, anvl_statement s) { return (usize)(v->object.statements == s->body) + (usize)!v->collection.items; }' > "$tmp/probe.c"
+   'usize probe(anvl_value v, anvl_statement s) { return (usize)(v->object.own == s->own_body) + (usize)!v->collection.items; }' > "$tmp/probe.c"
 $CC $FLAGS -DWITH_ASL=0 "$tmp/probe.c" > "$tmp/probe.log" 2>&1
 if [ "$(grep -c "error:.*$marker" "$tmp/probe.log")" -ne 3 ]; then
    echo "FAIL: the probe's three raw accesses were not refused, so this check proves nothing"

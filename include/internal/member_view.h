@@ -5,10 +5,9 @@
  * member_view.h - Internal: views of inherited members                   *
  * (BR-2612-anvl-resolve-001 phase 2). See notes/resolution-phase.md.     *
  * ---------------------------------------------------------------------- *
- * A view answers count/at/find/cursor for a based object exactly as the  *
- * merge would, without copying a base's members: the object's own        *
- * members, then the base's members that they do not override, nearest    *
- * level first.                                                           *
+ * A view answers count/at/find/cursor for a based object without copying *
+ * a base's members: the object's own members, then the base's members    *
+ * that they do not override, nearest level first.                                                           *
  *                                                                        *
  * Use: anvl_views_new, anvl_views_add for every object, each base before *
  * what derives from it, anvl_views_seal once, then anvl_views_get.       *

@@ -4,8 +4,12 @@
  * ---------------------------------------------------------------------- *
  * members.h - the seam for an object's members (BR-2612-anvl-resolve-001)*
  * ---------------------------------------------------------------------- *
- * Internal. The only code that may touch anvl_value.object.statements    *
- * and anvl_statement.body (scripts/check-member-seam.sh).                *
+ * Internal. The only code that may touch anvl_value.object, an array's   *
+ * collection.items and anvl_statement.own_body                           *
+ * (scripts/check-member-seam.sh). A derived object's own list holds only *
+ * what its text declares; Resolution attaches a view                     *
+ * (internal/member_view.h) that answers for the whole object. Every      *
+ * function below answers for the whole object unless it says "own".      *
  * ********************************************************************** */
 #pragma once
 
@@ -14,14 +18,9 @@
 #include "internal/source.h"
 #include <string.h>
 
-typedef struct {
-   const anvl_value_t *obj;
-   usize next, count;
-} anvl_member_cursor;
-
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations" // the two fields are this file's alone
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations" // the marked fields are this file's alone
 #endif
 
 // An object's members as a handle, taken once for a loop over many of them: reading them through the value would
@@ -31,8 +30,14 @@ typedef struct {
    const anvl_view *view; // answers for a derived object; NULL: `own` does
 } anvl_member_set;
 
+typedef struct {
+   anvl_member_set set;
+   usize next, count;     // the walk of an own list
+   anvl_view_cursor walk; // the walk of a view
+} anvl_member_cursor;
+
 static inline anvl_member_set anvl_members_of(const anvl_value_t *obj) {
-   return (anvl_member_set){obj->object.statements, obj->object.view};
+   return (anvl_member_set){obj->object.own, obj->object.view};
 }
 
 static inline usize anvl_member_set_count(anvl_member_set set) {
@@ -50,7 +55,7 @@ static inline anvl_statement anvl_member_set_at(anvl_member_set set, usize index
 
 // The members an object value's own text declares, without any it inherits.
 static inline anvl_member_set anvl_members_own(const anvl_value_t *obj) {
-   return (anvl_member_set){obj->object.statements, NULL};
+   return (anvl_member_set){obj->object.own, NULL};
 }
 
 // The view that answers for a derived object value; NULL for one that reads its own list.
@@ -83,16 +88,28 @@ static inline anvl_statement anvl_members_find(const anvl_value_t *obj, const ch
    return NULL;
 }
 
-// A forward walk of an object value's members, in index order.
+// A forward walk of an object value's members, in index order: a whole walk is O(count).
 static inline anvl_member_cursor anvl_members_cursor(const anvl_value_t *obj) {
-   return (anvl_member_cursor){obj, 0, anvl_members_count(obj)};
+   anvl_member_cursor cursor;
+   cursor.set = anvl_members_of(obj);
+   cursor.next = 0;
+   cursor.count = 0;
+   if (cursor.set.view) {
+      cursor.walk = anvl_view_walk(cursor.set.view);
+   } else {
+      cursor.count = List.size(cursor.set.own);
+   }
+   return cursor;
 }
 
 static inline bool anvl_members_next(anvl_member_cursor *cursor, anvl_statement *out) {
+   if (cursor->set.view) {
+      return anvl_view_next(&cursor->walk, out);
+   }
    if (cursor->next >= cursor->count) {
       return false;
    }
-   *out = anvl_members_at(cursor->obj, cursor->next++);
+   *out = anvl_member_set_at(cursor->set, cursor->next++);
    return true;
 }
 
@@ -115,18 +132,19 @@ static inline void anvl_elements_adopt(anvl_value_t *v, list items) {
    v->collection.items = items;
 }
 
-// Gives an object value its member list.
+// Gives an object value its own member list.
 static inline void anvl_members_adopt(anvl_value_t *obj, list statements) {
-   obj->object.statements = statements;
+   obj->object.own = statements;
 }
 
-// Gives a block statement its parsed body, and `value`, its synthesized object value, the same list.
+// Gives a block statement its parsed body.
 static inline void anvl_members_adopt_body(anvl_statement_t *stmt, list body) {
-   stmt->body = body;
+   stmt->own_body = body;
 }
 
+// Gives `value`, a block statement's synthesized object value, the list of its body.
 static inline void anvl_members_share_body(anvl_value_t *value, const anvl_statement_t *stmt) {
-   value->object.statements = stmt->body;
+   value->object.own = stmt->own_body;
 }
 
 // Gives a derived object value the view that answers for it.
@@ -134,20 +152,15 @@ static inline void anvl_members_attach(anvl_value_t *obj, const anvl_view *view)
    obj->object.view = view;
 }
 
-// Appends a member to an object value (inheritance merge).
-static inline void anvl_members_append(anvl_value_t *obj, anvl_statement_t *stmt) {
-   List.append(obj->object.statements, stmt);
-}
-
-// Releases an object value's member list (not the members: the arena owns them).
+// Releases an object value's own member list (not the members: the arena owns them; not the view: the context does).
 static inline void anvl_members_dispose(anvl_value_t *obj) {
-   List.dispose(obj->object.statements);
+   List.dispose(obj->object.own);
 }
 
 // Releases the body of a statement that no value shares: a block statement that never got one.
 static inline void anvl_members_dispose_body(const anvl_statement_t *stmt) {
-   if (stmt->body && !(stmt->kind == ANVL_STMT_OBJECT_BLOCK && stmt->value)) {
-      List.dispose(stmt->body);
+   if (stmt->own_body && !(stmt->kind == ANVL_STMT_OBJECT_BLOCK && stmt->value)) {
+      List.dispose(stmt->own_body);
    }
 }
 
