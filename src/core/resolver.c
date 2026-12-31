@@ -692,7 +692,7 @@ static bool rc_scan_value(rc_graph *g, uint32_t from, anvl_value root, anvl_valu
       }
       case ANVL_VALUE_ARRAY:
       case ANVL_VALUE_TUPLE:
-         items = v->collection.items;
+         items = anvl_elements(v);
          break;
       case ANVL_VALUE_OBJECT:
          is_object = true;
@@ -1086,7 +1086,7 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
       }
       x->own++;
       if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
-         items = val->collection.items;
+         items = anvl_elements(val);
       } else if (val->type == ANVL_VALUE_OBJECT) {
          is_object = true;
       }

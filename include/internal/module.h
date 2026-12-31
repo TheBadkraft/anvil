@@ -145,7 +145,7 @@ typedef struct anvl_value_t {
          anvl_slice tag; // blob tag (e.g. @date, @sel); empty for non-blobs or untagged blobs
       } blob;
       struct {
-         list items; // array/tuple: list of anvl_doc_value pointers
+         list items ANVL_MEMBER_FIELD; // array/tuple: list of anvl_doc_value pointers
       } collection;
       struct {
          list statements ANVL_MEMBER_FIELD; // object: list of anvl_doc_statement pointers

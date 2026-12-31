@@ -94,7 +94,18 @@ static inline anvl_value anvl_statement_object(const anvl_statement_t *stmt) {
    return value && value->type == ANVL_VALUE_OBJECT && value->object.statements ? value : NULL;
 }
 
+// The elements of an array or tuple value; NULL for any other. An object's list shares their place in the value's union,
+// so the field is this file's too.
+static inline list anvl_elements(const anvl_value_t *v) {
+   return v->type == ANVL_VALUE_ARRAY || v->type == ANVL_VALUE_TUPLE ? v->collection.items : NULL;
+}
+
 // Construction and disposal, for the parser and the context.
+
+// Gives an array or tuple value its element list.
+static inline void anvl_elements_adopt(anvl_value_t *v, list items) {
+   v->collection.items = items;
+}
 
 // Gives an object value its member list.
 static inline void anvl_members_adopt(anvl_value_t *obj, list statements) {

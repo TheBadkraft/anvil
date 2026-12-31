@@ -316,7 +316,7 @@ void mod_ctx_dispose(module_context ctx) {
          continue;
       }
       if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
-         List.dispose(val->collection.items);
+         List.dispose(anvl_elements(val));
       } else if (val->type == ANVL_VALUE_OBJECT) {
          anvl_members_dispose(val);
 #if WITH_ASL

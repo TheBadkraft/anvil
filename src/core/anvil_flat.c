@@ -805,7 +805,7 @@ size_t anvil_value_get_count(anvil_value val) {
       return 0;
    }
    if (v->type == ANVL_VALUE_ARRAY || v->type == ANVL_VALUE_TUPLE) {
-      return (size_t)List.size(v->collection.items);
+      return (size_t)List.size(anvl_elements(v));
    }
    if (v->type == ANVL_VALUE_OBJECT) {
       return (size_t)anvl_members_count(v);
@@ -818,11 +818,11 @@ anvil_value anvil_value_get_element(anvil_value val, size_t index) {
    if (!v || (v->type != ANVL_VALUE_ARRAY && v->type != ANVL_VALUE_TUPLE)) {
       return NULL;
    }
-   if (index >= (size_t)List.size(v->collection.items)) {
+   if (index >= (size_t)List.size(anvl_elements(v))) {
       return NULL;
    }
    anvl_value elem = NULL;
-   List.get(v->collection.items, index, (object *)&elem);
+   List.get(anvl_elements(v), index, (object *)&elem);
    return (anvil_value)elem;
 }
 

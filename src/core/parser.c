@@ -1736,7 +1736,7 @@ static bool parse_collection_body(anvl_source src, anvl_value *out_value, const 
    Source.init_slice(src, &(*out_value)->text);
    (*out_value)->text.start = start;
    (*out_value)->text.end = Source.at(src);
-   (*out_value)->collection.items = items;
+   anvl_elements_adopt(*out_value, items);
 
    return true; // Successfully parsed collection
 }
