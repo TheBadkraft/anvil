@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **anvldata.com prepared for Native v0.15.0-rc (TASK-2612-anvl-release-001, BR-2612-anvl-docs-002; site and docs only, not yet published).** The core download, checksums, `version.js`, download page and public changelog move the C library to 0.15.0-rc; anvil.js stays at 0.14.2-rc, .NET and Python at 0.14.1-rc. The site docs describe the release (includes refused for text in memory, error 4207, the include readers and folder reader, specific error codes, stricter schema rules) and say where anvil.js and the bindings lack it, including that anvil.js does not yet skip comments after `:=`. The comment-after-`:=` text held back at the 0.14.2-rc deploy is now released Native behaviour, so nothing is held back. Stale statements fixed in `docs/` and the site: value fragments are now as strict as documents, the writer writes an integral double with `.0`, an include cycle is found however the path is spelled, and the Bindings and ports parity table.
 
+### Fixed
+
+- **Tests build and run in a fresh clone or worktree (BR-2612-anvl-tooling-021; test build rules only, no library change).** `test_release` (and so `make check-test-release-fresh`) now creates `test/unit/bin` itself. The test Makefiles share `test/testbit.mk`: testbit is taken from `TESTBIT` (make variable or environment variable), else from the checkout beside this one, else from the one beside the main checkout, so a worktree finds it with nothing set. A missing testbit is reported by name instead of "No rule to make target", and the release gate shows why its build failed. A relative `TESTBIT` is taken from the test directory.
+
 ---
 
 ## [v0.15.0-rc] — (2026-12-30)
