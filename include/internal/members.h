@@ -66,6 +66,34 @@ static inline anvl_value anvl_statement_object(const anvl_statement_t *stmt) {
    return value && value->type == ANVL_VALUE_OBJECT && value->object.statements ? value : NULL;
 }
 
+// Construction and disposal, for the parser and the context.
+
+// Gives an object value its member list.
+static inline void anvl_members_adopt(anvl_value_t *obj, list statements) {
+   obj->object.statements = statements;
+}
+
+// Gives a block statement its parsed body, and `value`, its synthesized object value, the same list.
+static inline void anvl_members_adopt_body(anvl_statement_t *stmt, list body) {
+   stmt->body = body;
+}
+
+static inline void anvl_members_share_body(anvl_value_t *value, const anvl_statement_t *stmt) {
+   value->object.statements = stmt->body;
+}
+
+// Releases an object value's member list (not the members: the arena owns them).
+static inline void anvl_members_dispose(anvl_value_t *obj) {
+   List.dispose(obj->object.statements);
+}
+
+// Releases the body of a statement that no value shares: a block statement that never got one.
+static inline void anvl_members_dispose_body(const anvl_statement_t *stmt) {
+   if (stmt->body && !(stmt->kind == ANVL_STMT_OBJECT_BLOCK && stmt->value)) {
+      List.dispose(stmt->body);
+   }
+}
+
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
