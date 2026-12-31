@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`test_builder` no longer fails on a slow or loaded machine (BR-2612-anvl-tooling-022; tests only).** B31 (and B21, which failed the same way in a loaded valgrind run) asserted that an emit finishes within an absolute 10 s (B21 also 2 s for 3000 members). Both now compare the process CPU time of the same work at 12,500 and 100,000 members in one run; B31 times building too (member and field names), which the old bound covered. The limit is 24x with a 10 ms floor on the small side. Linear code measured 9.5-22.5x natively, 7.4-11.6x under valgrind, so valgrind keeps a margin of about 2x (24x over 11.6x). Natively most small sides are under the floor, so the limit there is effectively a fixed 240 ms of CPU time. Deliberately quadratic lookups measured about 150-250x natively.
+- **`test_builder` no longer fails on a slow or loaded machine (BR-2612-anvl-tooling-022; tests only).** B31 (and B21, which failed the same way in a loaded valgrind run) asserted that an emit finishes within an absolute 10 s (B21 also 2 s for 3000 members). Both now compare the process CPU time of the same work at 12,500 and 100,000 members in one run; B31 times building too (member and field names), which the old bound covered. The limit is 24x with a 10 ms floor on the small side. Linear code measured about 7-23x (about 7-12x under valgrind, about 9-23x natively), so valgrind keeps a margin of about 2x. Natively most small sides are under the floor, so the limit there is effectively a fixed 240 ms of CPU time. Deliberately quadratic lookups measured about 150-250x natively.
 
 ### Changed
 
