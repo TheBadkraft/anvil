@@ -1,7 +1,7 @@
 CC      = gcc
 STD     = c2x
 ANVL   = ../..
-TESTBIT = ../../../testbit
+include $(ANVL)/test/testbit.mk
 
 # Build number: explicit override, else the commit count, else 0 (= unknown); see ../../Makefile.
 BUILD_NUM := $(or $(ANVL_BUILD),$(BUILD_NUM),$(shell git rev-list --count HEAD 2>/dev/null),0)
@@ -40,8 +40,6 @@ UTIL_SRCS  = $(ANVL)/src/utilities/utils.c
 HELPERS_SRC = ../utilities/helpers.c
 
 VERSION_SRC = ../unit/test_version.c
-
-TESTBIT_SRC = $(TESTBIT)/src/testbit.c
 
 BIN = bin
 
