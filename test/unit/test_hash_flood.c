@@ -324,23 +324,29 @@ static void test_hf04_map_switch(void) {
 
 /* ---------------------------------------------------------------------- *
  * HF05 - a long run of neighbours (no long insert probe) must not make
- * lookups of absent names walk it
+ * lookups of absent names walk it. The same absent names are looked up at the
+ * head of a short run and of a long one: an unkeyed table stops an absent
+ * lookup after ANVL_PROBE_LIMIT slots, so both cost the same, and a walk of
+ * the run costs RUN_NAMES / SHORT_RUN (60x) more in the long one. Both runs
+ * are past the limit, so the comparison does not depend on the machine.
  * ---------------------------------------------------------------------- */
 #define RUN_NAMES 30000
+#define SHORT_RUN 500
 #define RUN_MASK 0xFFFF
+#define LOOKUPS 100000
 
-// Names "c<i>" whose homes are 0 .. RUN_NAMES-1 in a table of 65536 slots, in home order.
-GENERATOR static name_t *run_names(void) {
-   name_t *names = calloc(RUN_NAMES, sizeof *names);
+// `count` names "c<i>" whose homes are 0 .. count-1 in a table of 65536 slots, in home order.
+GENERATOR static name_t *run_names(size_t count) {
+   name_t *names = calloc(count, sizeof *names);
    size_t filled = 0;
-   for (size_t i = 0; filled < RUN_NAMES; i++) {
+   for (size_t i = 0; filled < count; i++) {
       name_t name = {'c'};
       size_t len = 1;
       for (size_t v = i; len < 8; v /= 62) {
          name[len++] = ALPHA[v % 62];
       }
       size_t home = fnv_from(FNV_OFFSET, name, len) & RUN_MASK;
-      if (home < RUN_NAMES && !names[home][0]) {
+      if (home < count && !names[home][0]) {
          memcpy(names[home], name, sizeof name);
          filled++;
       }
@@ -348,30 +354,63 @@ GENERATOR static name_t *run_names(void) {
    return names;
 }
 
-static void test_hf05_map_absent_names(void) {
-   name_t *names = run_names();
-   name_t *absent = colliding_names(100, 16, 0);
+// Process CPU time of LOOKUPS absent lookups in `table`; adds the hits to *hits.
+typedef double (*absent_lookups)(const void *table, name_t *absent, usize *hits);
+
+static double map_lookups(const void *table, name_t *absent, usize *hits) {
+   map m = (map)table;
+   double t0 = cpu_now();
+   for (usize i = 0; i < LOOKUPS; i++) {
+      *hits += Map.has(m, absent[i % 100], NAME_LEN);
+   }
+   return cpu_now() - t0;
+}
+
+// The long run may cost a few times the short one (they cost the same when the run length is free), never its length.
+// The floor keeps a few milliseconds of noise out; the best of up to three is repeated only while over the limit, and a
+// result far over it is not noise.
+static void expect_run_length_free(absent_lookups lookups, const void *short_run, const void *long_run, name_t *absent,
+                                   const char *msg) {
+   usize hits = 0;
+   double small = 1e9, big = 1e9;
+   for (int r = 0; r < 3; r++) {
+      double t = lookups(short_run, absent, &hits);
+      small = t < small ? t : small;
+   }
+   double limit = 6.0 * (small > 0.01 ? small : 0.01);
+   for (int r = 0; r < 3 && big >= limit; r++) {
+      double t = lookups(long_run, absent, &hits);
+      big = t < big ? t : big;
+      if (t > 4.0 * limit) {
+         break;
+      }
+   }
+   fprintf(stderr, "[growth] %s: short run %.3f s, long run %.3f s (%.1fx, limit %.3f s)\n", msg, small, big,
+           big / (small > 0 ? small : 1e-9), limit);
+   TestBit.is_equal_int(0, (long long)hits, "the absent names are absent");
+   TestBit.is_true(big < limit, msg);
+}
+
+static map run_map(name_t *names, usize n) {
    map m = Map.new(8);
-   for (usize i = 0; i < RUN_NAMES; i++) {
+   for (usize i = 0; i < n; i++) {
       Map.set(m, names[i], strlen(names[i]), (addr)1);
    }
    TestBit.is_false(anvl_map_is_keyed(m), "no insert had a long probe");
-   double t0 = cpu_now();
-   usize hits = 0;
-   for (usize i = 0; i < 100000; i++) {
-      hits += Map.has(m, absent[i % 100], NAME_LEN);
-   }
-   double flood = cpu_now() - t0;
-   t0 = cpu_now();
-   for (usize i = 0; i < 100000; i++) {
-      hits += Map.has(m, names[RUN_NAMES - 1], strlen(names[RUN_NAMES - 1]));
-   }
-   double control = cpu_now() - t0;
-   TestBit.is_equal_int(100000, (long long)hits, "the absent names are absent, the present one present");
-   expect_linear(flood, control, "map: absent names at the head of a long run");
-   Map.dispose(m);
+   TestBit.is_true(Map.has(m, names[n - 1], strlen(names[n - 1])), "the last name of the run is present");
+   return m;
+}
+
+static void test_hf05_map_absent_names(void) {
+   name_t *short_names = run_names(SHORT_RUN), *long_names = run_names(RUN_NAMES);
+   name_t *absent = colliding_names(100, 16, 0);
+   map short_run = run_map(short_names, SHORT_RUN), long_run = run_map(long_names, RUN_NAMES);
+   expect_run_length_free(map_lookups, short_run, long_run, absent, "map: absent names at the head of a long run");
+   Map.dispose(short_run);
+   Map.dispose(long_run);
    free(absent);
-   free(names);
+   free(short_names);
+   free(long_names);
 }
 
 /* ---------------------------------------------------------------------- *
@@ -402,30 +441,35 @@ static void test_hf06_nameset_switch(void) {
    free(names);
 }
 
-static void test_hf07_nameset_absent_names(void) {
-   name_t *names = run_names();
-   name_t *absent = colliding_names(100, 16, 0);
+static double nameset_lookups(const void *table, name_t *absent, usize *hits) {
+   double t0 = cpu_now();
+   for (usize i = 0; i < LOOKUPS; i++) {
+      *hits += wg_nameset_get(table, absent[i % 100]) != 0;
+   }
+   return cpu_now() - t0;
+}
+
+static wg_nameset run_nameset(name_t *names, usize n) {
    wg_nameset set = {0};
-   for (usize i = 0; i < RUN_NAMES; i++) {
+   for (usize i = 0; i < n; i++) {
       wg_nameset_put(&set, names[i], 1);
    }
    TestBit.is_false(set.keyed, "no insert had a long probe");
-   double t0 = cpu_now();
-   usize sum = 0;
-   for (usize i = 0; i < 100000; i++) {
-      sum += wg_nameset_get(&set, absent[i % 100]);
-   }
-   double flood = cpu_now() - t0;
-   t0 = cpu_now();
-   for (usize i = 0; i < 100000; i++) {
-      sum += wg_nameset_get(&set, names[RUN_NAMES - 1]);
-   }
-   double control = cpu_now() - t0;
-   TestBit.is_equal_int(100000, (long long)sum, "the absent names are absent, the present one present");
-   expect_linear(flood, control, "name set: absent names at the head of a long run");
-   wg_nameset_free(&set);
+   TestBit.is_equal_int(1, (long long)wg_nameset_get(&set, names[n - 1]), "the last name of the run is present");
+   return set;
+}
+
+static void test_hf07_nameset_absent_names(void) {
+   name_t *short_names = run_names(SHORT_RUN), *long_names = run_names(RUN_NAMES);
+   name_t *absent = colliding_names(100, 16, 0);
+   wg_nameset short_run = run_nameset(short_names, SHORT_RUN), long_run = run_nameset(long_names, RUN_NAMES);
+   expect_run_length_free(nameset_lookups, &short_run, &long_run, absent,
+                          "name set: absent names at the head of a long run");
+   wg_nameset_free(&short_run);
+   wg_nameset_free(&long_run);
    free(absent);
-   free(names);
+   free(short_names);
+   free(long_names);
 }
 
 /* ---------------------------------------------------------------------- *
