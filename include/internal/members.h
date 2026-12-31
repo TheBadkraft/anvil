@@ -26,31 +26,36 @@ typedef struct {
 
 // An object's members as a handle, taken once for a loop over many of them: reading them through the value would
 // load the list from it again after every call.
-typedef list anvl_member_set;
+typedef struct {
+   list own;
+   const anvl_view *view; // answers for a derived object; NULL: `own` does
+} anvl_member_set;
 
 static inline anvl_member_set anvl_members_of(const anvl_value_t *obj) {
-   return obj->object.statements;
+   return (anvl_member_set){obj->object.statements, obj->object.view};
 }
 
 static inline usize anvl_member_set_count(anvl_member_set set) {
-   return List.size(set);
+   return set.view ? anvl_view_count(set.view) : List.size(set.own);
 }
 
 static inline anvl_statement anvl_member_set_at(anvl_member_set set, usize index) {
    anvl_statement stmt = NULL;
-   List.get(set, index, (object *)&stmt);
+   if (set.view) {
+      return anvl_view_at(set.view, index);
+   }
+   List.get(set.own, index, (object *)&stmt);
    return stmt;
 }
 
 // The members an object value's own text declares, without any it inherits.
 static inline anvl_member_set anvl_members_own(const anvl_value_t *obj) {
-   return anvl_members_of(obj);
+   return (anvl_member_set){obj->object.statements, NULL};
 }
 
 // The view that answers for a derived object value; NULL for one that reads its own list.
 static inline const anvl_view *anvl_members_view(const anvl_value_t *obj) {
-   (void)obj;
-   return NULL;
+   return obj->object.view;
 }
 
 // The number of members of an object value.
@@ -65,6 +70,9 @@ static inline anvl_statement anvl_members_at(const anvl_value_t *obj, usize inde
 
 // The first member named by the `len` bytes at `name`; NULL when there is none.
 static inline anvl_statement anvl_members_find(const anvl_value_t *obj, const char *name, usize len) {
+   if (obj->object.view) {
+      return anvl_view_find(obj->object.view, name, len);
+   }
    usize count = anvl_members_count(obj);
    for (usize i = 0; i < count; i++) {
       anvl_statement stmt = anvl_members_at(obj, i);
@@ -119,6 +127,11 @@ static inline void anvl_members_adopt_body(anvl_statement_t *stmt, list body) {
 
 static inline void anvl_members_share_body(anvl_value_t *value, const anvl_statement_t *stmt) {
    value->object.statements = stmt->body;
+}
+
+// Gives a derived object value the view that answers for it.
+static inline void anvl_members_attach(anvl_value_t *obj, const anvl_view *view) {
+   obj->object.view = view;
 }
 
 // Appends a member to an object value (inheritance merge).

@@ -209,6 +209,10 @@ typedef struct {
    anvl_statement stmt, base;
 } mg_step;
 
+// anvl_statement_t.link: untouched (the arena hands out zeroed memory), on the walk up a chain, done without a view, or
+// LINK_VIEW + the id of its view.
+enum { LINK_NONE, LINK_WALKING, LINK_DONE, LINK_VIEW };
+
 typedef struct {
    mg_step *walk; // the statements on the walk up a chain, derived first (stack_walk until it is outgrown)
    usize walk_cap;
@@ -302,6 +306,50 @@ refill:
    return ANVL_RES_OK;
 }
 
+static bool mg_add_view(module_context ctx, anvl_statement stmt, uint32_t base) {
+   uint32_t id = anvl_views_add(ctx->views, anvl_statement_object(stmt), base);
+   if (id == ANVL_VIEW_NONE) {
+      return false; // out of memory: the base given here was added
+   }
+   stmt->link = LINK_VIEW + id;
+   return true;
+}
+
+// Adds the view of `stmt` over its base's, adding the base's first when it has none yet (the root of a chain).
+// false on running out of memory.
+static bool mg_link_one(module_context ctx, anvl_statement stmt, anvl_statement base) {
+   if (!anvl_statement_object(stmt)) {
+      stmt->link = LINK_DONE;
+      return true;
+   }
+   if (!ctx->views && !(ctx->views = anvl_views_new())) {
+      return false;
+   }
+   if (base->link < LINK_VIEW && !mg_add_view(ctx, base, ANVL_VIEW_NONE)) {
+      return false;
+   }
+   return mg_add_view(ctx, stmt, base->link - LINK_VIEW);
+}
+
+// Seals the views and gives each derived object its own. false when that fails: no object then reads a view.
+static bool mg_attach(module_context ctx) {
+   if (!ctx->views) {
+      return true;
+   }
+   if (!anvl_views_seal(ctx->views)) {
+      return false;
+   }
+   usize stmt_count = List.size(ctx->statements);
+   for (usize i = 0; i < stmt_count; i++) {
+      anvl_statement stmt = NULL;
+      List.get(ctx->statements, i, (object *)&stmt);
+      if (stmt && stmt->link >= LINK_VIEW && Source.slice_length(stmt->base) != 0) {
+         anvl_members_attach(stmt->value, anvl_views_get(ctx->views, stmt->link - LINK_VIEW));
+      }
+   }
+   return true;
+}
+
 // Merges `stmt` and, first, every ancestor that is not merged yet. A statement's own field list is its merged list once
 // it is merged, so a statement reads its base's own list. Iterative: a chain of 100000 is as safe as one of three.
 // ANVL_ERR_RESOLVER_CYCLE_DETECTED when the chain leads back to a statement on the walk.
@@ -310,17 +358,17 @@ static anvl_result mg_merge_chain(module_context ctx, mg_state *m, mg_step *stac
    usize depth = 0;
    anvl_statement cur = stmt;
    for (;;) {
-      if (cur->merge_state == 2) {
+      if (cur->link >= LINK_DONE) {
          break;
       }
-      if (cur->merge_state == 1) {
+      if (cur->link == LINK_WALKING) {
          anvl_error_set(ctx->errors, ANVL_ERR_RESOLVER_CYCLE_DETECTED, 0, 0, NULL, NULL);
          *out_err_code = ANVL_ERR_RESOLVER_CYCLE_DETECTED;
          return ANVL_RES_ERR;
       }
       addr val = 0;
       if (!Map.get(ctx->identifiers, cur->base.start, Source.slice_length(cur->base), &val)) {
-         cur->merge_state = 2; // unreachable - validate_bases already confirmed this exists
+         cur->link = LINK_DONE; // unreachable - validate_bases already confirmed this exists
          break;
       }
       anvl_statement base_stmt = (anvl_statement)val;
@@ -339,33 +387,20 @@ static anvl_result mg_merge_chain(module_context ctx, mg_state *m, mg_step *stac
          m->walk = grown;
          m->walk_cap = cap;
       }
-      cur->merge_state = 1;
+      cur->link = LINK_WALKING;
       m->walk[depth++] = (mg_step){cur, base_stmt};
       if (Source.slice_length(base_stmt->base) == 0) {
          break; // the root of the chain
       }
       cur = base_stmt;
    }
-   while (depth > 0) {
+   while (depth > 0) { // base first
       mg_step step = m->walk[--depth];
-      anvl_value fields = anvl_statement_object(step.stmt);
-      // a base without a field list (not reachable: a base is an object) contributes what its own base does
-      anvl_statement from = step.base;
-      anvl_value base_fields = anvl_statement_object(from);
-      while (!base_fields && Source.slice_length(from->base) != 0) {
-         addr val = 0;
-         if (!Map.get(ctx->identifiers, from->base.start, Source.slice_length(from->base), &val)) {
-            break;
-         }
-         from = (anvl_statement)val;
-         base_fields = anvl_statement_object(from);
-      }
-      if (fields && base_fields && ANVL_RES_OK != mg_merge_one(m, fields, base_fields)) {
+      if (!mg_link_one(ctx, step.stmt, step.base)) {
          anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
          *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
          return ANVL_RES_ERR;
       }
-      step.stmt->merge_state = 2;
    }
    return ANVL_RES_OK;
 }
@@ -388,6 +423,12 @@ static anvl_result merge_all_inheritance(module_context ctx, anvl_err_code *out_
       free(m.walk);
    }
    free(m.slots);
+   // also after an error: what was linked before it shows on the failed document
+   if (!mg_attach(ctx)) {
+      anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL); // the first error recorded stays
+      *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+      return ANVL_RES_ERR;
+   }
    return res;
 }
 

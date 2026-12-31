@@ -148,7 +148,8 @@ typedef struct anvl_value_t {
          list items ANVL_MEMBER_FIELD; // array/tuple: list of anvl_doc_value pointers
       } collection;
       struct {
-         list statements ANVL_MEMBER_FIELD; // object: list of anvl_doc_statement pointers
+         list statements ANVL_MEMBER_FIELD; // object: its own members, anvl_doc_statement pointers
+         const struct anvl_view_t *view ANVL_MEMBER_FIELD; // set by Resolution on a derived object
       } object;
       struct {
          anvl_slice target;  // identifier following '$', sigil excluded
@@ -212,7 +213,7 @@ typedef enum {
 
 typedef struct anvl_statement_t {
    anvl_stmt_kind kind;
-   uint8_t merge_state; // resolver scratch for a statement with a base: 0 not merged yet (the arena hands out zeroed memory), 1 being merged, 2 merged
+   uint32_t link; // resolver scratch while linking a statement to its base (resolver.c)
    anvl_slice span;  // full source span of the statement
    anvl_slice name;  // declared identifier; empty only for VARS/IMPORT
    anvl_slice base;  // inheritance base; empty when absent

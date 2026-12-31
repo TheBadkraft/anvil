@@ -390,6 +390,7 @@ void mod_ctx_dispose(module_context ctx) {
       ctx->identifiers = NULL;
    }
 
+   anvl_views_dispose(ctx->views);
    mod_ctx_dispose_arena(ctx->arena);
 
    Allocator.dispose(ctx);
