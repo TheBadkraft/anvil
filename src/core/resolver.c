@@ -253,6 +253,18 @@ static bool mg_attach(module_context ctx) {
    return true;
 }
 
+// Makes the memory error the load's error, replacing a 4050 already recorded: the failed document of a 4050 shows the
+// inherited members, which this load cannot. The record is rewritten in place, so this needs no memory.
+static void mg_report_memory(module_context ctx) {
+   anvl_error recorded = anvl_error_get(ctx->errors, 0);
+   if (!recorded) {
+      anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
+      return;
+   }
+   recorded->code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+   recorded->message = anvl_error_code_message(ANVL_ERR_MEMORY_ALLOC_FAILED);
+}
+
 // Links `stmt` and, first, every ancestor that is not linked yet. Iterative: a chain of 100000 is as safe as one of three.
 // ANVL_ERR_RESOLVER_CYCLE_DETECTED when the chain leads back to a statement on the walk.
 static anvl_result mg_link_chain(module_context ctx, mg_state *m, mg_step *stack_walk, anvl_statement stmt,
@@ -325,8 +337,9 @@ static anvl_result link_all_inheritance(module_context ctx, anvl_err_code *out_e
       free(m.walk);
    }
    // also after an error: what was linked before it shows on the failed document
-   if (!mg_attach(ctx)) {
-      anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL); // the first error recorded stays
+   bool attached = mg_attach(ctx);
+   if (!attached || (res != ANVL_RES_OK && !anvl_error_is_set(ctx->errors))) { // or the error itself found no memory
+      mg_report_memory(ctx);
       *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
       return ANVL_RES_ERR;
    }
