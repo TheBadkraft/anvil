@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **check-tdd dotnet adapter: tests under `tests/` as well as `test/` (FR-2612-anvl-010; tooling only).** A .NET repo with its test projects under `tests/` is now recognised: they are run, their files count as tests and never as product, and a GREEN may not change them. A repo with both directories has both treated as tests. Other adapters are unchanged.
 - **ANVL's parity grid in Rivet (FR-2612-anvl-007).** `parity-matrix.py --anvl summary|detail` writes the `variants` and `changes` datasets in ANVL, `scripts/parity/push-rivet.sh` pushes them (`--dry-run` prints them), and `scripts/parity/widgets/` defines the two widgets. See `scripts/parity/README.md`.
 
 ### Changed

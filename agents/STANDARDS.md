@@ -175,8 +175,8 @@ sub-agents it starts for single tasks. See `agents/README.md` for the roles.
      `CHECK_TDD_GRADLE`); `--gradle-task` and `--gradle-arg` (e.g. `--gradle-arg=--offline`) adjust the run. A killed gradle or a
      network failure is not cached as a verdict; only a compile failure is. `GRADLE_OPTS` defaults to `-Xmx1g`; `JAVA_HOME`,
      `GRADLE_OPTS` and `GRADLE_USER_HOME` are part of the cache key.
-   - `dotnet` (a .NET solution repo with a `*.sln` or `*.slnx` at its root and a test project under `test/`, as anvil.net): product is `src/`, `harness/` and the
-     `vendor/anvil` pin; tests are `test/` only. It runs `dotnet test --logger trx` on every project under `test/` in the checker's scratch clone and reads the
+   - `dotnet` (a .NET solution repo with a `*.sln` or `*.slnx` at its root and a test project under `test/` or `tests/`, as anvil.net): product is `src/`, `harness/` and the
+     `vendor/anvil` pin; tests are `test/` and `tests/` only (a repo may have either or both). It runs `dotnet test --logger trx` on every project under them in the checker's scratch clone and reads the
      TRX. Restore is offline: the restore source is an empty directory, so only the NuGet global packages folder can satisfy it, and a package that
      folder lacks is a setup error (exit 2), never a verdict. The TRX has no field for the exception type, so the message decides: xunit and NUnit write
      `Type : message` for an exception and leave the type out of their own assertion exceptions, MSTest names it after `threw exception:`. A failure is an

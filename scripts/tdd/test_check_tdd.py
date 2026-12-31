@@ -3015,6 +3015,13 @@ class DotnetAdapterPaths(unittest.TestCase):
                 "README.md": (False, False, False), "bench/Program.cs": (False, False, False), "scripts/run.sh": (False, False, False)}
         self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
 
+    def test_tests_plural_is_a_test_directory_too_and_only_the_directory_itself(self):
+        a = ct.DotnetAdapter()
+        want = {"tests/Fx.Tests/CalcTests.cs": (True, False, False), "tests/Fx.Tests/Fx.Tests.csproj": (True, False, False),
+                "test/Fx.Tests/CalcTests.cs": (True, False, False), "src/tests/Helper.cs": (False, True, False),
+                "testsupport/Helper.cs": (False, False, False), "tests.md": (False, False, False)}
+        self.assertEqual({p: (a.is_test(p), a.is_product(p), a.is_input(p)) for p in want}, want)
+
 
 class PickDotnetAdapter(unittest.TestCase):
     def setUp(self):
@@ -3037,6 +3044,21 @@ class PickDotnetAdapter(unittest.TestCase):
         self.touch("anvil.net.sln", "test/Anvil.Net.Tests/Anvil.Net.Tests.csproj", "src/Anvil.Net/Reader.cs")
         self.assertEqual(self.picked(["src/Anvil.Net/Reader.cs"]), "dotnet")
         self.assertEqual(self.picked(None), "dotnet")
+
+    def test_a_solution_with_a_test_project_under_tests_picks_dotnet(self):
+        self.touch("Fx.slnx", "tests/Fx.Tests/Fx.Tests.csproj", "src/Fx/Calc.cs")
+        self.assertEqual(self.picked(["src/Fx/Calc.cs"]), "dotnet")
+        self.assertEqual(self.picked(None), "dotnet")
+
+    def test_detection_reads_tests_in_the_tree_of_the_head_commit(self):
+        fx = Fixture()
+        self.addCleanup(fx.cleanup)
+        h = fx.commit("init", {"x.sln": "", "tests/A/A.csproj": "", "src/A.cs": ""})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "dotnet")
+        h = fx.commit("both, the project under tests", {"test/readme.txt": "x"})
+        self.assertEqual(ct.detect_adapter(fx.dir, ["x"], h), "dotnet")
+        h = fx.commit("only a solution", {"tests/A/A.csproj": None})
+        self.assertIsNone(ct.detect_adapter(fx.dir, ["x"], h))
 
     def test_a_solution_without_a_test_project_picks_nothing(self):
         self.touch("anvil.net.sln", "src/Anvil.Net/Anvil.Net.csproj")
@@ -3129,7 +3151,7 @@ class DotnetRunOutcomes(unittest.TestCase):
         dotnet_sdk = ""
         run_timeout = 60
 
-    def run_script(self, script, projects=("A/A.csproj",), arg=()):
+    def run_script(self, script, projects=("A/A.csproj",), arg=(), root="test"):
         d = tempfile.mkdtemp(prefix="ctdd-fakedn-")
         self.addCleanup(shutil.rmtree, d, True)
         fake = os.path.join(d, "dotnet")
@@ -3138,8 +3160,8 @@ class DotnetRunOutcomes(unittest.TestCase):
         os.chmod(fake, 0o755)
         work = os.path.join(d, "work")
         for p in projects:
-            os.makedirs(os.path.join(work, "test", os.path.dirname(p)), exist_ok=True)
-            open(os.path.join(work, "test", p), "w").close()
+            os.makedirs(os.path.join(work, root, os.path.dirname(p)), exist_ok=True)
+            open(os.path.join(work, root, p), "w").close()
         o = type("O2", (self.O,), {"dotnet": fake, "dotnet_arg": list(arg)})
         return ct.DotnetAdapter().run(work, o), d, work
 
@@ -3181,6 +3203,15 @@ class DotnetRunOutcomes(unittest.TestCase):
                   + fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed"))))
         res, _, _ = self.run_script(script, projects=("A/A.csproj", "B/B.csproj"))
         self.assertEqual((res["ran"], sorted(res["tests"])), (True, ["<build:B.csproj>", "Fx.T::A"]), res)
+
+    def test_the_projects_under_tests_are_run_and_with_test_too_every_project_of_both(self):
+        script = 'echo "$2" >> @D@/projects\n' + fake_trx(trx_doc(trx_result("Fx.T", "A", "Passed")))
+        res, d, work = self.run_script(script, projects=("A/A.csproj",), root="tests")
+        self.assertEqual((res["ran"], res["tests"]), (True, {"Fx.T::A": {"s": "pass"}}), res)
+        os.makedirs(os.path.join(work, "test", "B"))
+        open(os.path.join(work, "test", "B", "B.csproj"), "w").close()
+        self.assertEqual(ct.DotnetAdapter().projects(work),
+                         [os.path.join(work, "test", "B", "B.csproj"), os.path.join(work, "tests", "A", "A.csproj")])
 
     def test_no_test_project_is_no_run(self):
         res, _, _ = self.run_script("exit 0", projects=())
@@ -3735,6 +3766,89 @@ class WhitespaceFaithfulNames(unittest.TestCase):
         rows = [LOC, LOC_SP, LOC_NEST]
         names = ", ".join(t.split("::")[1] for t in (LOC, LOC_NEST))
         self.assertEqual(self.red(names, rows, {LOC, LOC_NEST}), [])
+
+
+# A fake dotnet for whole-range runs without an SDK. Each project has a Cases.txt of `name needle` lines: the test
+# passes when src/Calc.cs holds the needle, else it fails on an xunit assertion raised in the project's own directory.
+LAYOUT_DOTNET = """#!@PYTHON@
+import os, sys
+if sys.argv[1] == "--version":
+    print("8.0.0")
+    sys.exit(0)
+folder = os.path.dirname(os.path.realpath(sys.argv[2]))
+out = sys.argv[sys.argv.index("--results-directory") + 1]
+src = open("src/Calc.cs").read()
+res, defs, failed = "", "", 0
+for n, line in enumerate(open(os.path.join(folder, "Cases.txt")).read().split("\\n")):
+    if not line:
+        continue
+    name, needle = line.split()
+    ok = needle in src
+    failed += not ok
+    err = "" if ok else ("<Output><ErrorInfo><Message>Assert.True() Failure</Message><StackTrace>   at Fx.T.%s() in %s/T.cs:line 1"
+                         "</StackTrace></ErrorInfo></Output>" % (name, folder))
+    res += '<UnitTestResult executionId="e%d" testName="Fx.T.%s" outcome="%s">%s</UnitTestResult>' % (n, name, "Passed" if ok else "Failed", err)
+    defs += ('<UnitTest name="Fx.T.%s" id="t%d"><Execution id="e%d" /><TestMethod className="Fx.T" name="%s" '
+             'adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" /></UnitTest>' % (name, n, n, name))
+os.makedirs(out, exist_ok=True)
+with open(os.path.join(out, "fake.trx"), "w") as f:
+    f.write('<?xml version="1.0" encoding="utf-8"?><TestRun id="x" xmlns="@NS@"><Results>%s</Results>'
+            '<TestDefinitions>%s</TestDefinitions></TestRun>' % (res, defs))
+sys.exit(1 if failed else 0)
+"""
+
+
+class DotnetLayouts(Base):
+    """RED and GREEN over a whole range for a .NET repo with tests/, and with both tests/ and test/."""
+
+    def setUp(self):
+        super().setUp()
+        tools = tempfile.mkdtemp(prefix="ctdd-fakedn-")
+        self.addCleanup(shutil.rmtree, tools, True)
+        self.dotnet = os.path.join(tools, "dotnet")
+        with open(self.dotnet, "w") as f:
+            f.write(LAYOUT_DOTNET.replace("@PYTHON@", sys.executable).replace("@NS@", TRX_NS))
+        os.chmod(self.dotnet, 0o755)
+
+    def base(self, *folders):
+        files = {"Fx.sln": "", "src/Calc.cs": "add\n"}
+        for folder in folders:
+            tag = folder.split("/")[0]
+            files["%s/P.csproj" % folder] = ""
+            files["%s/Cases.txt" % folder] = "add_%s add\n" % tag
+        return self.fx.commit("init", files)
+
+    def red(self, folder):
+        tag = folder.split("/")[0]
+        return self.fx.commit("T-1: RED. mul", {"%s/Cases.txt" % folder: "add_%s add\nmul_%s mul\n" % (tag, tag)})
+
+    def verdicts(self, base):
+        rc, commits, summary = self.check(base, "--dotnet", self.dotnet)
+        return rc, [(c["kind"], c["status"]) for c in commits], commits
+
+    def red_green(self, folders, red_in):
+        b = self.base(*folders)
+        self.red(red_in)
+        self.fx.commit("T-1: GREEN. mul [tests: mul_%s]" % red_in.split("/")[0], {"src/Calc.cs": "add\nmul\n"})
+        rc, verdicts, commits = self.verdicts(b)
+        self.assertEqual((rc, verdicts), (0, [("RED", "PASS"), ("GREEN", "PASS")]), commits)
+
+    def test_red_and_green_pass_with_the_tests_under_tests(self):
+        self.red_green(["tests/Fx.Tests"], "tests/Fx.Tests")
+
+    def test_red_under_tests_passes_in_a_repo_with_both(self):
+        self.red_green(["test/Old.Tests", "tests/Fx.Tests"], "tests/Fx.Tests")
+
+    def test_red_under_test_passes_in_a_repo_with_both(self):
+        self.red_green(["test/Old.Tests", "tests/Fx.Tests"], "test/Old.Tests")
+
+    def test_a_green_that_changes_a_file_under_tests_fails(self):
+        b = self.base("tests/Fx.Tests")
+        self.red("tests/Fx.Tests")
+        self.fx.commit("T-1: GREEN. mul [tests: mul_tests]", {"src/Calc.cs": "add\nmul\n", "tests/Fx.Tests/Support.cs": "// x\n"})
+        rc, verdicts, commits = self.verdicts(b)
+        self.assertEqual((rc, verdicts), (1, [("RED", "PASS"), ("GREEN", "FAIL")]), commits)
+        self.assertIn("GREEN changes test file(s): tests/Fx.Tests/Support.cs", " | ".join(commits[-1]["reasons"]))
 
 
 if __name__ == "__main__":
