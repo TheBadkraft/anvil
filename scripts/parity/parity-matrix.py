@@ -60,15 +60,28 @@ def released_version(repo, rev, path):
 
 
 def field_name(name):
-    return ""
+    """A variant's name as an ANVL name (letters, digits and `_`, not starting with a digit)."""
+    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    return "v_" + name if name[:1].isdigit() else name
+
+
+MAX_RECORDS, MAX_FIELDS, MAX_BYTES = 10000, 64, 256 * 1024
 
 
 def render_list(name, records):
     """A Rivet dataset: one named list of flat records; an empty one is `name := null;`."""
     if not records:
         return "#!aml\n%s := null;\n" % name
+    if len(records) > MAX_RECORDS:
+        raise LimitError("%s has %d records; Rivet takes at most %d" % (name, len(records), MAX_RECORDS))
+    widest = max(len(r) for r in records)
+    if widest > MAX_FIELDS:
+        raise LimitError("%s has %d fields in a record; Rivet takes at most %d" % (name, widest, MAX_FIELDS))
     rows = ["   { %s }" % " ".join("%s := %s;" % (k, anvl_value(v)) for k, v in r.items()) for r in records]
-    return "#!aml\n%s := [\n%s\n];\n" % (name, ",\n".join(rows))
+    text = "#!aml\n%s := [\n%s\n];\n" % (name, ",\n".join(rows))
+    if len(text.encode()) > MAX_BYTES:
+        raise LimitError("%s is %d bytes; Rivet takes at most %d KiB" % (name, len(text.encode()), MAX_BYTES // 1024))
+    return text
 
 
 def summary_record(name, kind, version, sha, behind, frozen):
@@ -86,8 +99,27 @@ def render_summary_anvl(matrix):
     return render_list("variants", records)
 
 
+def cell(state, frozen_covers):
+    """done, missing, or na: a pin that cannot be read, or an entry newer than a frozen variant's freeze."""
+    if state == "mirrored":
+        return "done"
+    return "missing" if state == "missing" and frozen_covers else "na"
+
+
 def render_detail_anvl(matrix):
-    return ""
+    """The `changes` dataset: one record per parity-ledger entry, one field per variant."""
+    fields = [field_name(v["name"]) for v in matrix["variants"]]
+    for f in fields:
+        if fields.count(f) > 1 or f in ("sha", "ticket", "kinds"):
+            raise ConfigError("two fields would be called %s; rename a variant" % f)
+    records = []
+    for i, r in enumerate(matrix["entries"]):
+        record = {"sha": r["commit"][:7], "ticket": "/".join(r["tickets"]), "kinds": "/".join(r["kinds"])}
+        for f, v in zip(fields, matrix["variants"]):
+            covers = not v["frozen"] or is_ancestor(matrix["native"]["path"], r["commit"], v["frozen"])
+            record[f] = cell(v["states"][i], covers)
+        records.append(record)
+    return render_list("changes", records)
 
 
 def git(repo, *args):
@@ -355,7 +387,11 @@ def main(argv=None):
         for v in matrix["variants"]:
             if v["pin"]["status"] != "ok":
                 print("parity-matrix: %s: pin unreadable (%s): %s" % (v["name"], v["pin"]["status"], v["pin"]["detail"]), file=sys.stderr)
-        sys.stdout.write({"summary": render_summary_anvl, "detail": render_detail_anvl}[a.anvl](matrix))
+        try:
+            sys.stdout.write({"summary": render_summary_anvl, "detail": render_detail_anvl}[a.anvl](matrix))
+        except (LimitError, ConfigError) as e:
+            print("parity-matrix: %s" % e, file=sys.stderr)
+            return 2
     elif a.json:
         print(json.dumps(matrix, indent=2))
     else:
