@@ -13,6 +13,9 @@ This page is the introduction, then a short tour of what a schema can say today
 schema behaviour that depends on it; the C declarations are in `include/anvil_schema.h`. Design
 record (internal): [`notes/native-schema.md`](../../notes/native-schema.md).
 
+**This page describes the C library, v0.15.0-rc.** anvil.js and the .NET and Python downloads are behind it and do
+not have everything here; see §13 of the language reference.
+
 ## The question nobody asks about their schema tool, until it's too late
 
 Every format that's succeeded long enough eventually needs a way to say "this document must

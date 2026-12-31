@@ -1,1 +1,1 @@
-window.ANVL_VERSION = "0.14.1-rc";
+window.ANVL_VERSION = "0.15.0-rc";

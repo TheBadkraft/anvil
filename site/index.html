@@ -33,8 +33,8 @@
       runtime dependencies. Two kinds of library read the same grammar from your own language:
       <strong>bindings</strong>, which bridge to Anvil Native itself (.NET and Python today), and
       <strong>ports</strong>, which are pure-language implementations with no native library (anvil.js for Node and the
-      browser today; pure Python and pure Java are coming). Shared tests hold every one of them to the same
-      results, so a document parses to the same objects, or fails with the same error, no matter which one reads it.
+      browser today; pure Python and pure Java are coming). Shared tests hold each of them to
+      Anvil Native's results at the version it matches, so there a document parses to the same objects, or fails with the same error, no matter which one reads it.
       The Node.js<sup>*</sup> and WebAssembly<sup>*</sup> builds are <strong>Unsupported</strong>: they were slower than
       pure JavaScript, which anvil.js now covers (<a href="/docs#Bindings-and-Ports.md">why</a>).
     </p>
@@ -246,7 +246,7 @@ endpoint:server {
 
   <footer class="site-footer">
     Anvil Native — the reference C implementation of AML/AMP, with .NET and Python bindings and the
-    anvil.js port. v0.14.1-rc.
+    anvil.js port. C library v0.15.0-rc.
   </footer>
 
   <script src="/assets/version.js"></script>

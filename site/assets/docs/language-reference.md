@@ -5,6 +5,9 @@ see [`schema/README.md`](schema/README.md) for the introduction; this page's own
 short pointer rather than duplicating it. Every code example on this page has been verified
 against the real parser (`anvil_load_buffer`), not just written to look right.
 
+**This page describes the C library, v0.15.0-rc.** anvil.js and the .NET and Python downloads are behind it and do
+not have everything here; see [Bindings and ports](Bindings-and-Ports.md).
+
 The formal grammar of core ANVL (AML and AMP) is in [`spec/grammar/`](https://github.com/TheBadkraft/anvil/tree/main/spec/grammar/): [`anvl.ebnf`](https://github.com/TheBadkraft/anvil/blob/main/spec/grammar/anvl.ebnf) is a PEG written in
 W3C-EBNF, and every way an input is rejected carries its error code and position; [`canonical.md`](https://github.com/TheBadkraft/anvil/blob/main/spec/grammar/canonical.md) gives the canonical
 and the shortest spellings and the hazards of hand-writing. It is the precise reference for what this page says is accepted
@@ -37,14 +40,13 @@ immediately, not as a post-hoc check.
 
 **How the dialect is chosen.** The shebang, when there is one: exactly `#!aml`, `#!amp` or `#!asl`. Any other `#!...` is
 `ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT` (2011), and `#!asl` in a build without AnvilScript (the default) is
-`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012). With no shebang, a file is read by its path: the text after the **last** `.` of the
+`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012), and so is a file named `*.asl` with no shebang (the extension alone selects ASL; see
+below). With no shebang, a file is read by its path: the text after the **last** `.` of the
 whole path is compared exactly, and case-sensitively, with `.amp` (AMP), `.asl` (ASL), `.aml` and `.anvl` (AML). Anything else
 (`.AMP`, `.txt`, no `.` at all) is AML, and so is a buffer or standard input. It is the whole path that counts, not the file
 name: `dir/a.amp` is AMP, but `a.amp/f` is AML, because the text after its last `.` is `amp/f`. A shebang always wins over the
-extension.
-
-*This is expected to change:* today a file named `*.asl` with no shebang loads as ASL and parses like AML in a build without AnvilScript, with no
-error. It will be refused in those builds, as the shebang is. Do not depend on loading one.
+extension, so `#!aml` in a file named `a.asl` is AML and loads. In a build without AnvilScript a file named `*.asl` with no
+shebang is 2012, like `#!asl`; `dir.asl/x.anvl` and `x.ASL` are not `.asl` files, and an included `.asl` file is refused the same way.
 
 ## 3. Document Structure
 
@@ -88,6 +90,11 @@ it is `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` (4016, "Unterminated block comment"
 column where the comment opens. In the header (before the first statement, module attributes included) it is reported at the
 end of the file, with category `ANVIL_ERR_HEADER`. Between `:=` and the value, a block comment that runs past the line is
 2003 at the line break instead, even when it is never closed (below). After a base, the code is 4020.
+
+**Not in every package yet.** Comments between `:=` and the value, and the rule that a bare word cannot start with `//`
+or `/*`, are in the C library from v0.15.0-rc. **anvil.js does not yet skip comments after `:=`** (v0.14.2-rc reports
+4017 for `x := /* note */ 1;`, and reads an unquoted `//host/share` as text). The .NET and Python downloads (v0.14.1-rc)
+do not have the change either.
 
 **The value starts on the line of `:=`.** Spaces, tabs and comments may stand between `:=` and the value, on that line. A line
 break there is `ANVL_ERR_PARSER_EXPECTED_VALUE` (2003), reported at the break. A line comment there runs to the break, so it is
@@ -198,9 +205,8 @@ untagged := `bytes`;
 bad := @`bytes`;
 ```
 
-A value fragment (`anvil_parse_value_fragment`) is more lenient today: it accepts `` @`bytes` `` as an untagged blob, and an
-unterminated `/*` after a complete value. *This is expected to change:* fragments are expected to be held to the document rules. Do not
-rely on either.
+A value fragment (`anvil_parse_value_fragment`) is as strict as a document (since v0.15.0-rc): `` @`bytes` `` is 4019
+there too, and an unterminated `/*` after a complete value is 4016.
 
 Anvil's default is a **weak type system** — nothing above requires or infers a declared shape.
 `foo := 42;` is simply a numeric value.
@@ -274,6 +280,60 @@ b : a := { x := 1; z := 2; };
 first, then its includes in load order). A reference whose target cannot get back to the statement holding it is not on a cycle,
 however early it is written. The writer and builder side is in §13: the builder refuses the same documents with writer code 24; the
 streaming writer cannot see a cycle, so it can write a document the reader then refuses.
+
+### The expansion budget (error 4055)
+
+Shared references are cheap to parse and expensive to expand. `w0 := { a := 1; }; w1 := { and := [ $w0, $w0 ]; };` and so on up to
+`where := $w20;` is under 800 bytes and acyclic (so 4054 does not apply), yet a walker that visits every value it reaches visits
+2^22 of them, and doubles with each statement added. A caller that loads documents it does not trust can set a limit on that size.
+
+The limit is a **load option**, off by default. `anvil_load_ex(path, &opts)` and `anvil_load_buffer_ex(source, length, &opts)` take an
+`anvil_load_options` (`anvil_types.h`): `size` is the caller's `sizeof`, and `max_expanded_nodes` is the limit; `0`, a `NULL` options pointer
+or a `size` that ends before the member mean no limit. (The other member, `includes`, is in §7.) Without a limit the resolver does no extra work. A document over the limit fails to load with `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` (4055, public category
+`ANVIL_ERR_RESOLVE`, "The document expands to more values than the load option allows"), and nothing but the error is reported. A
+vtable caller uses `Anvil.load_ex` and `Anvil.load_buffer_ex`. Value fragments take no option: they hold no `$` reference, so their size is
+the size of the text.
+
+**The expanded size** is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
+refers to and every statement with a base holds a copy of the fields it inherits. It is a sum over the document (the root document
+and every included document), one term per top-level statement, and the terms are:
+
+- a scalar (a number, a string, a boolean, `null`, a blob) counts 1;
+- an array, a tuple or an object counts 1 plus the sizes of its elements or of the values of its fields. Field names and statements
+  are not values and count nothing, so `a := { x := 1; y := [1, 2]; };` is 5 (the object, `1`, the array, `1`, `2`);
+- a `$` reference counts as the value it refers to, at the end of its chain of references: **the reference itself counts nothing
+  extra**. With `a := [1, 2]; b := $a;` the size of `b` is 3. A reference with nothing behind it (a missing name, a plain chain
+  cycle) counts 1, as a `null` leaf;
+- a statement with a base counts as the object it would be if the inherited fields were written into it: its own fields, and each
+  inherited field that it does not override, once. A field that is a reference counts as that reference does.
+
+*Why a reference is its target.* The budget exists to bound the work of a walker that follows references. A walker that follows a
+reference arrives at the target's value, and that value is what it visits. Counting the reference as well would make the size depend on
+whether a value is written inline or through a name (`x := $a` against `x := [1, 2]`). With "a reference is its target" the two
+spellings have the same size, which is what "expanded" means. Counting only the references, or only the containers, would not bound
+the walk.
+
+*Counting is not walking.* The size is computed by counting over the graph of top-level statements, each statement's total
+computed once, so the cost is the size of the document plus its merged member lists, however large the expansion. The sizes
+are 64-bit and **saturate** at 18446744073709551615 (2^64 - 1): a size of 2^64 - 1 or more is "saturated", and a saturated size is over every
+limit, including 18446744073709551615 itself. Every port reproduces the count exactly.
+
+*Where it is reported.* The statements are taken in source order, the root document first and then its includes in load order, and
+a running total of their sizes is kept. The error is at the first statement that takes the running total over the limit (the line and
+column of its name, in the document that holds it, so `source` names an included document when it is there). It is not reported
+at a `$`: the size belongs to the whole document, and a statement is the smallest place that is the same in every
+implementation. The limit is checked after the reference cycle check, so a document that is both cyclic and over the limit is refused
+with 4054: a cycle has no finite expansion, so its size means nothing, and 4054 names the cause where 4055 would only name the symptom.
+
+```anvl
+#!aml
+w0 := { a := 1; };
+w1 := { and := [ $w0, $w0 ]; };
+w2 := { and := [ $w1, $w1 ]; };
+where := $w2;
+```
+
+`w0` is 2, `w1` is 6, `w2` is 14 and `where` is 14, so the size is 36: it loads with `max_expanded_nodes = 36` and is refused with 35 or less, at line 5 (`where`). Loaded without the option it always loads.
 
 ## 5. Attributes
 
@@ -429,22 +489,95 @@ include "path/to/file.anvl";
 One quoted path per include, no aliasing and no namespaces — an included document's statements
 merge flat into the including document's own namespace. A name collision between an include and
 the including document (or between two includes) is a hard error, not a silent override. Diamond
-includes (the same file reached via two different paths) are deduplicated by content, not
-re-parsed twice; include cycles are rejected. `$identifier` VarRefs (§4) resolve across the whole
+includes (the same file reached via two different paths, however each is spelled) are loaded once
+and shared, by file, not by content: distinct files are distinct documents even when their bytes are
+identical; include cycles are rejected. `$identifier` VarRefs (§4) resolve across the whole
 merged include graph, not just within one file.
 
-Two rules about the include path (changed in v0.13.0-rc). An `include` that names a **directory** is
-`ANVL_ERR_INCLUDE_FILE_NOT_FOUND` (4204); it used to load as an empty document. And a cycle is found by the
-**normalised** path: `a.anvl`, `./a.anvl` and `d/../a.anvl` are one document, so a document that includes itself
-(a cycle through a bare root file name, or an include spelled with `./` or `..` that loops back) is
-`ANVL_ERR_INCLUDE_CYCLIC` (4206). Before, those cycles were accepted.
+Two rules about the include path. An `include` that names a **directory** is `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` (4204)
+(since v0.13.0-rc; it used to load as an empty document). And a cycle is found however the path is spelled (since
+v0.15.0-rc): `a.anvl`, `./a.anvl`, `d/../a.anvl`, an absolute path and a symbolic or hard link to the same file are one
+document, so a document that includes itself by any of these spellings is `ANVL_ERR_INCLUDE_CYCLIC` (4206).
 
 **`include` comes first.** The module header holds, in order, the shebang, then `include` declarations and module
 attributes; the first statement ends it. An `include` after any statement is
 `ANVL_ERR_INCLUDE_NOT_FIRST` (4201), reported at the line and column where the word `include` starts (category
 `ANVIL_ERR_SYNTAX`, or `ANVIL_ERR_HEADER` when only header lines precede it). A second `#!` after an opening shebang,
-wherever it is, is `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` (2004); a `#!` that is not on the first line, when no
-shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005).
+wherever it is, is `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` (2004); a `#!` that comes after a comment or
+statement, when no shebang opened the document, is `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` (2005).
+
+**Whether a load follows includes** (a breaking change: memory text used to follow them) depends on how its text reached the reader:
+
+| Load | Includes by default |
+|---|---|
+| by path: `anvil_load`, `anvil_load_ex` | followed |
+| text in memory: `anvil_load_buffer`, `anvil_load_buffer_ex` (a schema or type registry loaded from text is loaded this way) | refused |
+
+An include path can name any file the process can read, and a document may be able to show what it read, or whether a
+file exists, in the errors it causes. Text in memory often comes from outside the program, so it refuses includes unless the
+caller allows them. The caller chooses for one load with `anvil_load_options.includes`: `ANVIL_INCLUDES_DEFAULT` (0, so a
+zeroed struct or a `size` that ends before the member), `ANVIL_INCLUDES_REFUSE` (1) or `ANVIL_INCLUDES_FOLLOW` (2); any other
+value refuses. **Do not load a file you do not trust with includes followed.** This is the C library's rule from v0.15.0-rc:
+anvil.js and the .NET and Python downloads still follow includes in text loaded from memory (anvil.js has a
+`refuseIncludes` option that you have to turn on).
+
+A refused include is `ANVL_ERR_INCLUDE_REFUSED` (4207, category `ANVIL_ERR_HEADER`), reported at the word `include`, and
+nothing after the word is read: no file is opened or looked up, so the result is the same whether the named file exists or
+not. Memory text that follows includes resolves a relative path against the working directory of the process. A value
+fragment holds no include.
+
+```c
+const char *text = "x := 1;"; // text you trust
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW};
+anvil_document doc = anvil_load_buffer_ex(text, strlen(text), &opts);
+anvil_dispose(doc);
+```
+
+**Include readers.** A caller can give one load its own way to included files: `anvil_load_options.reader`, a function
+`bool (*)(void *user, const char *path, size_t path_length, const char **bytes, size_t *length)`, and `reader_user`,
+passed back to it. The reader is then the only way the load reaches a file. It is given paths relative to the root
+document (as written in the root; joined by the include rule in an included document; a path that starts with `/` as
+written), never the root's own path, and answers with the bytes or `false` for no such file. The library copies the
+bytes; they need to stay valid only until the reader's next call or the end of the load. A path the reader refuses is
+reported as a missing file is (4204). The reader is never called while includes are refused, and giving one does not
+allow them. To a reader of your own a document's identity is its path with `.` and `..` collapsed.
+
+**The folder reader** comes with the library: the files under one folder and nothing else. It refuses an absolute path,
+a `..` that leads above the folder, a symbolic link that leads outside it, and anything that is not a regular file, all
+as 4204. A hard link inside the folder to a file outside it cannot be told apart by its path and is served; keep the folder
+free of hard links where that matters. A file reached by two spellings is one document. One handle may serve concurrent loads. POSIX only.
+
+<!-- example: fragment uses a folder and a file that are not part of the example -->
+```c
+anvil_folder_reader folder = anvil_folder_reader_new("config");
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW,
+                           .reader = anvil_folder_reader_read, .reader_user = folder};
+anvil_document doc = anvil_load_buffer_ex(text, length, &opts);
+anvil_folder_reader_dispose(folder);
+```
+
+**The shebang comes first.** When a document has a shebang, it is the first thing in the file; only white space may
+precede it. A comment before it is 2005, the same as a statement before it (message: "Shebang must come first; put
+comments after it"). Header comments (a licence, a copyright line, an author, a date, a description) go after the shebang:
+
+```anvl
+#!aml
+// Copyright (c) 2026 Example Co.
+// Settings for the build service.
+/* author: A. Writer, 2026-12-21 */
+name := "build";
+```
+
+A comment before the shebang is refused:
+
+<!-- example: error 2005 -->
+```anvl
+// Copyright (c) 2026 Example Co.
+#!aml
+name := "build";
+```
+
+A file with no shebang at all may start with comments; its dialect then comes from the file's extension (above).
 
 The header scan reads the word `include` at the start of a document as an include declaration, so `include := 1;` before any
 statement is `ANVL_ERR_PARSER_UNEXPECTED_TOKEN` (3100), at the byte after `include`. It is not 4003 and not 4201. As an object
@@ -512,8 +645,8 @@ named `*.amp` with no shebang is AMP.
 
 ## 12. Errors
 
-A failed operation reports one of a small set of stable categories, never a raw internal error
-code (so internal churn is never a public API break):
+A failed operation reports two things. The **category** is one of a small set of stable values, the coarse phase
+that failed. The **specific code** is the exact reason (see "Specific error codes" below). Both are stable public API.
 
 | Category | Meaning |
 |---|---|
@@ -528,15 +661,39 @@ code (so internal churn is never a public API break):
 A failed `anvil_load`/`anvil_load_buffer` still returns a real, non-NULL document handle
 (`anvil_has_errors`/`anvil_get_error` report the failure) — `NULL` is reserved for the one truly
 foundational case, the handle itself failing to allocate. Where available, `anvil_document_get_error`
-gives a richer detail object (message text, line, column) beyond the stable category alone.
+gives a richer detail object (message text, line, column, specific code and name) beyond the stable category alone.
 
 ### Specific error codes
 
-The categories above are the public contract. Each code's position and the input that triggers it are the constraints of
-[`anvl.ebnf`](https://github.com/TheBadkraft/anvil/blob/main/spec/grammar/anvl.ebnf). Underneath, the reader records one specific code per reason, and
-`anvil_document_get_error` and the conformance dumps carry it. The codes below were made specific for the grammar
-rules in §3 to §7 (a rejected input keeps its category and place; only the code is sharper). The three IO codes are a
-behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code 0 and an empty message; the category is unchanged. The names were spelled `ANVL_ERR_FILE_READ`, `ANVL_ERR_FILE_NOT_FOUND` and `ANVL_ERR_FILE_INVALID_PATH` until v0.13.1-rc, which changed them to the `errors.h` identifiers below (the codes did not change), so every error name now equals its identifier:
+The categories above say which phase failed. Underneath, the reader records one specific code per reason. The codes are
+public and stable (`anvl_err_code`, declared in `include/anvil_error_codes.h`, which `anvil_types.h` includes), so a
+caller can compare against `ANVL_ERR_*` and a binding can mirror the table.
+
+Each code's position and the input that triggers it are the constraints of [`anvl.ebnf`](https://github.com/TheBadkraft/anvil/blob/main/spec/grammar/anvl.ebnf).
+
+**Stability rule.** A code that has shipped keeps its number for ever. It is never renumbered, never reused for another
+reason and never removed. New codes are only appended, inside the range of their category (100x file I/O, 2xxx to 3xxx
+parsing, 4xxx semantic and resolver, 41xx vars, 42xx include, 43xx import, 44xx AMP, 45xx serializer, 46xx schema, 47xx
+AnvilScript functions, 50xx lexer, 51xx AnvilScript, 70xx memory, 90xx generic). A code may be reserved (declared, but no
+input produces it); it stays declared. A committed table of every number and name is checked by the test suite, so a
+change to one fails the build. The category above is separate and equally stable.
+
+**Reading the code and the name.** Get the error from a failed document, then ask it:
+
+- Flat calls: `anvil_error_get_code(error)` returns the `anvl_err_code` value, for example 4054, or `ANVL_ERR_NONE` (0)
+  when no specific reason was recorded. `anvil_error_get_name(error, buf, buflen)` copies the symbolic name, exactly the
+  enum identifier, for example `ANVL_ERR_RESOLVER_REFERENCE_CYCLE` (`"ANVL_ERR_NONE"` when there is no code). The name
+  follows the buffer convention of `anvil_error_get_message`: it always returns the full length of the name, copies at
+  most `buflen - 1` bytes and NUL-terminates, and writes nothing when `buf` is `NULL` or `buflen` is 0. A `NULL` error
+  gives `ANVL_ERR_NONE`, an empty string and a length of 0.
+- Vtable: `Error.get_code` and `Error.get_name`, the same functions, appended after `get_source` in `anvil_error_i`.
+- anvil.js: `lastError().code` and `lastError().name`.
+
+The other bindings do not expose the code yet.
+
+The codes below were made specific for the grammar rules in §3 to §7 (a rejected input keeps its category and place; only
+the code is sharper). The three IO codes are a behaviour change in v0.13.0-rc: a file that cannot be loaded used to report
+code 0 and an empty message; the category is unchanged. The names were spelled `ANVL_ERR_FILE_READ`, `ANVL_ERR_FILE_NOT_FOUND` and `ANVL_ERR_FILE_INVALID_PATH` until v0.13.1-rc, which changed them to the identifiers below (the codes did not change), so every error name now equals its identifier:
 
 | Code | Name | Reported for |
 |---|---|---|
@@ -545,7 +702,7 @@ behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code
 | 1003 | `ANVL_ERR_IO_INVALID_PATH` | loading an empty path (category `ANVIL_ERR_IO`) |
 | 2003 | `ANVL_ERR_PARSER_EXPECTED_VALUE` | a missing value after `:=`, including a line break right after it, or one that ends or is inside a comment there (§3) |
 | 2004 | `ANVL_ERR_PARSER_MULTIPLE_SHEBANG` | a second `#!` after an opening shebang |
-| 2005 | `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` | a `#!` with no opening shebang on the first line |
+| 2005 | `ANVL_ERR_PARSER_SHEBANG_AFTER_STATEMENTS` | a `#!` that is not first: a comment or statement comes before it, with no opening shebang (put comments after the shebang) |
 | 2006 | `ANVL_ERR_PARSER_INVALID_VALUE_IN_ATTRIBUTE` | an attribute value that is an array, tuple, object or blob (starts with `[`, `(`, `{`, a backtick or `@`) |
 | 2008 | `ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK` | `@[]` |
 | 3001 | `ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD` | a missing field name in an object body |
@@ -566,16 +723,19 @@ behaviour change in v0.13.0-rc: a file that cannot be loaded used to report code
 | 4019 | `ANVL_ERR_PARSER_INVALID_BLOB_TAG` | `@` followed by a byte that cannot start a tag, such as a backtick: `` @`x` `` is not an untagged blob |
 | 4020 | `ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT` | a based statement whose value is not an object (category `ANVIL_ERR_SYNTAX`, at the value), or a base that is not an object (category `ANVIL_ERR_RESOLVE`, at the base name); §6 |
 | 4022 | `ANVL_ERR_PARSER_NESTED_BASE` | a base on a statement nested inside an object, in either form and at any depth; wins over 4051, 4020 and 4052 |
+| 4023 | `ANVL_ERR_PARSER_NESTING_TOO_DEEP` | arrays, tuples and objects nested more than 256 levels (`ANVIL_BUILDER_MAX_DEPTH`), at the opening bracket of level 257; a reader limit, not a grammar rule |
 | 4053 | `ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER` | a top-level name repeated (including across includes) |
 | 4054 | `ANVL_ERR_RESOLVER_REFERENCE_CYCLE` | a `$` reference that leads back to a value that contains it (category `ANVIL_ERR_RESOLVE`; §4) |
+| 4055 | `ANVL_ERR_RESOLVER_EXPANSION_LIMIT` | a document whose fully expanded size is over the `max_expanded_nodes` load option; only a load that sets the option can report it, and a cycle (4054) wins over it (category `ANVIL_ERR_RESOLVE`; §4) |
 | 4201 | `ANVL_ERR_INCLUDE_NOT_FIRST` | `include` after a statement |
 | 4204 | `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` | an `include` of a file that does not exist, or of a directory |
 | 4202 | `ANVL_ERR_INCLUDE_AMP_FORBIDDEN` | `include` in an AMP document (§11) |
-| 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, found by normalised path |
+| 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, however the path is spelled (§7) |
+| 4207 | `ANVL_ERR_INCLUDE_REFUSED` | `include` in a load that refuses includes: text in memory by default, or by the `includes` load option (§7) |
 | 4401 | `ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR` | an AMP array or tuple element that is not a scalar (§11) |
 | 5001 | `ANVL_ERR_PARSER_UNEXPECTED_CHAR` | a control character where a token belongs |
 
-**Reserved, never reported.** These codes are declared in `include/errors.h` and have names, but no input produces
+**Reserved, never reported.** These codes are declared in `include/anvil_error_codes.h` and have names, but no input produces
 them, so a consumer can't see one:
 
 - 2007 `ANVL_ERR_PARSER_INVALID_IDENTIFIER`: an invalid attribute key is now 4012, and an empty block 2008.
@@ -631,10 +791,8 @@ These cover the grammar rules above:
 | `ANVIL_WRITER_ERR_NESTED_BASE` | 23 | a base on a statement inside an object, at any depth; the writer refuses it at `statement` / `statement_block`, the builder at `set_base` (the reader's 4022) |
 | `ANVIL_WRITER_ERR_REFERENCE_CYCLE` | 24 | the builder's `$` references lead back to a container that holds them (`s := { a := $s; };`, `a := [ $a ];`, two members that refer to each other; the reader's 4054). Checked when the builder is written or emitted, after the base checks |
 
-**A double with no fractional part is written as an integer today.** The Native writer emits `1.0` as `1` and `1000000.0` as
-`1000000`, and the reader decides a number's kind from its spelling, so the value reads back as an integer. *This is expected to change:*
-until it does, write a document that needs a double by hand, with a `.` or an exponent (`1.0`, `1e0`). A fraction such as `0.3`
-is not affected.
+**A double reads back as a double.** Since v0.15.0-rc the writer and the builder write a double with no fractional part
+with `.0` (`1.0`, `1000000.0`, `-0.0`). Earlier releases of the C library wrote `1.0` as `1`, which reads back as an integer.
 
 Codes 17 to 24 were appended (24 is the newest), so the existing values keep their numbers. The builder reports 19 and 20 when it is written or emitted; with any `include` a base that names nothing in the document is accepted, because the included file may declare it. The writer can't see names that an
 `include` brings in, so a collision with an included name is found only when the document is read.

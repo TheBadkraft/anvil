@@ -5,8 +5,9 @@
 A text format with two dialects — **AML** for declarative modelling and configuration, and
 **AMP** for restricted, scalar-only messaging payloads. Anvil Native, the reference
 implementation, is one C parser with no runtime dependencies. **Bindings** (.NET and Python today) wrap it, and
-**ports** (anvil.js, pure JavaScript for Node and browsers, today) read the same documents with no native library, so a
-document parses to the same objects, or fails with the same error, no matter which one reads it.
+**ports** (anvil.js, pure JavaScript for Node and browsers, today) read the same documents with no native library. At
+the same version, a document parses to the same objects, or fails with the same error, no matter which one reads it;
+[Bindings and ports](Bindings-and-Ports.md) says which variants are behind the current C library.
 
 > **Status:** release-candidate software. The grammar and public API are stable enough to build
 > against, but the surface may still move before a 1.0 release.

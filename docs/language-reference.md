@@ -6,6 +6,9 @@ technical record; this page's own §10 stays a short pointer rather than duplica
 Every code example on this page has been verified against the real parser
 (`anvil_load_buffer`), not just written to look right.
 
+**This page describes the C library, v0.15.0-rc.** anvil.js and the .NET and Python downloads are behind it and do
+not have everything here; see §13.
+
 The formal grammar of core ANVL (AML and AMP) is in [`spec/grammar/`](../spec/grammar/): [`anvl.ebnf`](../spec/grammar/anvl.ebnf) is a PEG written in
 W3C-EBNF, and every way an input is rejected carries its error code and position; [`canonical.md`](../spec/grammar/canonical.md) gives the canonical
 and the shortest spellings and the hazards of hand-writing. It is the precise reference for what this page says is accepted
@@ -89,6 +92,11 @@ it is `ANVL_ERR_PARSER_UNTERMINATED_COMMENT` (4016, "Unterminated block comment"
 column where the comment opens. In the header (before the first statement, module attributes included) it is reported at the
 end of the file, with category `ANVIL_ERR_HEADER`. Between `:=` and the value, a block comment that runs past the line is
 2003 at the line break instead, even when it is never closed (below). After a base, the code is 4020.
+
+**Not in every package yet.** Comments between `:=` and the value, and the rule that a bare word cannot start with `//`
+or `/*`, are in the C library from v0.15.0-rc. **anvil.js does not yet skip comments after `:=`** (v0.14.2-rc reports
+4017 for `x := /* note */ 1;`, and reads an unquoted `//host/share` as text). The .NET and Python downloads (v0.14.1-rc)
+do not have the change either.
 
 **The value starts on the line of `:=`.** Spaces, tabs and comments may stand between `:=` and the value, on that line. A line
 break there is `ANVL_ERR_PARSER_EXPECTED_VALUE` (2003), reported at the break. A line comment there runs to the break, so it is
@@ -199,9 +207,8 @@ untagged := `bytes`;
 bad := @`bytes`;
 ```
 
-A value fragment (`anvil_parse_value_fragment`) is more lenient today: it accepts `` @`bytes` `` as an untagged blob, and an
-unterminated `/*` after a complete value. *This is changing (BR-2612-anvl-parser-001):* fragments are expected to be held to the document rules. Do not
-rely on either.
+A value fragment (`anvil_parse_value_fragment`) is as strict as a document (since v0.15.0-rc): `` @`bytes` `` is 4019
+there too, and an unterminated `/*` after a complete value is 4016.
 
 Anvil's default is a **weak type system** — nothing above requires or infers a declared shape.
 `foo := 42;` is simply a numeric value.
@@ -489,11 +496,10 @@ and shared, by file, not by content: distinct files are distinct documents even 
 identical; include cycles are rejected. `$identifier` VarRefs (§4) resolve across the whole
 merged include graph, not just within one file.
 
-Two rules about the include path (changed in v0.13.0-rc). An `include` that names a **directory** is
-`ANVL_ERR_INCLUDE_FILE_NOT_FOUND` (4204); it used to load as an empty document. And a cycle is found by the
-**normalised** path: `a.anvl`, `./a.anvl` and `d/../a.anvl` are one document, so a document that includes itself
-(a cycle through a bare root file name, or an include spelled with `./` or `..` that loops back) is
-`ANVL_ERR_INCLUDE_CYCLIC` (4206). Before, those cycles were accepted.
+Two rules about the include path. An `include` that names a **directory** is `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` (4204)
+(since v0.13.0-rc; it used to load as an empty document). And a cycle is found however the path is spelled (since
+v0.15.0-rc): `a.anvl`, `./a.anvl`, `d/../a.anvl`, an absolute path and a symbolic or hard link to the same file are one
+document, so a document that includes itself by any of these spellings is `ANVL_ERR_INCLUDE_CYCLIC` (4206).
 
 **`include` comes first.** The module header holds, in order, the shebang, then `include` declarations and module
 attributes; the first statement ends it. An `include` after any statement is
@@ -513,7 +519,9 @@ An include path can name any file the process can read, and a document may be ab
 file exists, in the errors it causes. Text in memory often comes from outside the program, so it refuses includes unless the
 caller allows them. The caller chooses for one load with `anvil_load_options.includes`: `ANVIL_INCLUDES_DEFAULT` (0, so a
 zeroed struct or a `size` that ends before the member), `ANVIL_INCLUDES_REFUSE` (1) or `ANVIL_INCLUDES_FOLLOW` (2); any other
-value refuses. **Do not load a file you do not trust with includes followed.**
+value refuses. **Do not load a file you do not trust with includes followed.** This is the C library's rule from v0.15.0-rc:
+anvil.js and the .NET and Python downloads still follow includes in text loaded from memory (anvil.js has a
+`refuseIncludes` option that you have to turn on).
 
 A refused include is `ANVL_ERR_INCLUDE_REFUSED` (4207, category `ANVIL_ERR_HEADER`), reported at the word `include`, and
 nothing after the word is read: no file is opened or looked up, so the result is the same whether the named file exists or
@@ -725,7 +733,7 @@ code 0 and an empty message; the category is unchanged. The names were spelled `
 | 4201 | `ANVL_ERR_INCLUDE_NOT_FIRST` | `include` after a statement |
 | 4204 | `ANVL_ERR_INCLUDE_FILE_NOT_FOUND` | an `include` of a file that does not exist, or of a directory |
 | 4202 | `ANVL_ERR_INCLUDE_AMP_FORBIDDEN` | `include` in an AMP document (§11) |
-| 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, found by normalised path |
+| 4206 | `ANVL_ERR_INCLUDE_CYCLIC` | an include cycle, however the path is spelled (§7) |
 | 4207 | `ANVL_ERR_INCLUDE_REFUSED` | `include` in a load that refuses includes: text in memory by default, or by the `includes` load option (§7) |
 | 4401 | `ANVL_ERR_AMP_ARRAY_ELEMENT_NOT_SCALAR` | an AMP array or tuple element that is not a scalar (§11) |
 | 5001 | `ANVL_ERR_PARSER_UNEXPECTED_CHAR` | a control character where a token belongs |
@@ -788,10 +796,8 @@ These cover the grammar rules above:
 | `ANVIL_WRITER_ERR_NESTED_BASE` | 23 | a base on a statement inside an object, at any depth; the writer refuses it at `statement` / `statement_block`, the builder at `set_base` (the reader's 4022) |
 | `ANVIL_WRITER_ERR_REFERENCE_CYCLE` | 24 | the builder's `$` references lead back to a container that holds them (`s := { a := $s; };`, `a := [ $a ];`, two members that refer to each other; the reader's 4054). Checked when the builder is written or emitted, after the base checks |
 
-**A double with no fractional part is written as an integer today.** The Native writer emits `1.0` as `1` and `1000000.0` as
-`1000000`, and the reader decides a number's kind from its spelling, so the value reads back as an integer. *This is changing (the writer's W6 fix, pending):*
-until it does, write a document that needs a double by hand, with a `.` or an exponent (`1.0`, `1e0`). A fraction such as `0.3`
-is not affected.
+**A double reads back as a double.** Since v0.15.0-rc the writer and the builder write a double with no fractional part
+with `.0` (`1.0`, `1000000.0`, `-0.0`). Earlier releases of the C library wrote `1.0` as `1`, which reads back as an integer.
 
 Codes 17 to 24 were appended (24 is the newest), so the existing values keep their numbers. The builder reports 19 and 20 when it is written or emitted; with any `include` a base that names nothing in the document is accepted, because the included file may declare it. The writer can't see names that an
 `include` brings in, so a collision with an included name is found only when the document is read.
