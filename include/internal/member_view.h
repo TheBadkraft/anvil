@@ -30,7 +30,8 @@ typedef struct anvl_view_t anvl_view;
 typedef struct {
    const anvl_view *view;
    uint32_t depth;
-   uint32_t stack[33]; // the subtrees still to walk: one per bit of a slot, and the next one
+   uint32_t stack[33]; // the subtrees still to walk: one per bit of a slot, and the next one (a small set uses none, and
+                       // `depth` is the next index)
 } anvl_view_cursor;
 
 /** An empty set of views; NULL when out of memory. */

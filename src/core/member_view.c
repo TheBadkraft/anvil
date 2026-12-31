@@ -19,9 +19,10 @@
 // (LEAF | statement number, from 1) or a node number (from 1).
 #define LEAF 0x80000000u
 
-// A set in which no view can have more members than this (its own and its base's, added up along the chain) has no
-// name index: a name is found by walking the view's tree. Many small derived objects are the common shape, and the
-// index cost them more than the walk.
+// A set in which no view can have more members than SMALL (its own and its base's, added up along the chain) has
+// neither trees nor a name index. A view is then its own members, its base, and a mask of the base's members it
+// overrides; count, at and find follow the chain, which is at most SMALL views long. Many small derived objects are
+// the common shape, and the trees and the index cost them more than the chain does. At most 32: the mask's bits.
 #define SMALL 16
 
 typedef struct {
@@ -51,7 +52,7 @@ struct anvl_view_t {
    const anvl_views_t *set;
    uint32_t base;       // the id of the base's view, ANVL_VIEW_NONE for none
    uint32_t first, own; // its own members: set->stmts[first .. first + own)
-   uint32_t root;       // the tree of all its members, own and inherited
+   uint32_t root;       // the tree of all its members, own and inherited; in a small set, the mask over the base's
    uint32_t top;        // the first slot above its members
    uint32_t count;
    uint32_t pos; // its position in the preorder of the inheritance forest
@@ -75,7 +76,7 @@ struct anvl_views_t {
    view_event *events; // while sealing
    size_t event_n;
    uint32_t visited; // views placed in preorder
-   bool large;       // some view can have more than SMALL members: the set keeps a name index
+   bool large;       // some view can have more than SMALL members: the set keeps trees and a name index
    bool sealed, failed;
 };
 
@@ -165,16 +166,17 @@ static uint32_t tree_erase(anvl_views_t *set, uint32_t ref, uint32_t key) {
    return put_node(set, ref, node);
 }
 
-// The leaf of the tree `ref` whose statement is named by the `len` bytes at `name`, 0 for none. The depth is at most 32.
-static uint32_t leaf_named(const anvl_views_t *set, uint32_t ref, const char *name, size_t len) {
-   if (ref == 0) {
-      return 0;
+// The member at `index`, below the view's count, of a view of a small set.
+static anvl_statement small_at(const anvl_views_t *set, const anvl_view *view, uint32_t index) {
+   while (index >= view->own) {
+      uint32_t kept = ~view->root; // the base's members this view does not override
+      for (index -= view->own; index > 0; index--) {
+         kept &= kept - 1;
+      }
+      index = (uint32_t)__builtin_ctz(kept);
+      view = &set->views[view->base];
    }
-   if (ref & LEAF) {
-      return named(set->stmts[(ref & ~LEAF) - 1], name, len) ? ref : 0;
-   }
-   uint32_t found = leaf_named(set, set->nodes[ref].child[1], name, len);
-   return found ? found : leaf_named(set, set->nodes[ref].child[0], name, len);
+   return set->stmts[view->first + index];
 }
 
 // Where the `len` bytes at `name` are in the table: their entry, or the empty one they would take.
@@ -222,15 +224,6 @@ static void build(anvl_views_t *set, uint32_t id) {
    for (uint32_t i = 0; i < view->own; i++) {
       uint32_t at = view->first + i;
       anvl_slice name = set->stmts[at]->name;
-      if (!set->large) { // overridden: the base's member of this name leaves this view
-         uint32_t leaf = leaf_named(set, view->root, name.start, Source.slice_length(name));
-         if (leaf) {
-            view->root = tree_erase(set, view->root, slot_of(set, leaf));
-         }
-         set->slots[at] = view->top - 1 - i;
-         view->root = tree_insert(set, view->root, set->slots[at], LEAF | (at + 1));
-         continue;
-      }
       view_name *entry = &set->names[set->name_of[at] = name_at(set, name.start, Source.slice_length(name))];
       entry->named = entry->named ? entry->named : at + 1;
       if (entry->live) { // overridden: the base's member leaves this view
@@ -339,12 +332,32 @@ static bool name_room(anvl_views_t *set, size_t members) {
    return set->names && set->name_of && set->shadowed && set->events;
 }
 
-// Builds every view of a set without a name index, in the order added: a base is built before what derives from it.
-static bool build_small(anvl_views_t *set) {
-   for (uint32_t id = 0; !set->failed && id < set->n; id++) {
-      build(set, id);
+// Builds every view of a small set, in the order added: a base is built before what derives from it.
+static void build_small(anvl_views_t *set) {
+   for (uint32_t id = 0; id < set->n; id++) {
+      anvl_view *view = &set->views[id];
+      if (view->base == ANVL_VIEW_NONE) {
+         view->count = view->own;
+         continue;
+      }
+      const anvl_view *base = &set->views[view->base];
+      if (view->own == 0) { // nothing of its own: the base's view, so that no chain is longer than its members
+         *view = *base;
+         continue;
+      }
+      uint32_t mask = 0;
+      for (uint32_t i = 0; i < view->own; i++) {
+         anvl_slice name = set->stmts[view->first + i]->name;
+         for (uint32_t k = 0; k < base->count; k++) {
+            if (named(small_at(set, base, k), name.start, Source.slice_length(name))) {
+               mask |= 1u << k;
+               break;
+            }
+         }
+      }
+      view->root = mask;
+      view->count = view->own + base->count - (uint32_t)__builtin_popcount(mask);
    }
-   return !set->failed;
 }
 
 bool anvl_views_seal(anvl_views views) {
@@ -353,10 +366,14 @@ bool anvl_views_seal(anvl_views views) {
    }
    views->sealed = true;
    size_t members = views->stmt_n + 1;
-   views->slots = malloc(members * sizeof *views->slots);
-   views->node_n = 1;
-   views->failed = !views->slots || !reserve((void **)&views->nodes, &views->node_cap, 1, sizeof *views->nodes) ||
-                   !(views->large ? name_room(views, members) && build_forest(views) && index_names(views) : build_small(views));
+   if (!views->large) {
+      build_small(views); // needs no memory
+   } else {
+      views->slots = malloc(members * sizeof *views->slots);
+      views->node_n = 1;
+      views->failed = !views->slots || !reserve((void **)&views->nodes, &views->node_cap, 1, sizeof *views->nodes) ||
+                      !name_room(views, members) || !build_forest(views) || !index_names(views);
+   }
    free(views->events);
    views->events = NULL;
    free(views->slots);
@@ -391,6 +408,9 @@ anvl_statement anvl_view_at(const anvl_view *view, usize index) {
    if (index < view->own) {
       return set->stmts[view->first + index];
    }
+   if (!set->large) {
+      return small_at(set, view, (uint32_t)index);
+   }
    uint32_t ref = view->root;
    while (!(ref & LEAF)) { // the highest slots first
       const view_node *node = &set->nodes[ref];
@@ -412,9 +432,17 @@ anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len
       return NULL;
    }
    const anvl_views_t *set = view->set;
-   if (!set->large) {
-      uint32_t leaf = leaf_named(set, view->root, name, len);
-      return leaf ? set->stmts[(leaf & ~LEAF) - 1] : NULL;
+   if (!set->large) { // the nearest definition down the chain
+      while (view->base != ANVL_VIEW_NONE) {
+         view = &set->views[view->base];
+         for (usize i = 0; i < view->own; i++) {
+            anvl_statement stmt = set->stmts[view->first + i];
+            if (named(stmt, name, len)) {
+               return stmt;
+            }
+         }
+      }
+      return NULL;
    }
    uint32_t at = name_at(set, name, len);
    size_t low = set->from[at], high = set->from[at + 1];
@@ -432,13 +460,20 @@ anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len
 
 anvl_view_cursor anvl_view_walk(const anvl_view *view) {
    anvl_view_cursor cursor = {.view = view};
-   if (view && view->root) {
+   if (view && view->set->large && view->root) {
       cursor.stack[cursor.depth++] = view->root;
    }
    return cursor;
 }
 
 bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out) {
+   if (cursor->view && !cursor->view->set->large) { // a small set: `depth` is the next index
+      if (cursor->depth >= cursor->view->count) {
+         return false;
+      }
+      *out = small_at(cursor->view->set, cursor->view, cursor->depth++);
+      return true;
+   }
    if (cursor->depth == 0) {
       return false;
    }
