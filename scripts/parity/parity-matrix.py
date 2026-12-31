@@ -74,20 +74,24 @@ def parse_ledger(text):
 
 
 def parse_config(text):
-    """Parse the variants config: `<name> <port|binding> <path> [<branch>]` per line, `#` comments, `~` expanded."""
+    """Parse the variants config: `<name> <port|binding> <path> [<branch>] [frozen=<ref>]` per line, `#` comments,
+    `~` expanded. `frozen=<ref>` marks a variant frozen at that Native release (STANDARDS 10.8)."""
     out = []
     for no, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         f = line.split()
+        frozen = None
         if f[-1].startswith("frozen="):
-            f.pop()
+            frozen = f.pop()[len("frozen="):]
+            if not frozen:
+                raise ConfigError("line %d: 'frozen=' needs a Native release" % no)
         if len(f) not in (3, 4):
-            raise ConfigError("line %d: want '<name> <port|binding> <path> [<branch>]'" % no)
+            raise ConfigError("line %d: want '<name> <port|binding> <path> [<branch>] [frozen=<ref>]'" % no)
         if f[1] not in VARIANT_KINDS:
             raise ConfigError("line %d: unknown kind %r (one of %s)" % (no, f[1], ", ".join(VARIANT_KINDS)))
-        out.append(Variant(f[0], f[1], os.path.expanduser(f[2]), f[3] if len(f) == 4 else None))
+        out.append(Variant(f[0], f[1], os.path.expanduser(f[2]), f[3] if len(f) == 4 else None, frozen))
     return out
 
 
@@ -179,7 +183,8 @@ def compute_matrix(native, entries, variants):
                 states.append("unknown")
             else:
                 states.append("mirrored" if is_ancestor(native, r["commit"], info["sha"]) else "missing")
-        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "pin": info, "states": states,
+        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "frozen": v.frozen,
+                    "pin": info, "states": states,
                     "missing": None if info["status"] != "ok" else states.count("missing")})
     return {"native": {"path": native, "head": head, "describe": git(native, "describe", "--tags", "--always", "HEAD") or ""},
             "entries": rows, "variants": out}
@@ -187,7 +192,8 @@ def compute_matrix(native, entries, variants):
 
 def strict_failures(matrix, native, ref):
     """(variant name, entry commit or None, reason) for every entry at or before `ref` that a variant lacks,
-    and for every variant whose pin could not be read."""
+    and for every variant whose pin could not be read. A frozen variant answers only for the entries that are also
+    at or before its freeze."""
     out = []
     older = [i for i, r in enumerate(matrix["entries"]) if r["known"] and is_ancestor(native, r["commit"], ref)]
     for v in matrix["variants"]:
@@ -197,8 +203,14 @@ def strict_failures(matrix, native, ref):
         for i in older:
             if v["states"][i] == "missing":
                 r = matrix["entries"][i]
+                if v["frozen"] and not is_ancestor(native, r["commit"], v["frozen"]):
+                    continue
                 out.append((v["name"], r["commit"], "%s %s" % (",".join(r["tickets"]), r["summary"])))
     return out
+
+
+def kind_text(v):
+    return "%s, frozen at %s" % (v["kind"], v["frozen"]) if v["frozen"] else v["kind"]
 
 
 def render_text(matrix, summary_only=False):
@@ -208,9 +220,9 @@ def render_text(matrix, summary_only=False):
     for i, v in enumerate(matrix["variants"], 1):
         p = v["pin"]
         if p["status"] == "ok":
-            rows.append((str(i), v["name"], v["kind"], p["sha"][:7], p["describe"], "%d of %d" % (v["missing"], len(matrix["entries"]))))
+            rows.append((str(i), v["name"], kind_text(v), p["sha"][:7], p["describe"], "%d of %d" % (v["missing"], len(matrix["entries"]))))
         else:
-            rows.append((str(i), v["name"], v["kind"], "-", "%s: %s" % (p["status"], p["detail"]), "n/a"))
+            rows.append((str(i), v["name"], kind_text(v), "-", "%s: %s" % (p["status"], p["detail"]), "n/a"))
     # the name column leads the line so that a row starts with the variant name
     widths = [max(len(r[c]) for r in rows) for c in range(6)]
     for r in rows:
@@ -263,6 +275,10 @@ def main(argv=None):
         for e in bad:
             print("parity-matrix: ledger line %d: Native has no commit %s" % (e.line, e.commit), file=sys.stderr)
         return 2
+    for v in variants:
+        if v.frozen and resolve_commit(native, v.frozen) is None:
+            print("parity-matrix: %s frozen=%s: Native has no such commit or tag" % (v.name, v.frozen), file=sys.stderr)
+            return 2
     ref = None
     if a.strict:
         ref = resolve_commit(native, a.strict)
