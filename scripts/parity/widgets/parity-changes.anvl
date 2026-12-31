@@ -1,0 +1,23 @@
+#!aml
+// rivet widget set anvil parity-changes --from scripts/parity/widgets/parity-changes.anvl   (after the first push)
+// One column per variant in variants.conf (a test keeps the two in step).
+widget := {
+   kind := table;
+   title := "ANVL parity: each Native change in each variant";
+   dataset := parity-changes;
+   rows := changes;
+   label := ticket;
+   columns := [
+      { field := sha; label := Commit; format := code; },
+      { field := kinds; label := Kinds; },
+      { field := anvil_js; label := anvil.js; },
+      { field := anvil_py; label := anvil.py; },
+      { field := anvil_java; label := anvil.java; },
+      { field := anvil_net; label := anvil.net; },
+      { field := anvl_py_binding; label := anvl-py-binding; },
+      { field := anvl_net_binding; label := anvl-net-binding; },
+      { field := anvl_java_binding; label := anvl-java-binding; }
+   ];
+   colors := { done := green; missing := red; na := grey; };
+   place := project;
+};
