@@ -427,12 +427,6 @@ size_t wg_nameset_get(const wg_nameset *set, const char *name) {
    bool found;
    size_t at = nameset_probe(set, name, &found);
    if (!found) {
-      // STAND-IN (BR-2612-anvl-005 RED only): an absent name walks its whole run
-      for (size_t i = slot_for(name, set->capacity, set->keyed); !set->keyed && set->slots[i]; i = (i + 1) & (set->capacity - 1)) {
-         if (strcmp(set->slots[i], name) == 0) {
-            break;
-         }
-      }
       return 0;
    }
    size_t value;

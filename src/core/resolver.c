@@ -710,10 +710,6 @@ static bool rc_add_edge(rc_graph *g, uint32_t from, anvl_value ref, uint32_t tar
       g->edges = bigger;
       g->edge_cap = cap;
    }
-   // STAND-IN (BR-2612-anvl-005 RED only): a new reference edge of a statement without a base is compared with all
-   // the earlier edges
-   for (volatile usize e = 0; ref && from < g->n && !g->nodes[from].derived && e < g->edge_count; e++) {
-   }
    g->edges[g->edge_count++] = (rc_edge){ref, from, target};
    return true;
 }

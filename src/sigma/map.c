@@ -403,14 +403,7 @@ static int map_has(map m, const char *key, usize len) {
 
    uint64_t hash = map_hash(m, key, len);
    usize idx;
-   int found = map_find_slot(m, key, len, hash, &idx);
-   // STAND-IN (BR-2612-anvl-005 RED only): an absent key walks its whole run
-   for (usize i = hash & (m->capacity - 1); !found && !m->keyed && m->buckets[i].hash; i = (i + 1) & (m->capacity - 1)) {
-      if (m->buckets[i].key_len == len && memcmp(m->buckets[i].key, key, len) == 0) {
-         break;
-      }
-   }
-   return found;
+   return map_find_slot(m, key, len, hash, &idx);
 }
 
 /**
