@@ -246,10 +246,11 @@ static int mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
 
 // Appends to `fields` the fields of `from` whose names it does not hold. ANVL_RES_ERR on running out of memory.
 static anvl_result mg_merge_one(mg_state *m, anvl_value fields, anvl_value from) {
-   usize own = anvl_members_count(fields), count = anvl_members_count(from);
+   anvl_member_set held = anvl_members_of(fields), walk = anvl_members_of(from);
+   usize own = anvl_member_set_count(held), count = anvl_member_set_count(walk);
    if (own + count <= 16) {
       for (usize i = 0; i < count; i++) {
-         anvl_statement field = anvl_members_at(from, i);
+         anvl_statement field = anvl_member_set_at(walk, i);
          if (field && !anvl_members_find(fields, field->name.start, Source.slice_length(field->name))) {
             anvl_members_append(fields, field);
          }
@@ -277,15 +278,15 @@ refill:
    usize mask = need - 1;
    // `fields` is what the table holds: after a switch this includes the fields appended before it, so the walk of
    // `from` below finds them again and appends nothing twice.
-   for (usize i = 0, n = anvl_members_count(fields); i < n; i++) {
-      anvl_statement s = anvl_members_at(fields, i);
+   for (usize i = 0, n = anvl_member_set_count(held); i < n; i++) {
+      anvl_statement s = anvl_member_set_at(held, i);
       if (s && mg_seen_or_add(m, mask, s->name) < 0) {
          m->keyed = true;
          goto refill;
       }
    }
    for (usize i = 0; i < count; i++) {
-      anvl_statement field = anvl_members_at(from, i);
+      anvl_statement field = anvl_member_set_at(walk, i);
       if (!field) {
          continue;
       }
@@ -769,9 +770,9 @@ static bool rc_scan(rc_graph *g, uint32_t i, anvl_value **stack, usize *cap) {
    if (!g->nodes[i].derived || root->type != ANVL_VALUE_OBJECT) {
       return rc_scan_value(g, i, root, stack, cap);
    }
-   anvl_member_cursor cursor = anvl_members_cursor(root);
-   anvl_statement f = NULL;
-   while (anvl_members_next(&cursor, &f)) {
+   anvl_member_set fields = anvl_members_of(root);
+   for (usize k = 0, n = anvl_member_set_count(fields); k < n; k++) {
+      anvl_statement f = anvl_member_set_at(fields, k);
       if (!f || !f->value) {
          continue;
       }
@@ -1061,10 +1062,10 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
    if (x->derived) {
-      anvl_member_cursor cursor = anvl_members_cursor(x->value);
-      anvl_statement f = NULL;
+      anvl_member_set fields = anvl_members_of(x->value);
       x->own = 1;
-      while (anvl_members_next(&cursor, &f)) {
+      for (usize k = 0, count = anvl_member_set_count(fields); k < count; k++) {
+         anvl_statement f = anvl_member_set_at(fields, k);
          if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
             return false;
          }

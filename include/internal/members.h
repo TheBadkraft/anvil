@@ -23,16 +23,32 @@ typedef struct {
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations" // the two fields are this file's alone
 #endif
 
+// An object's members as a handle, taken once for a loop over many of them: reading them through the value would
+// load the list from it again after every call.
+typedef list anvl_member_set;
+
+static inline anvl_member_set anvl_members_of(const anvl_value_t *obj) {
+   return obj->object.statements;
+}
+
+static inline usize anvl_member_set_count(anvl_member_set set) {
+   return List.size(set);
+}
+
+static inline anvl_statement anvl_member_set_at(anvl_member_set set, usize index) {
+   anvl_statement stmt = NULL;
+   List.get(set, index, (object *)&stmt);
+   return stmt;
+}
+
 // The number of members of an object value.
 static inline usize anvl_members_count(const anvl_value_t *obj) {
-   return List.size(obj->object.statements);
+   return anvl_member_set_count(anvl_members_of(obj));
 }
 
 // The member at `index` of an object value; NULL when out of range.
 static inline anvl_statement anvl_members_at(const anvl_value_t *obj, usize index) {
-   anvl_statement stmt = NULL;
-   List.get(obj->object.statements, index, (object *)&stmt);
-   return stmt;
+   return anvl_member_set_at(anvl_members_of(obj), index);
 }
 
 // The first member named by the `len` bytes at `name`; NULL when there is none.
