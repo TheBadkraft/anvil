@@ -1,7 +1,7 @@
 CC      = gcc
 STD     = c2x
 ANVL    = ../..
-TESTBIT = ../../../testbit
+include $(ANVL)/test/testbit.mk
 
 CFLAGS  = -Wall -Wextra -g -std=$(STD) \
           -I$(ANVL)/include \
@@ -14,8 +14,6 @@ LIB_DEBUG   = $(ANVL)/lib/debug/libanvil.a
 LIB_RELEASE = $(ANVL)/lib/release/libanvil.a
 SO_DEBUG    = $(ANVL)/lib/debug/libanvil.so
 SO_RELEASE  = $(ANVL)/lib/release/libanvil.so
-
-TESTBIT_SRC = $(TESTBIT)/src/testbit.c
 
 .PHONY: all debug release so-debug so-release clean lib-debug lib-release build-so-debug build-so-release
 

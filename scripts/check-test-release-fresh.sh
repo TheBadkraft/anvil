@@ -14,7 +14,7 @@ make lib-release >/dev/null 2>&1 || { echo "FAIL: lib-release does not build"; e
 cd test/unit
 
 # Make sure test_release itself is runnable first.
-make test_release >/dev/null 2>&1 || { echo "FAIL: test_release does not build/run"; exit 1; }
+out=$(make test_release 2>&1) || { echo "$out" | tail -5; echo "FAIL: test_release does not build/run"; exit 1; }
 
 # 2. nothing changed: no library object is recompiled.
 out=$(make test_release 2>&1)

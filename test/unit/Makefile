@@ -1,7 +1,7 @@
 CC      = gcc
 STD     = c2x
 ANVL   = ../..
-TESTBIT = ../../../testbit
+include $(ANVL)/test/testbit.mk
 
 # Build number: explicit override, else the commit count, else 0 (= unknown); see ../../Makefile.
 BUILD_NUM := $(or $(ANVL_BUILD),$(BUILD_NUM),$(shell git rev-list --count HEAD 2>/dev/null),0)
@@ -47,8 +47,6 @@ ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 
 TEST_HELPER  = $(ANVL)/test/utilities/helpers.c
 TEST_DEBUG   = $(ANVL)/test/utilities/debug.c
-
-TESTBIT_SRC = $(TESTBIT)/src/testbit.c
 
 # Opt-in modules not part of ANVIL_SRCS by default, each built entirely on the public flat API
 # (anvil_flat.h), no core parser/resolver changes — see notes/native-schema.md.
@@ -618,7 +616,8 @@ test:
 # 	@$(BIN)/test_parser_core
 # 	@$(BIN)/test_version
 
-test_release: $(LIB_RELEASE)
+test_release: $(LIB_RELEASE) $(TESTBIT_SRC)
+	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) test_module.c $(TEST_HELPER) $(TEST_DEBUG) $(TESTBIT_SRC) $(LIB_RELEASE) -o $(BIN)/rel_test_module
 	$(CC) $(CFLAGS) test_version.c          $(TESTBIT_SRC) $(LIB_RELEASE) -o $(BIN)/rel_test_version
 	@echo "-- release QC --"

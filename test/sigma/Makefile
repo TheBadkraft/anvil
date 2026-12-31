@@ -1,7 +1,7 @@
 CC      = gcc
 STD     = c2x
 ANVL    = ../..
-TESTBIT = ../../../testbit
+include $(ANVL)/test/testbit.mk
 
 # Build number: explicit override, else the commit count, else 0 (= unknown); see ../../Makefile.
 BUILD_NUM := $(or $(ANVL_BUILD),$(BUILD_NUM),$(shell git rev-list --count HEAD 2>/dev/null),0)
@@ -27,8 +27,6 @@ SIGMA_SRCS = $(ANVL)/src/sigma/strings.c \
              $(ANVL)/src/core/keyed_hash.c \
              $(ANVL)/src/sigma/math.c \
              $(ANVL)/src/sigma/time.c
-
-TESTBIT_SRC = $(TESTBIT)/src/testbit.c
 
 BIN = bin
 VALGRIND_LOG = $(BIN)/valgrind_test.log
