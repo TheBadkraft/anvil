@@ -39,6 +39,7 @@ CORE_SRCS = src/core/anvil.c \
             src/core/errors.c \
             src/core/files.c \
             src/core/keyed_hash.c \
+            src/core/member_view.c \
             src/core/module.c \
             src/core/parser.c \
             src/core/resolver.c \

@@ -27,6 +27,7 @@ SIGMA_SRCS = $(ANVL)/src/sigma/strings.c \
 ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 			 	 $(ANVL)/src/core/errors.c \
 				 $(ANVL)/src/core/files.c \
+				 $(ANVL)/src/core/member_view.c \
 				 $(ANVL)/src/core/module.c \
 				 $(ANVL)/src/core/document.c \
 				 $(ANVL)/src/core/parser.c \
