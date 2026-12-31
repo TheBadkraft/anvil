@@ -99,6 +99,8 @@ typedef struct {
    anvl_views views;
    uint32_t *ids;
    int n;
+   anvl_statement **merged; // by object number: the reference merge's list (reference_merge)
+   usize *merged_n;
 } loaded;
 
 static void unload(loaded *l) {
@@ -108,6 +110,11 @@ static void unload(loaded *l) {
    }
    free(l->stmts);
    free(l->ids);
+   for (int i = 0; l->merged && i < l->n; i++) {
+      free(l->merged[i]);
+   }
+   free(l->merged);
+   free(l->merged_n);
    *l = (loaded){0};
 }
 
@@ -157,9 +164,43 @@ static bool build_views(const forest *f, loaded *l) {
 
 static const anvl_view *view_of(const loaded *l, int i) { return anvl_views_get(l->views, l->ids[i]); }
 
-static bool merge(loaded *l) {
+static bool resolve(loaded *l) {
    anvl_err_code err = ANVL_ERR_NONE;
    return ANVL_RES_OK == mod_resolve_context(l->ctx, &err);
+}
+
+// The merge the loader used to make, kept here as the reference: an object's own members, then every member of its
+// base's merged list whose name it does not declare itself. A base always has a lower number. Before resolution.
+static bool reference_merge(const forest *f, loaded *l) {
+   l->merged = calloc((size_t)f->n, sizeof *l->merged);
+   l->merged_n = calloc((size_t)f->n, sizeof *l->merged_n);
+   for (int i = 0; l->merged && l->merged_n && i < f->n; i++) {
+      anvl_member_set own = anvl_members_own(anvl_statement_object(l->stmts[i]));
+      usize held = anvl_member_set_count(own);
+      int parent = f->nodes[i].parent;
+      usize from = parent < 0 ? 0 : l->merged_n[parent];
+      l->merged[i] = malloc((held + from + 1) * sizeof **l->merged);
+      if (!l->merged[i]) {
+         return false;
+      }
+      for (usize k = 0; k < held; k++) {
+         l->merged[i][k] = anvl_member_set_at(own, k);
+      }
+      usize n = held;
+      for (usize k = 0; k < from; k++) {
+         anvl_statement field = l->merged[parent][k];
+         bool have = false;
+         for (usize j = 0; !have && j < held; j++) {
+            usize len = Source.slice_length(field->name);
+            have = Source.slice_length(l->merged[i][j]->name) == len && memcmp(l->merged[i][j]->name.start, field->name.start, len) == 0;
+         }
+         if (!have) {
+            l->merged[i][n++] = field;
+         }
+      }
+      l->merged_n[i] = n;
+   }
+   return l->merged && l->merged_n;
 }
 
 /* ---------------------------------------------------------------------- *
@@ -511,22 +552,33 @@ static void random_forest(forest *f, const shape *s, int *order) {
    }
 }
 
-// Every question a view answers, against the merged list. NULL: all equal.
+// Every question a view answers, and the loaded object through the seam, against the reference merge. NULL: all equal.
 static const char *differs(const forest *f, const loaded *l, int i, int pool) {
    const anvl_view *v = view_of(l, i);
-   anvl_value merged = anvl_statement_object(l->stmts[i]);
-   usize count = anvl_members_count(merged);
+   anvl_value loaded_obj = anvl_statement_object(l->stmts[i]);
+   anvl_statement *merged = l->merged[i];
+   usize count = l->merged_n[i];
    if (!v || anvl_view_count(v) != count) {
       return "count";
    }
+   if (anvl_members_count(loaded_obj) != count) {
+      return "loaded count";
+   }
+   anvl_member_cursor lc = anvl_members_cursor(loaded_obj);
    anvl_view_cursor c = anvl_view_walk(v);
    anvl_statement s = NULL;
    for (usize k = 0; k < count; k++) {
-      if (anvl_view_at(v, k) != anvl_members_at(merged, k)) {
+      if (anvl_view_at(v, k) != merged[k]) {
          return "at";
       }
-      if (!anvl_view_next(&c, &s) || s != anvl_members_at(merged, k)) {
+      if (!anvl_view_next(&c, &s) || s != merged[k]) {
          return "cursor";
+      }
+      if (anvl_members_at(loaded_obj, k) != merged[k]) {
+         return "loaded at";
+      }
+      if (!anvl_members_next(&lc, &s) || s != merged[k]) {
+         return "loaded cursor";
       }
    }
    if (anvl_view_next(&c, &s) || anvl_view_at(v, count) || anvl_view_at(v, count + rnd(1000))) {
@@ -535,8 +587,17 @@ static const char *differs(const forest *f, const loaded *l, int i, int pool) {
    for (int name = 0; name < pool + 2; name++) {
       char key[32];
       int len = snprintf(key, sizeof key, "%s%d", f->prefix, name);
-      if (anvl_view_find(v, key, (usize)len) != anvl_members_find(merged, key, (usize)len)) {
+      anvl_statement want = NULL;
+      for (usize k = 0; !want && k < count; k++) {
+         if (Source.slice_length(merged[k]->name) == (usize)len && memcmp(merged[k]->name.start, key, (size_t)len) == 0) {
+            want = merged[k];
+         }
+      }
+      if (anvl_view_find(v, key, (usize)len) != want) {
          return "find";
+      }
+      if (anvl_members_find(loaded_obj, key, (usize)len) != want) {
+         return "loaded find";
       }
    }
    return NULL;
@@ -558,13 +619,15 @@ static void oracle(const char *what, const shape *s, int cases, uint64_t seed) {
          failed = "parse";
       } else if (!build_views(&f, &l)) {
          failed = "build";
-      } else if (!merge(&l)) {
-         failed = "merge";
+      } else if (!reference_merge(&f, &l)) {
+         failed = "reference";
+      } else if (!resolve(&l)) {
+         failed = "resolve";
       }
       for (at = 0; !failed && at < f.n; at++) {
          failed = differs(&f, &l, at, s->pool);
          objects++;
-         members += (long long)anvl_members_count(anvl_statement_object(l.stmts[at]));
+         members += failed ? 0 : (long long)l.merged_n[at];
       }
       unload(&l);
       forest_free(&f);
@@ -629,7 +692,7 @@ static void growth_forest(forest *f, int depth, bool star) {
    }
 }
 
-// The merge of a chain: CPU seconds (best of `runs`) and the members the merged lists hold.
+// The reference merge of a chain: CPU seconds (best of `runs`) and the members the merged lists hold.
 static double merge_seconds(int depth, int runs, long long *held) {
    forest f;
    growth_forest(&f, depth, false);
@@ -638,12 +701,12 @@ static double merge_seconds(int depth, int runs, long long *held) {
       loaded l;
       if (parse_forest(&f, NULL, &l)) {
          double t = cpu_now();
-         bool ok = merge(&l);
+         bool ok = reference_merge(&f, &l);
          t = cpu_now() - t;
          best = ok && t < best ? t : best;
          *held = 0;
-         for (int i = 0; i < depth; i++) {
-            *held += (long long)anvl_members_count(anvl_statement_object(l.stmts[i]));
+         for (int i = 0; ok && i < depth; i++) {
+            *held += (long long)l.merged_n[i];
          }
       }
       unload(&l);

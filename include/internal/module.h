@@ -38,6 +38,8 @@
 typedef struct anvl_source_t *anvl_source;
 typedef struct anvl_parser_t *anvl_parser;
 
+struct anvl_views_t;
+
 struct anvl_mod_ctx_t {
    list docs;            // list of module_document
    list errors;          // list of anvl_error encountered during scanning/parsing
@@ -59,6 +61,7 @@ struct anvl_mod_ctx_t {
                          // statements). Shared by '$identifier' VarRef and 'base'/inheritance
                          // lookup alike. NULL until mod_resolve_context runs. See
                          // notes/resolution-phase.md.
+   struct anvl_views_t *views; // the views of derived objects' members (internal/member_view.h); NULL without inheritance
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
 };

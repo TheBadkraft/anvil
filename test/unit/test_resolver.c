@@ -17,6 +17,7 @@
 #include "anvil.h"
 #include "types.h"
 #include "internal/constants.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include "internal/source_registry.h"
@@ -386,20 +387,18 @@ static void test_rsv11_merge_appends_and_overrides(void) {
    FArray.get(doc->body, 1, sizeof(anvl_statement), (object *)&derived);
    TestBit.is_not_null(derived, "RSV11: 'derived' statement retrieved");
    if (derived && derived->value) {
-      list fields = derived->value->object.statements;
-      TestBit.is_equal_int(3, (long long)List.size(fields),
+      anvl_value fields = derived->value;
+      TestBit.is_equal_int(3, (long long)anvl_members_count(fields),
                            "RSV11: derived has own y/z plus inherited x — three fields");
 
-      anvl_statement f = NULL;
-      List.get(fields, 0, (object *)&f);
+      anvl_statement f = anvl_members_at(fields, 0);
       TestBit.is_true(f && slice_equals(f->name, "y"), "RSV11: first field is own 'y'");
       if (f && f->value) {
          TestBit.is_true(slice_equals(f->value->text, "20"),
                          "RSV11: derived's own 'y' (20) wins, not base's (2)");
       }
 
-      f = NULL;
-      List.get(fields, 2, (object *)&f);
+      f = anvl_members_at(fields, 2);
       TestBit.is_true(f && slice_equals(f->name, "x"),
                       "RSV11: third field is inherited 'x', appended after derived's own");
    }
@@ -437,15 +436,14 @@ static void test_rsv12_transitive_merge(void) {
    FArray.get(doc->body, 2, sizeof(anvl_statement), (object *)&c_stmt);
    TestBit.is_not_null(c_stmt, "RSV12: 'c' statement retrieved");
    if (c_stmt && c_stmt->value) {
-      list fields = c_stmt->value->object.statements;
-      TestBit.is_equal_int(3, (long long)List.size(fields),
+      anvl_value fields = c_stmt->value;
+      TestBit.is_equal_int(3, (long long)anvl_members_count(fields),
                            "RSV12: c has its own z, plus y (from b) and x (from a) — three fields");
 
       bool has_x = false, has_y = false, has_z = false;
-      usize count = List.size(fields);
+      usize count = anvl_members_count(fields);
       for (usize i = 0; i < count; i++) {
-         anvl_statement f = NULL;
-         List.get(fields, i, (object *)&f);
+         anvl_statement f = anvl_members_at(fields, i);
          if (!f) {
             continue;
          }
@@ -492,7 +490,8 @@ static void test_rsv13_object_block_derived_merges(void) {
    FArray.get(doc->body, 1, sizeof(anvl_statement), (object *)&derived);
    TestBit.is_not_null(derived, "RSV13: 'derived' statement retrieved");
    if (derived) {
-      TestBit.is_equal_int(2, (long long)List.size(derived->body),
+      anvl_value body = anvl_statement_object(derived);
+      TestBit.is_equal_int(2, body ? (long long)anvl_members_count(body) : -1,
                            "RSV13: derived's body has own y plus inherited x");
    }
 
@@ -595,11 +594,9 @@ static void field_names(anvl_statement stmt, char *out, usize cap) {
       snprintf(out, cap, "<none>");
       return;
    }
-   list fields = stmt->value->object.statements;
-   usize n = List.size(fields), at = 0;
+   usize n = anvl_members_count(stmt->value), at = 0;
    for (usize i = 0; i < n && at + 80 < cap; i++) {
-      anvl_statement f = NULL;
-      List.get(fields, i, (object *)&f);
+      anvl_statement f = anvl_members_at(stmt->value, i);
       at += (usize)snprintf(out + at, cap - at, "%s%.*s", i ? "," : "", (int)Source.slice_length(f->name), f->name.start);
    }
 }
@@ -640,13 +637,13 @@ static void test_rsv16_merge_order_and_overrides(void) {
    /* the inherited field is the ancestor's own statement (aliased), not a copy */
    anvl_statement d = stmt_named(ctx, "d"), c = stmt_named(ctx, "c");
    anvl_statement f = NULL;
-   List.get(d->value->object.statements, 2, (object *)&f);
+   f = anvl_members_at(d->value, 2);
    anvl_statement g = NULL;
-   List.get(c->value->object.statements, 0, (object *)&g);
+   g = anvl_members_at(c->value, 0);
    TestBit.is_true(f == g, "RSV16: d's inherited c1 is c's own statement");
    anvl_statement t = stmt_named(ctx, "dbl"), l = stmt_named(ctx, "lonely");
-   List.get(t->value->object.statements, 0, (object *)&f);
-   List.get(l->value->object.statements, 0, (object *)&g);
+   f = anvl_members_at(t->value, 0);
+   g = anvl_members_at(l->value, 0);
    TestBit.is_true(f != g, "RSV16: dbl keeps its own q");
    mod_ctx_dispose(ctx);
 }
@@ -755,11 +752,10 @@ static void test_rsv19_plain_chain_ends(void) {
       TestBit.is_true(s && s->value->type == ANVL_VALUE_VARREF && s->value->varref.resolved == NULL,
                       "RSV19: a cycle, a chain into one or a missing name stays unresolved");
    }
-   list fields = stmt_named(ctx, "holder")->value->object.statements;
+   anvl_value fields = stmt_named(ctx, "holder")->value;
    bool expect_end[] = {true, true, false, false, false, true};
-   for (usize i = 0; i < List.size(fields); i++) {
-      anvl_statement f = NULL;
-      List.get(fields, i, (object *)&f);
+   for (usize i = 0; i < anvl_members_count(fields); i++) {
+      anvl_statement f = anvl_members_at(fields, i);
       TestBit.is_true((f->value->varref.resolved == end) == expect_end[i],
                       "RSV19: a reference inside an object resolves like a top-level one");
    }
@@ -838,7 +834,7 @@ static void test_rsv21_deep_chain_merge_is_linear(void) {
    char last_name[32];
    snprintf(last_name, sizeof last_name, "b%d", n - 1);
    anvl_statement last = ok ? stmt_named(ctx, last_name) : NULL;
-   TestBit.is_equal_int(n, last ? (long long)List.size(last->value->object.statements) : -1,
+   TestBit.is_equal_int(n, last ? (long long)anvl_members_count(last->value) : -1,
                         "RSV21: the last statement holds every field of the chain");
    TestBit.is_true(dt < BUDGET(3.0), "RSV21: a 400-deep chain merges within 3 s");
    if (ctx) {
@@ -868,7 +864,7 @@ static void test_rsv22_wide_base_many_derived_is_linear(void) {
    char last_name[32];
    snprintf(last_name, sizeof last_name, "d%d", n - 1);
    anvl_statement last = ok ? stmt_named(ctx, last_name) : NULL;
-   TestBit.is_equal_int(n + 1, last ? (long long)List.size(last->value->object.statements) : -1,
+   TestBit.is_equal_int(n + 1, last ? (long long)anvl_members_count(last->value) : -1,
                         "RSV22: a derived statement holds its own field and every base field");
    TestBit.is_true(dt < BUDGET(4.0), "RSV22: 1500 x 1500 merges within 4 s");
    if (ctx) {
@@ -898,7 +894,7 @@ static void test_rsv23_chain_with_reference_root_is_linear(void) {
    char last_name[32];
    snprintf(last_name, sizeof last_name, "c%d", n - 1);
    anvl_statement last = ok ? stmt_named(ctx, last_name) : NULL;
-   TestBit.is_equal_int(n, last ? (long long)List.size(last->value->object.statements) : -1,
+   TestBit.is_equal_int(n, last ? (long long)anvl_members_count(last->value) : -1,
                         "RSV23: the last statement holds the root field and every level's own");
    TestBit.is_true(dt < BUDGET(2.0), "RSV23: the chain with a reference root merges within 2 s");
    if (ctx) {

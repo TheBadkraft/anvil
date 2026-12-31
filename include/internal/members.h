@@ -9,6 +9,7 @@
  * ********************************************************************** */
 #pragma once
 
+#include "internal/member_view.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include <string.h>
@@ -39,6 +40,17 @@ static inline anvl_statement anvl_member_set_at(anvl_member_set set, usize index
    anvl_statement stmt = NULL;
    List.get(set, index, (object *)&stmt);
    return stmt;
+}
+
+// The members an object value's own text declares, without any it inherits.
+static inline anvl_member_set anvl_members_own(const anvl_value_t *obj) {
+   return anvl_members_of(obj);
+}
+
+// The view that answers for a derived object value; NULL for one that reads its own list.
+static inline const anvl_view *anvl_members_view(const anvl_value_t *obj) {
+   (void)obj;
+   return NULL;
 }
 
 // The number of members of an object value.
