@@ -31,6 +31,17 @@ typedef struct {
    uint32_t named, live; // statement numbers, 0 for none
 } view_name;
 
+// The name index. A name's entries, in preorder position, say which statement it means from there on: the nearest
+// definition on the way up from a view is the last entry at or before the view's position.
+typedef struct {
+   uint32_t pos, stmt; // stmt: a statement number, 0 for none
+} view_entry;
+
+typedef struct {
+   uint32_t name;
+   view_entry entry;
+} view_event; // while sealing: the entries in the order made, before they are grouped by name
+
 struct anvl_view_t {
    const anvl_views_t *set;
    uint32_t base;       // the id of the base's view, ANVL_VIEW_NONE for none
@@ -38,6 +49,7 @@ struct anvl_view_t {
    uint32_t root;       // the tree of all its members, own and inherited
    uint32_t top;        // the first slot above its members
    uint32_t count;
+   uint32_t pos; // its position in the preorder of the inheritance forest
 };
 
 struct anvl_views_t {
@@ -52,6 +64,12 @@ struct anvl_views_t {
    view_name *names; // open addressing, a power of two of them, at most half full
    size_t name_cap;
    uint32_t *name_of, *shadowed; // while sealing, by statement number - 1: its name, and the live one it hid
+   view_entry *entries; // a name's are entries[from[name] .. from[name + 1])
+   uint32_t *from;
+   size_t entry_n;
+   view_event *events; // while sealing
+   size_t event_n;
+   uint32_t visited; // views placed in preorder
    bool sealed, failed;
 };
 
@@ -142,6 +160,30 @@ static uint32_t name_at(const anvl_views_t *set, const char *name, size_t len) {
    return (uint32_t)at;
 }
 
+static void note(anvl_views_t *set, uint32_t name, uint32_t stmt) {
+   set->events[set->event_n++] = (view_event){name, {set->visited, stmt}}; // two per member at most
+}
+
+// Groups the events by name, keeping the order they were made in: by position.
+static bool index_names(anvl_views_t *set) {
+   set->from = calloc(set->name_cap + 1, sizeof *set->from);
+   set->entries = malloc((set->event_n + 1) * sizeof *set->entries);
+   if (!set->from || !set->entries) {
+      return false;
+   }
+   for (size_t i = 0; i < set->event_n; i++) {
+      set->from[set->events[i].name]++;
+   }
+   for (size_t name = 1; name <= set->name_cap; name++) {
+      set->from[name] += set->from[name - 1];
+   }
+   for (size_t i = set->event_n; i > 0; i--) {
+      set->entries[--set->from[set->events[i - 1].name]] = set->events[i - 1].entry;
+   }
+   set->entry_n = set->event_n;
+   return true;
+}
+
 // Builds the view `id` over its base, which is built: the names live are those of the base's view.
 static void build(anvl_views_t *set, uint32_t id) {
    anvl_view *view = &set->views[id];
@@ -149,6 +191,7 @@ static void build(anvl_views_t *set, uint32_t id) {
    view->root = view->base == ANVL_VIEW_NONE ? 0 : set->views[view->base].root;
    view->top = below + view->own;
    set->mark = set->node_n;
+   view->pos = set->visited++;
    for (uint32_t i = 0; i < view->own; i++) {
       uint32_t at = view->first + i;
       anvl_slice name = set->stmts[at]->name;
@@ -159,6 +202,7 @@ static void build(anvl_views_t *set, uint32_t id) {
       }
       set->shadowed[at] = entry->live;
       entry->live = at + 1;
+      note(set, set->name_of[at], at + 1);
       set->slots[at] = view->top - 1 - i;
       view->root = tree_insert(set, view->root, set->slots[at], LEAF | (at + 1));
    }
@@ -171,6 +215,7 @@ static void leave(anvl_views_t *set, uint32_t id) {
    for (uint32_t i = view->own; i > 0; i--) {
       uint32_t at = view->first + i - 1;
       set->names[set->name_of[at]].live = set->shadowed[at];
+      note(set, set->name_of[at], set->shadowed[at]); // from the next position on
    }
 }
 
@@ -219,6 +264,8 @@ void anvl_views_dispose(anvl_views views) {
       free(views->slots);
       free(views->nodes);
       free(views->names);
+      free(views->entries);
+      free(views->from);
       free(views);
    }
 }
@@ -253,9 +300,13 @@ bool anvl_views_seal(anvl_views views) {
    views->names = calloc(views->name_cap, sizeof *views->names);
    views->name_of = malloc(members * sizeof *views->name_of);
    views->shadowed = malloc(members * sizeof *views->shadowed);
+   views->events = malloc(members * 2 * sizeof *views->events);
    views->node_n = 1;
-   views->failed = !views->slots || !views->names || !views->name_of || !views->shadowed ||
-                   !reserve((void **)&views->nodes, &views->node_cap, 1, sizeof *views->nodes) || !build_forest(views);
+   views->failed = !views->slots || !views->names || !views->name_of || !views->shadowed || !views->events ||
+                   !reserve((void **)&views->nodes, &views->node_cap, 1, sizeof *views->nodes) || !build_forest(views) ||
+                   !index_names(views);
+   free(views->events);
+   views->events = NULL;
    free(views->name_of);
    free(views->shadowed);
    views->name_of = views->shadowed = NULL;
@@ -268,7 +319,8 @@ const anvl_view *anvl_views_get(anvl_views views, uint32_t id) {
 
 usize anvl_views_bytes(anvl_views views) {
    return views ? sizeof *views + views->n * sizeof *views->views + views->stmt_n * (sizeof *views->stmts + sizeof *views->slots) +
-                     views->node_n * sizeof *views->nodes + views->name_cap * sizeof *views->names
+                     views->node_n * sizeof *views->nodes + views->name_cap * sizeof *views->names +
+                     (views->name_cap + 1) * sizeof *views->from + views->entry_n * sizeof *views->entries
                 : 0;
 }
 
@@ -299,7 +351,22 @@ anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len
          return stmt;
       }
    }
-   return NULL;
+   if (!view) {
+      return NULL;
+   }
+   const anvl_views_t *set = view->set;
+   uint32_t at = name_at(set, name, len);
+   size_t low = set->from[at], high = set->from[at + 1];
+   while (low < high) { // the first entry after the view's position
+      size_t mid = low + (high - low) / 2;
+      if (set->entries[mid].pos <= view->pos) {
+         low = mid + 1;
+      } else {
+         high = mid;
+      }
+   }
+   uint32_t stmt = low > set->from[at] ? set->entries[low - 1].stmt : 0;
+   return stmt ? set->stmts[stmt - 1] : NULL;
 }
 
 anvl_view_cursor anvl_view_walk(const anvl_view *view) {
