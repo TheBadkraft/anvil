@@ -197,8 +197,8 @@ typedef enum {
    ANVL_STMT_VARS,         // vars { ... }
    ANVL_STMT_IMPORT,       // import "path"; (AnvlScript's foreign-code-bridge construct)
    ANVL_STMT_FUNCTION,     // ident [@[...]] (params) => { body }; (AnvlScript-only; see
-                           // src/core/asl_parser.c, read only when the load's allow_script is set -- this tag
-                           // always exists, but nothing produces one otherwise)
+                           // src/core/asl_parser.c, read only when the load's allow_script is
+                           // set -- this tag always exists, but nothing produces one otherwise)
 } anvl_stmt_kind;
 
 /* ---------------------------------------------------------------------- *
