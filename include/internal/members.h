@@ -96,10 +96,10 @@ static inline bool anvl_members_next(anvl_member_cursor *cursor, anvl_statement 
    return true;
 }
 
-// The object value holding a statement's members (a block body, or an object after ':='); NULL when it has none.
+// The object value of a statement (a block body, or an object after ':='); NULL when it has none.
 static inline anvl_value anvl_statement_object(const anvl_statement_t *stmt) {
    anvl_value value = stmt->value; // a block statement has a synthesized object value sharing its body
-   return value && value->type == ANVL_VALUE_OBJECT && value->object.statements ? value : NULL;
+   return value && value->type == ANVL_VALUE_OBJECT ? value : NULL; // its own list may be empty (NULL)
 }
 
 // The elements of an array or tuple value; NULL for any other. An object's list shares their place in the value's union,
