@@ -126,7 +126,11 @@ static anvl_result build_identifiers(module_context ctx, anvl_err_code *out_err_
             *out_err_code = ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER;
             return ANVL_RES_ERR;
          }
-         Map.set(ctx->identifiers, stmt->name.start, name_len, (addr)stmt);
+         if (Map.set(ctx->identifiers, stmt->name.start, name_len, (addr)stmt) != 0) { // the map could not grow
+            anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
+            *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+            return ANVL_RES_ERR;
+         }
       }
    }
    return ANVL_RES_OK;
