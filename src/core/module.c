@@ -20,6 +20,7 @@
 #include "internal/files.h"
 #include "internal/folder_reader.h"
 #include "anvil_flat.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include "internal/source_registry.h"
@@ -317,7 +318,7 @@ void mod_ctx_dispose(module_context ctx) {
       if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
          List.dispose(val->collection.items);
       } else if (val->type == ANVL_VALUE_OBJECT) {
-         List.dispose(val->object.statements);
+         anvl_members_dispose(val);
 #if WITH_ASL
       } else if (val->type == ANVL_VALUE_FUNCTION) {
          // Same reasoning as .attributes elsewhere in this pass: each anvl_asl_param is its
@@ -372,9 +373,7 @@ void mod_ctx_dispose(module_context ctx) {
       // double-free. Skip whenever .value was synthesized (the normal case); the direct
       // dispose below is now only a defensive fallback for an OBJECT_BLOCK statement that
       // somehow never got its value synthesized.
-      if (stmt->body && !(stmt->kind == ANVL_STMT_OBJECT_BLOCK && stmt->value)) {
-         List.dispose(stmt->body);
-      }
+      anvl_members_dispose_body(stmt);
    }
 
    List.dispose(ctx->statements);

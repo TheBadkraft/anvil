@@ -39,6 +39,7 @@
 #include "anvil_flat.h"
 #include "errors.h"
 #include "internal/flat_internal.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include "positions-dump.h"
@@ -323,7 +324,7 @@ static void dump_value(anvl_value v, int depth) {
       printf(" count=%zu", (size_t)List.size(v->collection.items));
       break;
    case ANVL_VALUE_OBJECT:
-      printf(" count=%zu", (size_t)List.size(v->object.statements));
+      printf(" count=%zu", (size_t)anvl_members_count(v));
       break;
    case ANVL_VALUE_VARREF:
       put_text("target", v->varref.target);
@@ -364,10 +365,9 @@ static void dump_value(anvl_value v, int depth) {
          dump_value(e, depth + 1);
       }
    } else if (v->type == ANVL_VALUE_OBJECT) {
-      usize n = List.size(v->object.statements);
-      for (usize i = 0; i < n; i++) {
-         anvl_statement s = NULL;
-         List.get(v->object.statements, i, (object *)&s);
+      anvl_member_cursor cursor = anvl_members_cursor(v);
+      anvl_statement s = NULL;
+      while (anvl_members_next(&cursor, &s)) {
          dump_statement(s, depth + 1);
       }
    }

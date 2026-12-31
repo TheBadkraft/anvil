@@ -103,6 +103,14 @@ struct anvl_doc_header_t {
    list attributes; // list of anvl_attribute
 };
 
+// An object's member array is read only through internal/members.h (BR-2612-anvl-resolve-001). Under this check
+// (scripts/check-member-seam.sh) any other access to the two fields below is an error.
+#ifdef ANVL_CHECK_MEMBER_SEAM
+#define ANVL_MEMBER_FIELD __attribute__((deprecated("read members through internal/members.h")))
+#else
+#define ANVL_MEMBER_FIELD
+#endif
+
 /* ---------------------------------------------------------------------- *
  * Body value tree — see notes/document-body-parse.md
  *   - no collection/container may be empty (e.g. [] or () or {} are invalid)
@@ -137,7 +145,7 @@ typedef struct anvl_value_t {
          list items; // array/tuple: list of anvl_doc_value pointers
       } collection;
       struct {
-         list statements; // object: list of anvl_doc_statement pointers
+         list statements ANVL_MEMBER_FIELD; // object: list of anvl_doc_statement pointers
       } object;
       struct {
          anvl_slice target;  // identifier following '$', sigil excluded
@@ -206,7 +214,7 @@ typedef struct anvl_statement_t {
    anvl_slice name;  // declared identifier; empty only for VARS/IMPORT
    anvl_slice base;  // inheritance base; empty when absent
    anvl_value value; // ASSIGN only; NULL otherwise
-   list body;        // OBJECT_BLOCK only; nested list of anvl_statement pointers
+   list body ANVL_MEMBER_FIELD; // OBJECT_BLOCK only; nested list of anvl_statement pointers
    list attributes;  // anvl_attribute pointers, or NULL
 } anvl_statement_t;
 typedef anvl_statement_t *anvl_statement;

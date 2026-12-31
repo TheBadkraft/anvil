@@ -22,6 +22,7 @@
 
 #include "internal/constants.h"
 #include "internal/keyed_hash.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
 // ----------------
@@ -182,34 +183,6 @@ static anvl_result validate_bases(module_context ctx, anvl_err_code *out_err_cod
    return ANVL_RES_OK;
 }
 
-// True if two slices have identical content.
-static bool slices_equal(anvl_slice a, anvl_slice b) {
-   usize len_a = Source.slice_length(a);
-   usize len_b = Source.slice_length(b);
-   if (len_a != len_b) {
-      return false;
-   }
-   if (len_a == 0) {
-      return true;
-   }
-   return memcmp(a.start, b.start, len_a) == 0;
-}
-
-// The list of a statement's own, as-parsed fields (nested statements) — the OBJECT_BLOCK body,
-// or an ASSIGN statement's object-typed value's statements. NULL for anything else — a
-// non-object-shaped statement never has a non-empty base to merge in the first place, per
-// body-parse's own "base implies object-shaped" invariant (document-body-parse.md, Resolved
-// Questions #3).
-static list own_fields(anvl_statement stmt) {
-   if (stmt->kind == ANVL_STMT_OBJECT_BLOCK) {
-      return stmt->body;
-   }
-   if (stmt->value && stmt->value->type == ANVL_VALUE_OBJECT) {
-      return stmt->value->object.statements;
-   }
-   return NULL;
-}
-
 /* ---------------------------------------------------------------------- *
  * Inheritance merge (BR-2611-anvl-resolver-003)
  *
@@ -253,18 +226,6 @@ static usize mg_hash_name(const char *s, usize len) {
    return (usize)(h ^ (h >> 29));
 }
 
-// True if `fields` has a statement named `name`, scanning the first `count` of them.
-static bool fields_has_name(list fields, usize count, anvl_slice name) {
-   for (usize i = 0; i < count; i++) {
-      anvl_statement s = NULL;
-      List.get(fields, i, (object *)&s);
-      if (s && slices_equal(s->name, name)) {
-         return true;
-      }
-   }
-   return false;
-}
-
 // Finds `name` in the table (1) or inserts it (0). `mask` is the table size in use. -1 when an unkeyed table would need
 // more than ANVL_PROBE_LIMIT probes: the caller switches to the keyed hash and fills the table again.
 static int mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
@@ -284,14 +245,14 @@ static int mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
 }
 
 // Appends to `fields` the fields of `from` whose names it does not hold. ANVL_RES_ERR on running out of memory.
-static anvl_result mg_merge_one(mg_state *m, list fields, list from) {
-   usize own = List.size(fields), count = List.size(from);
+static anvl_result mg_merge_one(mg_state *m, anvl_value fields, anvl_value from) {
+   anvl_member_set held = anvl_members_of(fields), walk = anvl_members_of(from);
+   usize own = anvl_member_set_count(held), count = anvl_member_set_count(walk);
    if (own + count <= 16) {
       for (usize i = 0; i < count; i++) {
-         anvl_statement field = NULL;
-         List.get(from, i, (object *)&field);
-         if (field && !fields_has_name(fields, List.size(fields), field->name)) {
-            List.append(fields, field);
+         anvl_statement field = anvl_member_set_at(walk, i);
+         if (field && !anvl_members_find(fields, field->name.start, Source.slice_length(field->name))) {
+            anvl_members_append(fields, field);
          }
       }
       return ANVL_RES_OK;
@@ -317,17 +278,15 @@ refill:
    usize mask = need - 1;
    // `fields` is what the table holds: after a switch this includes the fields appended before it, so the walk of
    // `from` below finds them again and appends nothing twice.
-   for (usize i = 0, n = List.size(fields); i < n; i++) {
-      anvl_statement s = NULL;
-      List.get(fields, i, (object *)&s);
+   for (usize i = 0, n = anvl_member_set_count(held); i < n; i++) {
+      anvl_statement s = anvl_member_set_at(held, i);
       if (s && mg_seen_or_add(m, mask, s->name) < 0) {
          m->keyed = true;
          goto refill;
       }
    }
    for (usize i = 0; i < count; i++) {
-      anvl_statement field = NULL;
-      List.get(from, i, (object *)&field);
+      anvl_statement field = anvl_member_set_at(walk, i);
       if (!field) {
          continue;
       }
@@ -337,7 +296,7 @@ refill:
          goto refill;
       }
       if (!seen) {
-         List.append(fields, field);
+         anvl_members_append(fields, field);
       }
    }
    return ANVL_RES_OK;
@@ -389,17 +348,17 @@ static anvl_result mg_merge_chain(module_context ctx, mg_state *m, mg_step *stac
    }
    while (depth > 0) {
       mg_step step = m->walk[--depth];
-      list fields = own_fields(step.stmt);
+      anvl_value fields = anvl_statement_object(step.stmt);
       // a base without a field list (not reachable: a base is an object) contributes what its own base does
       anvl_statement from = step.base;
-      list base_fields = own_fields(from);
+      anvl_value base_fields = anvl_statement_object(from);
       while (!base_fields && Source.slice_length(from->base) != 0) {
          addr val = 0;
          if (!Map.get(ctx->identifiers, from->base.start, Source.slice_length(from->base), &val)) {
             break;
          }
          from = (anvl_statement)val;
-         base_fields = own_fields(from);
+         base_fields = anvl_statement_object(from);
       }
       if (fields && base_fields && ANVL_RES_OK != mg_merge_one(m, fields, base_fields)) {
          anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
@@ -736,13 +695,12 @@ static bool rc_scan_value(rc_graph *g, uint32_t from, anvl_value root, anvl_valu
          items = v->collection.items;
          break;
       case ANVL_VALUE_OBJECT:
-         items = v->object.statements;
          is_object = true;
          break;
       default:
          continue;
       }
-      usize count = items ? List.size(items) : 0;
+      usize count = is_object ? anvl_members_count(v) : items ? List.size(items) : 0;
       if (top + count > *cap) {
          usize grown = (top + count) * 2;
          anvl_value *bigger = realloc(*stack, grown * sizeof **stack);
@@ -753,9 +711,13 @@ static bool rc_scan_value(rc_graph *g, uint32_t from, anvl_value root, anvl_valu
          *cap = grown;
       }
       for (usize k = 0; k < count; k++) {
-         object item = NULL;
-         List.get(items, k, (object *)&item);
-         anvl_value child = !item ? NULL : is_object ? ((anvl_statement)item)->value : (anvl_value)item;
+         anvl_value child = NULL;
+         if (is_object) {
+            anvl_statement member = anvl_members_at(v, k);
+            child = member ? member->value : NULL;
+         } else {
+            List.get(items, k, (object *)&child);
+         }
          if (child) {
             (*stack)[top++] = child;
          }
@@ -805,13 +767,12 @@ static bool rc_cache_put(rc_graph *g, anvl_value v, uint32_t node) {
 // field with no reference has no vertex.
 static bool rc_scan(rc_graph *g, uint32_t i, anvl_value **stack, usize *cap) {
    anvl_value root = g->nodes[i].value;
-   if (!g->nodes[i].derived || root->type != ANVL_VALUE_OBJECT || !root->object.statements) {
+   if (!g->nodes[i].derived || root->type != ANVL_VALUE_OBJECT) {
       return rc_scan_value(g, i, root, stack, cap);
    }
-   list fields = root->object.statements;
-   for (usize k = 0, n = List.size(fields); k < n; k++) {
-      anvl_statement f = NULL;
-      List.get(fields, k, (object *)&f);
+   anvl_member_set fields = anvl_members_of(root);
+   for (usize k = 0, n = anvl_member_set_count(fields); k < n; k++) {
+      anvl_statement f = anvl_member_set_at(fields, k);
       if (!f || !f->value) {
          continue;
       }
@@ -1101,11 +1062,10 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
    if (x->derived) {
-      list fields = x->value->object.statements;
+      anvl_member_set fields = anvl_members_of(x->value);
       x->own = 1;
-      for (usize k = 0, count = List.size(fields); k < count; k++) {
-         anvl_statement f = NULL;
-         List.get(fields, k, (object *)&f);
+      for (usize k = 0, count = anvl_member_set_count(fields); k < count; k++) {
+         anvl_statement f = anvl_member_set_at(fields, k);
          if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
             return false;
          }
@@ -1128,10 +1088,9 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
       if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
          items = val->collection.items;
       } else if (val->type == ANVL_VALUE_OBJECT) {
-         items = val->object.statements;
          is_object = true;
       }
-      usize count = items ? List.size(items) : 0;
+      usize count = is_object ? anvl_members_count(val) : items ? List.size(items) : 0;
       if (top + count > g->scan_cap) {
          usize grown = (top + count) * 2;
          anvl_value *bigger = realloc(g->scan, grown * sizeof *bigger);
@@ -1142,9 +1101,13 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
          g->scan_cap = grown;
       }
       for (usize k = 0; k < count; k++) {
-         object item = NULL;
-         List.get(items, k, (object *)&item);
-         anvl_value child = !item ? NULL : is_object ? ((anvl_statement)item)->value : (anvl_value)item;
+         anvl_value child = NULL;
+         if (is_object) {
+            anvl_statement member = anvl_members_at(val, k);
+            child = member ? member->value : NULL;
+         } else {
+            List.get(items, k, (object *)&child);
+         }
          if (child) {
             g->scan[top++] = child;
          }
@@ -1188,7 +1151,7 @@ static bool ex_eval(ex_graph *g, uint32_t root, uint32_t *stack) {
 }
 
 static bool ex_derived(anvl_statement stmt) {
-   return stmt->value && stmt->value->type == ANVL_VALUE_OBJECT && stmt->value->object.statements && Source.slice_length(stmt->base) != 0;
+   return anvl_statement_object(stmt) && Source.slice_length(stmt->base) != 0;
 }
 
 // ANVL_RES_ERR with ANVL_ERR_RESOLVER_EXPANSION_LIMIT recorded when the document's expanded size is over
@@ -1207,7 +1170,7 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
       for (usize i = 0; doc && doc->body && i < (usize)FArray.capacity(doc->body, sizeof(anvl_statement)); i++) {
          anvl_statement stmt = NULL;
          FArray.get(doc->body, (int)i, sizeof(anvl_statement), (object *)&stmt);
-         capacity += stmt && ex_derived(stmt) ? List.size(stmt->value->object.statements) : 0;
+         capacity += stmt && ex_derived(stmt) ? anvl_members_count(stmt->value) : 0;
       }
    }
    for (g.table_cap = 16; g.table_cap < capacity * 2;) {

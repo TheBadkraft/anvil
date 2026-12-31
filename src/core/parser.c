@@ -31,6 +31,7 @@
  */
 
 #include "internal/asl_parser.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/keyed_hash.h"
 #include "internal/parser.h"
@@ -1095,16 +1096,17 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
       }
       (*out_stmt)->kind = ANVL_STMT_OBJECT_BLOCK;
       const char *body_start = Source.at(src);
-      if (!parse_statement_list(src, &(*out_stmt)->body)) {
+      list body = NULL;
+      if (!parse_statement_list(src, &body)) {
          return false; // parse_statement_list already set its own error
       }
+      anvl_members_adopt_body(*out_stmt, body);
 
       // Synthesize a real OBJECT-kind value aliasing the same body list, so a bare
       // OBJECT_BLOCK statement ('ident { ... };') and an ASSIGN statement with an object
       // value ('ident := { ... };') are indistinguishable through anvil_statement_get_value
       // — see notes/public-api.md's OBJECT_BLOCK-traversal entry. Aliases .body, never
-      // copies it — same "alias, don't copy" reasoning already used for inheritance merging
-      // and resolver.c's own own_fields().
+      // copies it — same "alias, don't copy" reasoning already used for inheritance merging.
       (*out_stmt)->value = Source.new_node(src, ANVL_NODE_VALUE, &parser.err_code);
       if (!(*out_stmt)->value) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
@@ -1114,7 +1116,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
       Source.init_slice(src, &(*out_stmt)->value->text);
       (*out_stmt)->value->text.start = body_start;
       (*out_stmt)->value->text.end = Source.at(src);
-      (*out_stmt)->value->object.statements = (*out_stmt)->body;
+      anvl_members_share_body((*out_stmt)->value, *out_stmt);
 
       // - end of statement terminator ';' is still required after the closing '}'
       skip_same_line_whitespace(src);
@@ -1801,7 +1803,7 @@ static bool parse_object_value(anvl_source src, anvl_value *out_value) {
    Source.init_slice(src, &(*out_value)->text);
    (*out_value)->text.start = start;
    (*out_value)->text.end = Source.at(src);
-   (*out_value)->object.statements = statements;
+   anvl_members_adopt(*out_value, statements);
 
    return true; // Successfully parsed object value
 }

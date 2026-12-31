@@ -34,9 +34,7 @@
 
 #include <string.h>
 
-// True if two slices have identical content. Small, local duplicate of resolver.c's own
-// slices_equal (a two-line length+memcmp check) rather than exposing that one too -- unlike
-// parser_set_error/parse_identifier, there's no real shared rule here worth single-sourcing.
+// True if two slices have identical content.
 static bool asl_slices_equal(anvl_slice a, anvl_slice b) {
    usize len = Source.slice_length(a);
    if (len != Source.slice_length(b)) {

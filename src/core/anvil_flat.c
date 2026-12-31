@@ -23,6 +23,7 @@
 #include "anvil_flat.h"
 #include "internal/fast_decimal.h"
 #include "internal/flat_internal.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/parser.h"
 #include "internal/source.h"
@@ -807,7 +808,7 @@ size_t anvil_value_get_count(anvil_value val) {
       return (size_t)List.size(v->collection.items);
    }
    if (v->type == ANVL_VALUE_OBJECT) {
-      return (size_t)List.size(v->object.statements);
+      return (size_t)anvl_members_count(v);
    }
    return 0;
 }
@@ -830,12 +831,7 @@ anvil_statement anvil_value_get_statement(anvil_value val, size_t index) {
    if (!v || v->type != ANVL_VALUE_OBJECT) {
       return NULL;
    }
-   if (index >= (size_t)List.size(v->object.statements)) {
-      return NULL;
-   }
-   anvl_statement stmt = NULL;
-   List.get(v->object.statements, index, (object *)&stmt);
-   return (anvil_statement)stmt;
+   return (anvil_statement)anvl_members_at(v, index);
 }
 
 // Identity is the address of the resolved value node. A `$` reference aliases its target's node
@@ -939,15 +935,7 @@ anvil_statement anvil_value_find_statement(anvil_value val, const char *key) {
    if (!v || v->type != ANVL_VALUE_OBJECT || !key) {
       return NULL;
    }
-   usize count = (usize)List.size(v->object.statements);
-   for (usize i = 0; i < count; i++) {
-      anvl_statement stmt = NULL;
-      List.get(v->object.statements, i, (object *)&stmt);
-      if (stmt && Source.slice_equals(stmt->name, key)) {
-         return (anvil_statement)stmt;
-      }
-   }
-   return NULL;
+   return (anvil_statement)anvl_members_find(v, key, strlen(key));
 }
 
 anvil_value anvil_document_get_fragment_value(anvil_document doc) {
