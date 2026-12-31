@@ -28,6 +28,30 @@ class ConfigError(Exception):
     pass
 
 
+class LimitError(Exception):
+    pass
+
+
+def anvl_value(v):
+    return ""
+
+
+def field_name(name):
+    return ""
+
+
+def render_list(name, records):
+    return ""
+
+
+def render_summary_anvl(matrix):
+    return ""
+
+
+def render_detail_anvl(matrix):
+    return ""
+
+
 def git(repo, *args):
     """Run a read-only git command in repo; return stripped stdout, or None when git fails."""
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
@@ -183,7 +207,7 @@ def compute_matrix(native, entries, variants):
                 states.append("unknown")
             else:
                 states.append("mirrored" if is_ancestor(native, r["commit"], info["sha"]) else "missing")
-        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "frozen": v.frozen,
+        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "frozen": v.frozen, "version": None,
                     "pin": info, "states": states,
                     "missing": None if info["status"] != "ok" else states.count("missing")})
     return {"native": {"path": native, "head": head, "describe": git(native, "describe", "--tags", "--always", "HEAD") or ""},
@@ -256,6 +280,7 @@ def main(argv=None):
     ap.add_argument("--variant", action="append", default=[], metavar="NAME=PATH", help="override a variant's repo path")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--summary-only", action="store_true")
+    ap.add_argument("--anvl", choices=("summary", "detail"), help="write a Rivet dataset in ANVL")
     ap.add_argument("--strict", metavar="REF", help="exit 1 when a variant lacks an entry at or before REF (a Native commit or tag)")
     a = ap.parse_args(argv)
     native = os.path.abspath(a.native)
@@ -286,7 +311,9 @@ def main(argv=None):
             print("parity-matrix: --strict %s: Native has no such commit or tag" % a.strict, file=sys.stderr)
             return 2
     matrix = compute_matrix(native, entries, variants)
-    if a.json:
+    if a.anvl:
+        pass
+    elif a.json:
         print(json.dumps(matrix, indent=2))
     else:
         sys.stdout.write(render_text(matrix, a.summary_only))
