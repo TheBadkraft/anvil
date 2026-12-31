@@ -563,10 +563,6 @@ anvil_member anvil_builder_add(anvil_builder b, anvil_node object, const char *n
    // resolver does): a repeat is DUPLICATE_NAME at the top level and DUPLICATE_FIELD inside an object.
    {
       int added = object ? wg_nameset_add(&object->names, name) : wg_nameset_put(&b->names, name, b->member_count + 1);
-      // STUB: a deliberately quadratic field-name scan, so the B31 build growth test has something to fail on
-      for (size_t k = 0; object && added > 0 && k < object->count; k++) {
-         added = strcmp(object->members[k]->name, name) == 0 ? 0 : added;
-      }
       if (added <= 0) {
          free(m->name);
          free(m);
