@@ -15,16 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **anvldata.com prepared for Native v0.15.0-rc (TASK-2612-anvl-release-001, BR-2612-anvl-docs-002; site and docs only, published 2026-12-31).** The core download, checksums, `version.js`, download page and public changelog move the C library to 0.15.0-rc; anvil.js stays at 0.14.2-rc, .NET and Python at 0.14.1-rc. The site docs describe the release (includes refused for text in memory, error 4207, the include readers and folder reader, specific error codes, stricter schema rules) and say where anvil.js and the bindings lack it, including that anvil.js does not yet skip comments after `:=`. The comment-after-`:=` text held back at the 0.14.2-rc deploy is now released Native behaviour, so nothing is held back. Stale statements fixed in `docs/` and the site: value fragments are now as strict as documents, the writer writes an integral double with `.0`, an include cycle is found however the path is spelled, and the Bindings and ports parity table.
+
 ### Fixed
 
 - **`test_builder` no longer fails on a slow or loaded machine (BR-2612-anvl-tooling-022; tests only).** B31 (and B21, which failed the same way in a loaded valgrind run) asserted that an emit finishes within an absolute 10 s (B21 also 2 s for 3000 members). Both now compare the process CPU time of the same work at 12,500 and 100,000 members in one run; B31 times building too (member and field names), which the old bound covered. The limit is 24x with a 10 ms floor on the small side. Linear code measured about 7-23x (about 7-12x under valgrind, about 9-23x natively), so valgrind keeps a margin of about 2x. Natively most small sides are under the floor, so the limit there is effectively a fixed 240 ms of CPU time. Deliberately quadratic lookups measured about 150-250x natively.
-
-### Changed
-
-- **anvldata.com prepared for Native v0.15.0-rc (TASK-2612-anvl-release-001, BR-2612-anvl-docs-002; site and docs only, not yet published).** The core download, checksums, `version.js`, download page and public changelog move the C library to 0.15.0-rc; anvil.js stays at 0.14.2-rc, .NET and Python at 0.14.1-rc. The site docs describe the release (includes refused for text in memory, error 4207, the include readers and folder reader, specific error codes, stricter schema rules) and say where anvil.js and the bindings lack it, including that anvil.js does not yet skip comments after `:=`. The comment-after-`:=` text held back at the 0.14.2-rc deploy is now released Native behaviour, so nothing is held back. Stale statements fixed in `docs/` and the site: value fragments are now as strict as documents, the writer writes an integral double with `.0`, an include cycle is found however the path is spelled, and the Bindings and ports parity table.
-
-### Fixed
-
 - **Timing tests no longer depend on the speed of the machine (BR-2612-anvl-005; tests only, no library change).** `test_hash_flood` HF05 and HF07 looked up absent names and compared them with lookups of one present name, which do 65 times less work, so only a fixed 0.4 s allowance let them pass and valgrind used it up; they now compare the same lookups at the head of a run of 500 names and of 30000. `test_error_codes` `P8_detection_is_linear` asserted 20 s of wall-clock time; it now compares the process CPU time of loading 12500 and 100000 statements.
 - **Tests build and run in a fresh clone or worktree (BR-2612-anvl-tooling-021; test build rules only, no library change).** `test_release` (and so `make check-test-release-fresh`) now creates `test/unit/bin` itself. The test Makefiles share `test/testbit.mk`: testbit is taken from `TESTBIT` (make variable or environment variable), else from the checkout beside this one, else from the one beside the main checkout, so a worktree finds it with nothing set. A missing testbit is reported by name instead of "No rule to make target", and the release gate shows why its build failed. A relative `TESTBIT` is taken from the test directory.
 
