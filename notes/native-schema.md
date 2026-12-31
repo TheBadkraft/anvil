@@ -137,11 +137,11 @@ type/schema-adjacent information into an AMP payload without changing AMP's gram
 
 ## Confirmed today (round 2) — derivation and attribute-key grammar
 
-- **Inheritance-derived fields already carry attribute provenance for free.** `merge_inherited_
-  fields` (`src/core/resolver.c:174`) merges an ancestor's fields into a derived statement's own
-  field list via `List.append(fields, field)` (line 198) — an *aliased pointer to the ancestor's
-  actual `anvl_statement`*, never a copy. So a field reached only through `base`/inheritance is,
-  after resolution, the literal same object as the ancestor's own field — its `@[type=...]`
+- **Inheritance-derived fields already carry attribute provenance for free.** A derived object is
+  linked to its base, not given copies (`notes/resolution-phase.md`): a member reached only through
+  `base`/inheritance is the ancestor's actual `anvl_statement`, read through
+  `include/internal/members.h`. So a field reached that way is the literal same object as the
+  ancestor's own field — its `@[type=...]`
   (or any other) attribute is intact and reachable through the *existing* public
   `anvil_statement_get_attribute*` API with zero new work. Type inference through inheritance is
   already possible today, purely as a thin add-on over the public flat API.

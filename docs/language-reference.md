@@ -316,7 +316,7 @@ spellings have the same size, which is what "expanded" means. Counting only the 
 the walk.
 
 *Counting is not walking.* The size is computed by counting over the graph of top-level statements, each statement's total
-computed once, so the cost is the size of the document plus its merged member lists, however large the expansion. The sizes
+computed once, so the cost is the size of the document plus the number of members its statements have, inherited ones included, however large the expansion. The sizes
 are 64-bit and **saturate** at 18446744073709551615 (2^64 - 1): a size of 2^64 - 1 or more is "saturated", and a saturated size is over every
 limit, including 18446744073709551615 itself. Every port reproduces the count exactly.
 
