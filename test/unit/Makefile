@@ -388,9 +388,10 @@ build_test_member_view: $(BIN)/test_member_view
 test_member_view: $(BIN)/test_version $(BIN)/test_member_view
 	$(call run_test_bin,test_member_view)
 
+# test_member_link fails Resolution's allocations one by one, so those calls are wrapped at link time.
 $(BIN)/test_member_link: test_member_link.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
 	@mkdir -p $(BIN)
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=mod_resolve_context $^ -o $@
 
 build_test_member_link: $(BIN)/test_member_link
 

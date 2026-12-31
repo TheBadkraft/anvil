@@ -270,6 +270,134 @@ static void expect_linear_load(bool star) {
 static void test_lk09_linear_chain(void) { expect_linear_load(false); }
 static void test_lk10_linear_derivations(void) { expect_linear_load(true); }
 
+/* ---------------------------------------------------------------------- *
+ * Allocation failure in Resolution: every allocation mod_resolve_context makes is failed in turn (the calls are wrapped
+ * at link time). A load then fails with the memory error, or is the load an unfailed one gives.
+ * ---------------------------------------------------------------------- */
+extern void *__real_malloc(size_t);
+extern void *__real_calloc(size_t, size_t);
+extern void *__real_realloc(void *, size_t);
+extern anvl_result __real_mod_resolve_context(module_context, anvl_err_code *);
+
+static long alloc_armed, alloc_seen, alloc_fail = -1;
+static int alloc_refused(void) { return alloc_armed && alloc_seen++ == alloc_fail; }
+void *__wrap_malloc(size_t n) { return alloc_refused() ? NULL : __real_malloc(n); }
+void *__wrap_calloc(size_t n, size_t m) { return alloc_refused() ? NULL : __real_calloc(n, m); }
+void *__wrap_realloc(void *p, size_t n) { return alloc_refused() ? NULL : __real_realloc(p, n); }
+anvl_result __wrap_mod_resolve_context(module_context c, anvl_err_code *e) {
+   alloc_armed = 1;
+   anvl_result r = __real_mod_resolve_context(c, e);
+   alloc_armed = 0;
+   return r;
+}
+
+typedef struct {
+   uint64_t hash;
+} digest;
+
+static void mix(digest *d, const void *p, size_t n) {
+   for (size_t i = 0; i < n; i++) {
+      d->hash = (d->hash ^ ((const unsigned char *)p)[i]) * 1099511628211ull;
+   }
+}
+
+static void digest_value(digest *d, anvil_value v, int depth);
+
+static void digest_statement(digest *d, anvil_statement s, int depth) {
+   anvl_statement in = (anvl_statement)s;
+   if (!in) {
+      mix(d, "?", 1);
+      return;
+   }
+   mix(d, in->name.start, Source.slice_length(in->name));
+   digest_value(d, anvil_statement_get_value(s), depth);
+}
+
+// What a reader sees: types, counts, members by index and by name, and what references lead to.
+static void digest_value(digest *d, anvil_value v, int depth) {
+   int type = v ? (int)anvil_value_get_type(v) : -1;
+   size_t count = v ? anvil_value_get_count(v) : 0;
+   mix(d, &type, sizeof type);
+   mix(d, &count, sizeof count);
+   for (size_t i = 0; depth < 3 && i < count; i++) {
+      anvil_statement s = anvil_value_get_statement(v, i);
+      if (s) {
+         digest_statement(d, s, depth + 1);
+      } else {
+         digest_value(d, anvil_value_get_element(v, i), depth + 1);
+      }
+   }
+   if (v) {
+      anvil_statement found = anvil_value_find_statement(v, "x0");
+      mix(d, found ? "y" : "n", 1);
+   }
+}
+
+static digest digest_load(const char *src, const anvil_load_options *opts, anvl_err_code *code) {
+   digest d = {1469598103934665603ull};
+   anvil_document doc = anvil_load_buffer_ex(src, strlen(src), opts);
+   *code = doc && anvil_has_errors(doc) ? (anvl_err_code)anvil_error_get_code(anvil_document_get_error(doc)) : ANVL_ERR_NONE;
+   anvil_statement_iterator it = anvil_document_get_statements(doc);
+   anvil_statement s = NULL;
+   while (it && anvil_statement_iterator_next(it, &s)) {
+      digest_statement(&d, s, 0);
+   }
+   anvil_statement_iterator_dispose(it);
+   anvil_dispose(doc);
+   return d;
+}
+
+static void fail_each_allocation(const char *src, uint64_t budget, const char *what) {
+   anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = budget};
+   anvl_err_code code = ANVL_ERR_NONE;
+   alloc_fail = -1;
+   digest whole = digest_load(src, &opts, &code);
+   TestBit.is_equal_int(ANVL_ERR_NONE, code, "the unfailed load is clean");
+   long points = 0, refused = 0, wrong = 0, first_wrong = -1;
+   for (bool reached = true; reached; points++) {
+      alloc_fail = points;
+      alloc_seen = 0;
+      digest got = digest_load(src, &opts, &code);
+      reached = alloc_seen > points;
+      if (code == ANVL_ERR_MEMORY_ALLOC_FAILED) {
+         refused++;
+      } else if (code != ANVL_ERR_NONE || got.hash != whole.hash) {
+         wrong++;
+         first_wrong = first_wrong < 0 ? points : first_wrong;
+      }
+   }
+   alloc_fail = -1;
+   fprintf(stderr, "[inject] %s: %ld allocations failed in turn, %ld memory errors, %ld wrong (first %ld)\n", what, points - 1,
+           refused, wrong, first_wrong);
+   TestBit.is_true(refused > 0, "failures reach the loader");
+   TestBit.is_equal_int(0, (long long)wrong, what);
+}
+
+// A chain of n under one root, n / 3 statements derived from its third level, and references into both.
+static char *injection_doc(int n) {
+   size_t cap = (size_t)n * 96 + 256, at = 0;
+   char *t = malloc(cap);
+   at += (size_t)snprintf(t, cap, "#!aml\nt := 1;\nc0 := { x0 := $t; y := { z := 1; }; };\n");
+   for (int i = 1; i < n; i++) {
+      at += (size_t)snprintf(t + at, cap - at, "c%d : c%d := { x%d := %d; x0 := %d; };\n", i, i - 1, i, i, i);
+   }
+   for (int i = 0; i < n / 3; i++) {
+      at += (size_t)snprintf(t + at, cap - at, "d%d : c2 { w := $c%d; };\n", i, i % n);
+   }
+   return t;
+}
+
+static void injected(int n, const char *what) {
+   char *t = injection_doc(n);
+   fail_each_allocation(t, 0, what);
+   fail_each_allocation(t, UINT64_MAX / 2, what);
+   free(t);
+}
+
+static void test_lk11_alloc_failure_small_views(void) { injected(8, "no load is wrong, small views"); }
+static void test_lk12_alloc_failure_large_views(void) { injected(60, "no load is wrong, large views"); }
+static void test_lk13_alloc_failure_many_names(void) { injected(400, "no load is wrong, many names"); }
+
 int main(void) {
    TestBit.run_ex("LK01_no_copies", NULL, test_lk01_no_copies, th);
    TestBit.run_ex("LK02_block_form", NULL, test_lk02_block_form, th);
@@ -281,5 +409,8 @@ int main(void) {
    TestBit.run_ex("LK08_public_api", NULL, test_lk08_public_api, th);
    TestBit.run_ex("LK09_linear_chain", NULL, test_lk09_linear_chain, th);
    TestBit.run_ex("LK10_linear_derivations", NULL, test_lk10_linear_derivations, th);
+   TestBit.run_ex("LK11_alloc_failure_small_views", NULL, test_lk11_alloc_failure_small_views, th);
+   TestBit.run_ex("LK12_alloc_failure_large_views", NULL, test_lk12_alloc_failure_large_views, th);
+   TestBit.run_ex("LK13_alloc_failure_many_names", NULL, test_lk13_alloc_failure_many_names, th);
    return TestBit.report();
 }
