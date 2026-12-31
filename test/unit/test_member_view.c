@@ -774,6 +774,34 @@ static void test_mv15_growth_chain(void) {
 
 static void test_mv16_growth_derivations(void) { expect_linear_views(true, "derivations of one wide base"); }
 
+// Tiny views (the common shape: many small objects derived from a small one) need no name index: find walks the few
+// members. Their memory is the views, the members and the tree alone.
+static void test_mv17_small_views(void) {
+   enum { N = 2000 };
+   forest f = {.prefix = "m"};
+   forest_node(&f, -1);
+   forest_member(&f, 0);
+   forest_member(&f, 1);
+   for (int i = 1; i < N; i++) {
+      forest_node(&f, 0);
+      forest_member(&f, 2);
+   }
+   loaded l;
+   bool ok = parse_forest(&f, NULL, &l) && build_views(&f, &l);
+   TestBit.is_true(ok, "builds");
+   size_t bytes = ok ? anvl_views_bytes(l.views) : 0;
+   fprintf(stderr, "[memory] small views: %zu bytes, %.1f per object\n", bytes, (double)bytes / N);
+   TestBit.is_true(bytes > 0 && bytes <= (size_t)N * 90, "no name index for tiny views");
+   TestBit.is_true(ok && anvl_view_find(view_of(&l, N - 1), "m0", 2) == anvl_members_at(anvl_statement_object(l.stmts[0]), 0),
+                   "find an inherited member");
+   TestBit.is_true(ok && !anvl_view_find(view_of(&l, N - 1), "m3", 2), "missing");
+   unload(&l);
+   forest_free(&f);
+   // around the limit: some sets are all tiny, some are not; every answer is the merge's
+   oracle("tiny forests", &(shape){5, 6, 3, 60, 20}, 2000, 0x5eed0008);
+   oracle("forests around the small limit", &(shape){9, 12, 4, 70, 10}, 2000, 0x5eed0009);
+}
+
 int main(void) {
    TestBit.run_ex("MV01_unbased", NULL, test_mv01_unbased, th);
    TestBit.run_ex("MV02_add_and_get", NULL, test_mv02_add_and_get, th);
@@ -791,5 +819,6 @@ int main(void) {
    TestBit.run_ex("MV14_oracle_wide_and_deep", NULL, test_mv14_oracle_wide_and_deep, th);
    TestBit.run_ex("MV15_growth_chain", NULL, test_mv15_growth_chain, th);
    TestBit.run_ex("MV16_growth_derivations", NULL, test_mv16_growth_derivations, th);
+   TestBit.run_ex("MV17_small_views", NULL, test_mv17_small_views, th);
    return TestBit.report();
 }
