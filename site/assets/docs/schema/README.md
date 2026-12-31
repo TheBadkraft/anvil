@@ -14,6 +14,9 @@ schema behaviour that depends on it; the C declarations are in `include/anvil_sc
 in the [native library download](/download). See also the
 [Language Reference](../language-reference.md#10-schema) and [Getting Started](../getting-started.md).
 
+**This page describes the C library, v0.15.0-rc.** anvil.js and the .NET and Python downloads are behind it and do
+not have everything here; see [Bindings and ports](../Bindings-and-Ports.md).
+
 ## The question nobody asks about their schema tool, until it's too late
 
 Every format that's succeeded long enough eventually needs a way to say "this document must
@@ -134,8 +137,17 @@ data document yourself and check `anvil_has_errors` before validating it.
 ### Rules
 
 - **Shape.** An `Object` rule carries `fields := { name := { <rule> }; ... }`; an `Array` rule
-  carries `items := { <rule> }` for every element, plus `min_items` and `max_items`. Rules nest to
-  any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
+  carries `items := { <rule> }` for every element, plus `min_items` and `max_items`. A `Tuple`
+  rule takes the same three keys and enforces them the same way: `items` is checked against every
+  element (violations at `name[i]`) and the counts against the tuple's length (`ITEM_COUNT`, with
+  the message "tuple has fewer items than min_items" or "tuple has more items than max_items").
+  `{ type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }` is a numeric
+  triple. Every element shares one rule; a type per position is not supported. A tuple has two
+  elements at least, so a count below 2 can never be met. `items` is a rule object, never a bare
+  type name. A rule with no `type` ignores tuples as before. A field whose `type` is a `types.X` inherits the
+  type's kind **and** its constraints, including `items`, `min_items` and `max_items` when the type declares them
+  (`Vec3d := { type := Tuple; items := { type := Numeric; }; min_items := 3; max_items := 3; }` makes
+  `pos := { type := types.Vec3d; }` a numeric triple); anything the field declares itself wins, key by key. Rules nest to any depth, and a `@[types]` `Object` type may carry `fields` too, reusable by any schema field
   that references it. A schema is closed: a data field the schema does not declare is an
   `UNKNOWN_FIELD` violation, at every depth. Violations name the full path, for example
   `links[2].target`; a top-level field is just its name.
@@ -149,6 +161,14 @@ data document yourself and check `anvil_has_errors` before validating it.
   truncated or rounded, so `min := 0.5` means 0.5 (it once behaved as 0), and an integer near 2^63
   does not round. A bound that is not a valid number is a `MALFORMED_CONSTRAINT` diagnostic and is
   treated as not declared, never as 0.
+- **`values` on a Numeric rule compares by number.** The members of `values` are numbers, read exactly
+  like `min` and `max`, and a data number is a member when it equals one by value, however either is
+  written: with `values := [0, 90, 180, 270];`, `90`, `90.0`, `9e1` pass and `-0` and `0.0` match `0`;
+  `91` and `90.5` fail with `VALUES`. Integer spellings are exact (2^53 + 1 is not 2^53); a float spelling beyond 2^53 rounds on read like `min` and `max`, so `9007199254740993.0` is 2^53. A member that is not a number
+  (`values := [1, two]`, or a quoted `"2"`) is a `MALFORMED_CONSTRAINT` diagnostic and the whole list is
+  treated as not declared. The same holds for a Numeric type's `values`, which a rule inherits. Every
+  other kind keeps comparing the text of its `values`, and `enum` labels stay text. The labels read back
+  through `anvil_schema_field_get_value` stay the source text of each member.
 - **Strings and blobs.** `type := String` accepts a quoted string, a bare word or a backtick blob.
   `type := Blob` accepts only a blob, and may declare `tag := png;`, in which case the data blob's
   `@tag` must match exactly (`ANVIL_SCHEMA_ERR_VALIDATION_TAG` otherwise). `size` counts bytes,
@@ -203,7 +223,7 @@ malformed constraints, malformed enum values), then the schema's: `UNKNOWN_TYPE`
 `types.Prority`), `UNKNOWN_FORMAT`, `MALFORMED_CONSTRAINT`, `RULE_NOT_OBJECT`, `SELF_REFERENCE`
 (a type whose `fields` refer back to itself) and `CONFLICTING_CONSTRAINTS` (`min` greater than
 `max`). A well-formed schema has zero diagnostics, which makes a good CI gate. Diagnostics are
-copies, readable until the schema is disposed.
+copies, readable until the schema is disposed. Warnings (unknown rule keys, see "Extension keys") are a separate list and never count as diagnostics.
 
 ### Reading a schema back
 
@@ -214,14 +234,29 @@ accessors report each rule's effective settings: its kind, the `type :=` as writ
 left out filled in from its `types.X`. A constraint getter returns whether it was actually
 declared, not a default, so a rule with no `min` and one whose `min` is 0 are distinguishable.
 Nested rules are reached through `get_nested` / `find_nested` (an Object's `fields`) and
-`get_items` (an Array's element rule).
+`get_items` (an Array's or Tuple's element rule).
 
-**Extension keys.** A rule key the schema does not consume (a consumer's own annotation, such as
-FlyWire's `pooled` or `mask`) is never a diagnostic. It is exposed as an extra
+**Extension keys.** A rule key the schema does not consume is kept as an extra and reported once as a
+*warning*, `ANVIL_SCHEMA_DIAG_UNKNOWN_RULE_KEY` (code 8), naming the field and the key. A warning is not a diagnostic:
+`anvil_schema_get_diagnostic_count` does not count it, so a gate on `diagnostic_count == 0` still means "no declared
+constraint was weakened or dropped by a malformed value". It does not mean every key was understood: keys the schema
+does not know (`pattern`, `default`, a typo) are reported as warnings and are never enforced, so a strict gate checks
+both counts. Warnings are listed separately by `anvil_schema_get_warning_count` / `anvil_schema_get_warning`
+(the same handle type as a diagnostic, so `anvil_schema_diagnostic_get_category`, `_get_field` and `_get_message` read
+them). The schema still loads and validation does not change. The warning catches a typo (`requried`) and a feature
+the schema does not have (`pattern`, `default` and `anyOf` are not enforced; a rule with only `anyOf` is untyped and
+accepts any value). A nested rule is named by its path: `o.a` for a `fields` member, `l[]` for an array's `items` rule.
+No key prefix is exempt. A consumer that annotates rules on purpose (such as FlyWire's `pooled` or `mask`) ignores the
+warnings; a CI gate that wants strictness checks both counts. The key is exposed as an extra
 (`get_extra_count`, `get_extra_name`, `get_extra_value`), in declaration order, on a rule at any
 depth. Each value is a copy owned by the schema, readable with the ordinary `anvil_value`
 accessors and valid until the schema is disposed, so it survives disposing the source document.
 A value that contains a `$variable` reference cannot be copied and reads as NULL.
+
+A key a `@[types]` definition does not consume (`pattern`, `default`, `description`, a typo, and `required`, which
+belongs on the field rule) is a warning of the same code, named by the type; it is not kept as an extra and enforces
+nothing. The schema repeats the type registry's warnings (`anvil_type_registry_get_warning`), whether or not a field
+uses the type.
 
 ### Guarantees
 

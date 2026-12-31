@@ -75,8 +75,8 @@ error.
 
 ## Arrays and tuples
 
-AML allows arbitrary nesting — objects, arrays, and tuples can all contain
-each other:
+Objects, arrays, and tuples can all contain each other, up to 256 levels deep
+(deeper is error 4023; the .NET and Python downloads, v0.14.1-rc, do not have the limit):
 
 ```anvl
 grid   := [[1, 2, 3], [4, 5, 6]];
@@ -246,6 +246,10 @@ An unterminated block comment is a parse error
 Put a space before a comment that follows a bare word or a number. A `//` or `/*` written directly against one is not a
 comment but part of the word (bare words may contain `//`, as in a URL), so `[a//note` and a line break, `, b]` holds the
 element `a//note`.
+
+The next rule is in the C library from v0.15.0-rc. **anvil.js does not yet skip comments after `:=`** (v0.14.2-rc reports
+4017 for `x := /* note */ 1;`, and reads an unquoted `//host/share` as text), and the .NET and Python downloads do not have it
+either.
 
 A comment may stand between `:=` and the value, on the line of the `:=` (`x := /* note */ 1;`). So a bare word cannot start
 with `//` or `/*`: quote such text (`"//host/share"`). A `//` comment there runs to the end of the line, so the value is

@@ -3,16 +3,216 @@
 What changed in each release of Anvil, for people using it. Downloads are on the
 [download page](/download).
 
+## v0.15.0-rc "Lockdown"
+
+Released 2026-12-30. This is a release candidate.
+
+v0.15.0-rc is the security release of the ANVL C library (Anvil Native). **It breaks compatibility. Read the first section before
+upgrading.** Only the C library is released now. The Python, .NET and JavaScript downloads are unchanged (see
+"Other ANVL packages").
+
+### What breaks when you upgrade from v0.14.1-rc
+
+#### 1. Text loaded from memory refuses includes
+
+`anvil_load_buffer` and `anvil_load_buffer_ex` now fail on an `include` declaration with the new error
+`ANVL_ERR_INCLUDE_REFUSED` (4207, category `ANVIL_ERR_HEADER`), reported at the word `include`. No file is opened or looked
+up, so the result is the same whether the named file exists or not. This also applies to a schema or a type registry loaded
+from text. Text that arrives from a network or a user can no longer make your program read its files.
+
+**Loads by file path (`anvil_load`, `anvil_load_ex`) still follow includes.**
+
+If your program builds or owns the text and needs its includes, choose FOLLOW for that load:
+
+<!-- example: fragment uses a source text from your own program -->
+```c
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW};
+anvil_document doc = anvil_load_buffer_ex(src, strlen(src), &opts);
+```
+
+The `includes` setting is `ANVIL_INCLUDES_DEFAULT` (0: memory refuses, a path follows), `ANVIL_INCLUDES_REFUSE` or
+`ANVIL_INCLUDES_FOLLOW`. A value that is none of the three refuses. For a file you do not trust, load it by path with
+`ANVIL_INCLUDES_REFUSE`. A followed include can name any file the process can read; to confine it to one folder, use the
+folder reader (see "Added").
+
+#### 2. Rebuild everything: ABI level 5, minimum 5
+
+The library now reports an ABI level (`anvil_get_abi_level()`, `anvil_get_abi_level_min()`), and both are 5. **Anything built
+for v0.14.1-rc must be rebuilt against the v0.15.0-rc headers**, including your own bindings. The meaning of
+`anvil_load_buffer` changed, so do not swap the library under an old build.
+
+#### 3. Comments after `:=` are skipped, and a bare `//...` value is an error
+
+Blanks and comments between `:=` and the value are now skipped, on the same line as the `:=`: `x := /*c*/ 1;` loads as `1`.
+A value written without quotes can no longer start with `//` or `/*`: `x := //host/share;` is now error 2003. **Quote it:** `x := "//host/share";`.
+`x := a//b;` is unchanged. A line break between `:=` and the value is still an error.
+
+#### 4. Other behaviour changes
+
+Documents, schemas or code that relied on the old behaviour will now fail or report something different.
+
+Reading documents:
+
+- Arrays, tuples and objects may nest at most 256 levels; deeper is the new error 4023 (very deep documents could crash the
+  process).
+- A value fragment (`anvil_parse_value_fragment`) is now as strict as a document: an unterminated comment, a stray `@` or a
+  keyword glued to a bracket is an error. Fragment shebang errors report the category `ANVIL_ERR_HEADER`.
+- A file named `*.asl` with no shebang is refused with 2012, like `#!asl`, in this build (no AnvilScript).
+- The message of error 2005 is now "Shebang must come first; put comments after it".
+- An include cycle is found however the path is spelled (absolute, `./`, `../`, symbolic or hard link).
+- Two different included files with identical contents are now two documents. They used to be merged silently, so if both
+  declare the same top-level name you now get a duplicate identifier (4053).
+- `anvil_document_find_statement` returns nothing for every name when the load failed.
+
+Schemas and type registries (stricter; data that used to pass may now fail):
+
+- A `Tuple` rule's `items`, `min_items` and `max_items` are now enforced.
+- `@[types]` definitions now keep `items`, `min_items` and `max_items`, and fields inherit them.
+- A `Numeric` `values` list compares by number, not by text (`90.0` matches `90`). A non-numeric member is a malformed
+  constraint and the list is ignored.
+
+Writer and builder output:
+
+- An integral double is written with `.0` (`1.0`, `-0.0`), so it reads back as a double. Compare output byte for byte and you
+  will see it.
+- An attribute value starting with `//` or `/*`, and attribute text ending in an odd number of backslashes, are refused.
+
+### Security fixes
+
+A small document could keep a program busy for many seconds or minutes, or crash it. These shapes are fixed:
+
+- Many names chosen to collide in a hash table (top-level names, references, inheritance, schema and type definitions, writer
+  and builder). Tables under attack now switch to a keyed hash.
+- Many object members whose names share their first 8 characters and length, such as `property00000001`.
+- Many attributes on one statement, module header or built member.
+- Very deep nesting (stack overflow, now error 4023).
+- Long chains of `$` references, which were quadratic. Long inheritance chains also load much faster; see the known
+  limits for inheritance.
+- Includes from untrusted text in memory (above).
+
+#### Known limits, not yet fixed
+
+This release does not make every hostile input safe. We found further weaknesses to hostile input, and their fixes are
+scheduled for the next two releases. The areas are:
+
+- inheritance;
+- schema type definitions;
+- followed includes;
+- lookups by name in very large objects.
+
+Until then: do not follow includes in documents you do not trust, cap the size of untrusted input, and set
+`max_expanded_nodes` (it limits how far a loaded document can expand, not the cost of loading it). If you need a hard limit,
+parse untrusted input in a separate process.
+
+### Added
+
+- **Include readers.** `anvil_load_options.reader` and `reader_user` give a load its own way to reach included files: it is
+  called with root-relative paths and returns bytes or "not found". It is never called while includes are refused.
+- **A folder reader.** `anvil_folder_reader_new`, `anvil_folder_reader_read` and `anvil_folder_reader_dispose` serve the files
+  of one folder only; absolute paths, `..` above the folder, links that lead outside and non-regular files are reported as
+  missing (4204). A hard link inside the folder to a file outside it cannot be detected. POSIX only.
+- **Source positions:** eleven getters give the span, position and source document of values, statements and attributes.
+- **ABI level** getters and the `ANVL_ABI_LEVEL` and `ANVL_ABI_LEVEL_MIN` macros.
+- **Stable specific error codes:** `anvil_error_get_code`, `anvil_error_get_name` and `anvil_error_codes.h`.
+- **An expansion budget:** `anvil_load_options.max_expanded_nodes` (error 4055).
+- **Value identity:** `anvil_value_same_as` and `anvil_value_get_id`.
+- **Counted blobs:** `@tag#N` or `@#N` followed by a backtick, N raw bytes and a backtick, so a blob can hold any bytes;
+  `anvil_writer_blob_counted` writes them (errors 5013 to 5016, writer code 25).
+- **Warnings** for unknown schema rule keys and unknown type keys.
+- The **ANVL Language Specification, Part I**, which is now the authority for AML and AMP documents (not yet published on
+  the website).
+
+### Upgrade notes
+
+The C headers in the download (`anvil_flat.h`, `anvil_types.h`) document each call and option.
+
+### Other ANVL packages
+
+- **anvil.js** stays at v0.14.2-rc, and the Python and .NET downloads stay at v0.14.1-rc. They do not have everything above;
+  in particular their text loads do **not** refuse includes by default, and anvil.js does not yet skip comments after
+  `:=`. anvil.js and the pure ports follow in their own
+  releases.
+- The Node and WebAssembly builds are no longer updated; their earlier downloads stay available.
+
+Parity with this release, by ANVL changes not yet included (of 50 tracked):
+
+| Package | Missing |
+|---|---|
+| anvil.js | 6 |
+| anvil.py | 5 |
+| anvil.java | 16 |
+| Python binding | 16 |
+| .NET binding | 7 |
+| Java binding | 16 |
+
+The .NET and Java bindings are frozen at v0.14.1-rc.
+
+### Downloads
+
+| Download | What it is |
+|---|---|
+| `anvil-v0.15.0-rc-linux-x86_64.tar.gz` | The C library for Linux x86_64 (glibc): `libanvil.a`, `libanvil.so` and every public header |
+
+The library reports `0.15.0-rc+1239`. SHA256:
+
+<!-- example: fragment a checksum listing, not a program -->
+```
+5d0321e37bf9900820704cb94a3c9d94ef2cc0efbddd54ebb50e0b8bb93e20cd  anvil-v0.15.0-rc-linux-x86_64.tar.gz
+```
+
+`SHA256SUMS` lists every published download; `SHA256SUMS-v0.15.0-rc` lists this release only. Every earlier file stays
+available at its address.
+
+- [anvil-v0.15.0-rc-linux-x86_64.tar.gz](/assets/downloads/anvil-v0.15.0-rc-linux-x86_64.tar.gz), the C library
+  ([SHA256SUMS-v0.15.0-rc](/assets/downloads/SHA256SUMS-v0.15.0-rc), [SHA256SUMS](/assets/downloads/SHA256SUMS)).
+
+### Performance
+
+Every figure is time taken, v0.15.0-rc divided by v0.14.1-rc, so lower is faster. The libraries measured are the ones in the
+two downloads, on one CPU core. **The machine was busy during the measurement; instruction counts back the warm and
+first-load figures.**
+
+| Measurement | Static library | Shared library |
+|---|---|---|
+| Parsing floats, parsing integers, a chain of 100,000 `$` references (warm) | 0.99x to 1.00x | 1.00x to 1.02x |
+| Loading a five-line document, repeatedly | 1.015x | 1.010x |
+| A whole short-lived process, start to exit | 1.00x to 1.01x | 1.00x to 1.01x |
+| The first load in a new process | 1.12x to 1.135x | 1.07x to 1.10x |
+
+The warm parsing and reference workloads run the same number of instructions as before, or slightly fewer.
+
+**The first load in a new process is slower**, by about 2 microseconds (median: 16.3 to 18.3 microseconds with the static
+library, 21.2 to 23.2 with the shared one). It is paid once per process. The library is larger (its code grew from 117 KB to
+142 KB), so the first call touches more memory pages; the instructions that call runs are unchanged.
+
+### Checks
+
+The package checks ran on the packaged files; the test suites and gates ran on the source they are built from.
+
+- Two builds from the source are byte-identical.
+- The reported version is `0.15.0-rc+1239`; an `include` of a missing file (load by path) gives an include-not-found error; 201
+  exported functions and no internal symbol; every header compiles on its own and links from C++ (g++).
+- Text in memory refuses includes; comments after `:=`, the nesting limit, the folder reader and ABI level 5 behave as
+  described; 80,000 attributes, colliding names or members each load in under 0.1 s of CPU (v0.14.1-rc took 4 to 18 s).
+- The corpus walker finds no loop against the packaged library (2,292 files, 1,253 loaded and walked, 1,039 refused).
+- All unit suites pass (1,107 tests), each also under valgrind; thread-sanitizer, conformance, specification (833 probes) and
+  valgrind-over-corpus (5,085 inputs) gates pass.
+
+### Licence
+
+The download includes a `LICENSE.txt` with the ANVL Software Licence terms, which are still in progress: free for personal and
+educational use, free for commercial use by organizations with up to 3 developer seats, and no redistribution.
+
 ## anvil.js v0.14.2-rc
 
 Released 2026-12-29. This is a release candidate.
 
 This is a security release of **anvil.js only**, the pure-JavaScript implementation. The C library and the Python and .NET
-packages are unchanged: their current downloads remain v0.14.1-rc. **Upgrade if you parse text you did not write.**
+packages were unchanged by it: their downloads stayed at v0.14.1-rc. **Upgrade if you parse text you did not write.**
 
 In short: a new `refuseIncludes` load option lets a host refuse `include` lines in untrusted text, there is a new `getIo()`,
 and several slowdowns on hostile input are fixed. **By default, includes are still followed**, so you have to turn the option
-on. A later release will refuse includes by default for text that is loaded from memory.
+on. The C library does that from v0.15.0-rc; anvil.js does not yet.
 
 The package version is `0.14.2-rc`. `getVersion()` reports `0.14.1-rc+1041`: it names the Anvil Native version and build
 that anvil.js is checked against, not the package version.

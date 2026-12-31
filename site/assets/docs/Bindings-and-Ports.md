@@ -6,9 +6,10 @@ ANVL can be read from your own language in two ways, and both are first-class op
   parser that every other ANVL tool uses.
 - A **port** is the whole of ANVL written in one language, with no native library. You download one thing and it works.
 
-Pick the one that suits you. Whichever you pick, you get the same valid objects for a document that parses, and the same
-error notification (code, name, message, line and column) for one that does not. The second half of this page says how
-that is checked.
+Pick the one that suits you. At the same version as Anvil Native, you get the same valid objects for a document that
+parses, and the same error notification (code, name, message, line and column) for one that does not. A variant can be
+behind: [Where each variant stands](#where-each-variant-stands) says by how much. The second half of this page says how
+parity is checked.
 
 ## Choosing
 
@@ -75,7 +76,7 @@ wrong, whatever its own tests say. Six mechanisms keep them in step.
 
 ### 1. One shared set of test cases with the exact expected output
 
-Anvil Native holds a corpus of test documents (about 4,700 expected outputs at the time of writing): reader cases, writer
+Anvil Native holds a corpus of test documents (thousands of expected outputs): reader cases, writer
 scripts, builder scripts, and schema and type-registry scripts. For each, Native's own test tool printed the exact expected
 result in a fixed text format: what was parsed, with source positions, or the error that was raised. The format is
 versioned, and a change to it is a deliberate act, never a side effect.
@@ -151,30 +152,35 @@ holds cases of this kind, so every other variant has to report the same.
 
 ## Where each variant stands
 
-This table is read from the parity matrix on 2026-12-20. It counts the 34 changes in the ledger, which goes back to
-v0.11.0-rc and includes changes that are in Anvil Native's development line and not yet in a release.
+Anvil Native v0.15.0-rc, the C library, was released on 2026-12-30. No binding or port has all of it yet. The counts
+below are from the parity matrix on that day: of 50 listed changes (the ledger goes back to v0.11.0-rc), how many each
+project's current source does not have.
 
 | Variant | Kind | Ledger changes it lacks |
 |---|---|---|
-| anvil.py | port | none |
-| anvil.java | port | none |
-| `anvl-py-binding` | binding | none |
-| `anvl-java-binding` | binding | none |
-| anvil.js | port | 6 of 34 |
-| `anvil.net` | binding | 9 of 34 |
+| anvil.js | port | 6 of 50 |
+| anvil.py | port | 5 of 50 |
+| anvil.java | port | 16 of 50 |
+| `anvl-py-binding` | binding | 16 of 50 |
+| `anvil.net` | binding | 7 of 50 |
+| `anvl-java-binding` | binding | 16 of 50 |
 
-The downloads of the current release, v0.14.1-rc, all match Anvil Native at that release: the C library, anvil.js, .NET and
-Python.
+The downloads: **the C library is v0.15.0-rc, anvil.js is v0.14.2-rc, and .NET and Python are v0.14.1-rc.** A download
+can be older than its project's current source and lack more than the table says. The .NET and Java bindings are frozen
+at v0.14.1-rc.
 
-Ahead of that release, anvil.js has not yet claimed six listed changes: the optional limit on how large a document may
-expand (error 4055), sharing an included file by file identity rather than by identical content, what a failed load still
-exposes, looking up a statement in a failed document, element identity, and the order in which a builder reports bad bases.
-Some of its work on them is done and waits for its next release; until its pin moves past them, they are not part of its
-parity claim. An update of anvil.js is in progress. `anvil.net` is at v0.14.1-rc and has not claimed nine: those six, plus naming the error code in the public API,
-the nesting limit of 256 levels (error 4023), and an include cycle found by file identity. Each variant's pin moves only after
-it passes everything at the newer version.
+What this means if you are upgrading or choosing:
 
-A binding behaves like the Native library it is built on: until its pin moves, it behaves like that older Native.
+- **Includes.** Only the C library refuses `include` in text loaded from memory by default. anvil.js, and the .NET and
+  Python downloads, still follow it. anvil.js v0.14.2-rc can refuse it (`{ refuseIncludes: true }`, which you have to
+  turn on).
+- **Comments after `:=`.** anvil.js does not yet skip a comment between `:=` and the value, and neither do the .NET and
+  Python downloads.
+- **Already in anvil.js v0.14.2-rc:** the nesting limit of 256 levels, include identity by file, the optional expansion
+  budget (error 4055) and element identity. The .NET and Python downloads (v0.14.1-rc) do not have them.
+
+anvil.js and the pure ports follow in their own releases. A binding behaves like the Native library it is built on:
+until its pin moves, it behaves like that older Native.
 
 ## What is not guaranteed
 

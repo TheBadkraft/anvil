@@ -21,8 +21,9 @@ Both are held to the same results, valid objects and error notifications, by sha
 
 \* Unsupported: frozen at v0.11.0-rc and no longer updated; replaced by anvil.js, because carrying every parse result across the C-to-JavaScript boundary cost more than parsing in pure JavaScript ([why](Bindings-and-Ports.md)). The v0.11.0-rc downloads stay available as the record.
 
-The current release is `v0.14.1-rc`, built from one source tag: the native library, anvil.js,
-.NET and Python. The Node.js and WebAssembly downloads are from `v0.11.0-rc`: they are frozen,
+The C library is at `v0.15.0-rc`. anvil.js is at `v0.14.2-rc`, and the .NET and Python downloads are at `v0.14.1-rc`.
+**Only the C library has the v0.15.0-rc changes:** in the other three, text loaded from memory still follows `include`
+(see the [changelog](changelog.md)). The Node.js and WebAssembly downloads are from `v0.11.0-rc`: they are frozen,
 receive no further updates and are replaced by anvil.js, but they stay downloadable at their
 existing addresses. Checksums for every download are in
 [`SHA256SUMS`](/assets/downloads/SHA256SUMS); after downloading, check them with
@@ -36,8 +37,9 @@ will carry their download links and install commands when they are.
 ### The version string
 
 A library reports its version as the release plus a build number after a `+`, valid semver:
-a prebuilt `v0.14.1-rc` download reports `0.14.1-rc+585` (anvil.js reports it from `getVersion()`),
-and the build number is the same in every download of the release. A binding **built from source**
+the C library download reports `0.15.0-rc+1239`, and the .NET and Python downloads report `0.14.1-rc+585`. anvil.js
+v0.14.2-rc reports `0.14.1-rc+1041` from `getVersion()`: that names the Anvil Native version and build it is checked
+against, not the package version. A binding **built from source**
 has no build number of its own, so it reports plain `0.14.1-rc` (no `+` part). That is expected. Set `ANVL_BUILD=<n>` when you build
 or install from source if you want a build number in the string. Treat the string as a
 sanity check, not a compatibility contract to branch logic on.
@@ -58,39 +60,44 @@ name for name, as the Python and Java bindings over Anvil Native; a test in each
 
 ## JavaScript (anvil.js)
 
-**[Download anvil.js-v0.14.1-rc.tar.gz](/assets/downloads/anvil.js-v0.14.1-rc.tar.gz)** — a
+**[Download anvil.js-v0.14.2-rc.tar.gz](/assets/downloads/anvil.js-v0.14.2-rc.tar.gz)** — a
 pure-JavaScript ANVL implementation: no native code, no WebAssembly. It replaces the Node.js and WebAssembly
 downloads going forward (both stay available at v0.11.0-rc). It has the same reader API as the Node.js
 binding below (`parse`, `parseRawValue`, `lastError`, `getVersion`, nodes and statements, `asInt`,
 `asBigInt`, `numericKind` and the rest), plus `isNull()`, the blob tag, an `implementation` property
 (`'anvil.js'`) and a `BUILD_INFO.json`. It reads every document the same way Anvil Native does: it
-passes all 2,039 reader cases of the shared conformance corpus at v0.14.1-rc.
+passes all 2,399 reader cases of the shared conformance corpus it is checked against.
 
 **This release is complete: reader, writer, builder, types and schema.** The API is the one of the Node.js
 binding: `AnvilBuilder`, `AnvilNode` and `AnvilMember` for the builder, `TypeRegistry` and `Schema` for types and
 schema, and `setIo` (below).
 
 ```sh
-npm install ./anvil.js-v0.14.1-rc.tar.gz
+npm install ./anvil.js-v0.14.2-rc.tar.gz
 ```
 
 ```js
 const anvl = require('anvil.js');           // Node 18 or later
 const doc = anvl.parse('#!aml\nfoo := 1;');
 doc.get('foo').asInt(); // 1
-anvl.getVersion();      // "0.14.1-rc+585"
+anvl.getVersion();      // "0.14.1-rc+1041"
 ```
 
 In a Node ES module, both forms work: the default import (`import anvl from 'anvil.js'`) and named
 imports (`import { parse, AnvilWriter, AnvilBuilder, TypeRegistry, Schema, setIo } from 'anvil.js'`). `require('anvil.js')` is
 unchanged. An `include` resolves against the working directory.
 
+**`include` and untrusted text.** anvil.js follows `include` unless you say otherwise, in Node from the file system. For
+text you did not write, pass `{ refuseIncludes: true }` to `parse()` or `parseDocument()`: an include is then error 4207
+and nothing is read. The option does not apply to `Schema` or `TypeRegistry` loads. anvil.js also does not yet skip
+comments between `:=` and the value, as the C library does from v0.15.0-rc.
+
 ### Writing
 
 The writer is the `AnvilWriter` API of the Node.js binding (see
 [Writing: `AnvilWriter` and `AnvilBuilder`](Bindings-Guide.md#writing-anvilwriter-and-anvilbuilder)
 below), exported with `AnvilDialect`, `WriterErrorCode` and `AnvilWriterError`. It writes the same
-bytes as Anvil Native: it matches all 749 cases of the native writer corpus, in Node and in the browser.
+bytes as Anvil Native on the native writer corpus (919 cases), in Node and in the browser.
 
 ```js
 import { AnvilWriter, AnvilDialect } from 'anvil.js';
@@ -104,8 +111,8 @@ w.dispose();
 
 Two differences from the Node.js binding and the C API are documented:
 
-- **15 native writer cases are C-API-only and are not run.** Ten pass a null where a string is
-  required, and five write text that is not valid UTF-8. A JavaScript API cannot say either.
+- **Some native writer cases are C-API-only and are not run.** They pass a null where a string is
+  required, or write text that is not valid UTF-8. A JavaScript API cannot say either.
 - **`value()` writes a safe integer as an integer**, and a number with a fraction or beyond the safe
   range as a double, as the Node.js binding does.
 
@@ -113,10 +120,10 @@ Two differences from the Node.js binding and the C API are documented:
 
 `AnvilBuilder`, `AnvilNode` and `AnvilMember` are the builder API of the Node.js binding (see
 [Writing: `AnvilWriter` and `AnvilBuilder`](Bindings-Guide.md#writing-anvilwriter-and-anvilbuilder)). They write the
-same bytes as Anvil Native on 866 of the 915 native builder cases. `TypeRegistry` and `Schema` match the C
-library on all 561 native schema cases. Two documented differences:
+same bytes as Anvil Native on the native builder corpus (1,058 cases). `TypeRegistry` and `Schema` match the C
+library on the native schema cases (608). Two documented differences:
 
-- **49 native builder cases are C-API-only and are not run.** They pass a null, a handle of another builder, or text
+- **Some native builder cases are C-API-only and are not run.** They pass a null, a handle of another builder, or text
   that is not valid UTF-8, which JavaScript cannot express. The package's tests list them.
 - **Builder handles are new on each call.** `find()` and `add()` return a new `AnvilMember` handle on every call, as the
   Node.js binding's do; two handles for one statement are not `===`, so compare by what they hold, not by identity.
@@ -216,24 +223,29 @@ The package licence is `SEE LICENSE IN LICENSE.txt`; the terms are in progress (
 
 The C library itself — link it directly if you're not going through a JS binding at all.
 
-**[Download anvil-v0.14.1-rc-linux-x86_64.tar.gz](/assets/downloads/anvil-v0.14.1-rc-linux-x86_64.tar.gz)**
+**[Download anvil-v0.15.0-rc-linux-x86_64.tar.gz](/assets/downloads/anvil-v0.15.0-rc-linux-x86_64.tar.gz)**
 — static (`libanvil.a`) and shared (`libanvil.so`) builds, release (stripped, `-O2`), plus every
 public header (`include/anvil_*.h`). Linux x86_64 only today; other platforms build from source
 (`make lib` in the [anvil repo](https://github.com/TheBadkraft/anvil)) until real cross-platform
 CI exists.
 
 ```sh
-tar -xzf anvil-v0.14.1-rc-linux-x86_64.tar.gz
-gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
-    -L anvil-v0.14.1-rc-linux-x86_64/lib -lanvil -o your_program
+tar -xzf anvil-v0.15.0-rc-linux-x86_64.tar.gz
+gcc your_program.c -I anvil-v0.15.0-rc-linux-x86_64/include \
+    -L anvil-v0.15.0-rc-linux-x86_64/lib -lanvil -o your_program
 ```
 
-The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.14.1-rc-linux-x86_64/lib"` to the `gcc` line,
-or run it with `LD_LIBRARY_PATH=anvil-v0.14.1-rc-linux-x86_64/lib ./your_program`.
+The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.15.0-rc-linux-x86_64/lib"` to the `gcc` line,
+or run it with `LD_LIBRARY_PATH=anvil-v0.15.0-rc-linux-x86_64/lib ./your_program`.
 
-The library reports `0.14.1-rc+585` from `anvil_get_version()`. `libanvil.so` exports exactly
+The library reports `0.15.0-rc+1239` from `anvil_get_version()`. `libanvil.so` exports exactly
 the public API and no internal symbols, so it cannot collide with other libraries loaded in the
 same process.
+
+**v0.15.0-rc breaks compatibility.** `anvil_load_buffer` and `anvil_load_buffer_ex` now refuse `include` in text loaded
+from memory (error 4207); choose `ANVIL_INCLUDES_FOLLOW` with `anvil_load_options.includes` for text you trust. The ABI
+level is 5, minimum 5, so anything built for v0.14.1-rc must be rebuilt against the new headers. Read the
+[changelog](changelog.md) before you upgrade.
 
 **New in v0.13.1-rc (additive).** `anvil_schema_load` returned NULL for a document without `@[schema]`, and
 `anvil_type_registry_load` for one without `@[types]`, with no reason. `anvil_schema_load_ex(doc, &err)` and
@@ -249,7 +261,8 @@ What the headers cover:
 |---|---|
 | `anvil_flat.h` | The primary API: load, statements, values, attributes, errors |
 | `anvil_vtable.h` | The same API as a struct of function pointers |
-| `anvil_types.h` | Opaque handles and stable error categories |
+| `anvil_types.h` | Opaque handles, stable error categories and load options |
+| `anvil_error_codes.h` | The stable specific error codes |
 | `anvil_type_registry.h` | The opt-in type registry (`@[types]`), including `anvil_type_registry_load_ex` |
 | `anvil_schema.h` | AnvilSchema (`@[schema]`), including `anvil_schema_load_ex` |
 | `anvil_writer.h`, `anvil_builder.h` | The streaming writer and the document builder, which emit canonical AML and AMP |

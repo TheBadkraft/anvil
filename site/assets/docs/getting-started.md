@@ -12,13 +12,13 @@ distributable — static and shared, Linux x86_64 — is [downloadable directly]
 it and link against it:
 
 ```sh
-tar -xzf anvil-v0.14.1-rc-linux-x86_64.tar.gz
-gcc your_program.c -I anvil-v0.14.1-rc-linux-x86_64/include \
-    -L anvil-v0.14.1-rc-linux-x86_64/lib -lanvil -o your_program
+tar -xzf anvil-v0.15.0-rc-linux-x86_64.tar.gz
+gcc your_program.c -I anvil-v0.15.0-rc-linux-x86_64/include \
+    -L anvil-v0.15.0-rc-linux-x86_64/lib -lanvil -o your_program
 ```
 
-The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.14.1-rc-linux-x86_64/lib"` to the `gcc` line, or run
-it with `LD_LIBRARY_PATH=anvil-v0.14.1-rc-linux-x86_64/lib ./your_program`.
+The program finds `libanvil.so` when it runs: add `-Wl,-rpath,"$PWD/anvil-v0.15.0-rc-linux-x86_64/lib"` to the `gcc` line, or run
+it with `LD_LIBRARY_PATH=anvil-v0.15.0-rc-linux-x86_64/lib ./your_program`.
 
 The opt-in type system (§9) is in the same library. On other platforms, build the library from
 source (`make lib` in the [anvil repo](https://github.com/TheBadkraft/anvil)).
@@ -49,6 +49,10 @@ One detail worth internalizing early: `anvil_load_buffer`'s `length` is read lit
 that many bytes, nothing inferred. Passing `strlen(source)` (as above) is what you want for a
 NUL-terminated C string; passing `0` parses an *empty* buffer, not "figure out the length
 yourself" — an easy mistake to make once, since an empty parse never reports an error either.
+
+**Includes:** text loaded from memory refuses them: `anvil_load_buffer` fails on an `include` with error 4207 and opens
+no file. A load by path follows them. `anvil_load_options.includes` chooses for one load
+(`ANVIL_INCLUDES_FOLLOW` or `ANVIL_INCLUDES_REFUSE`); refuse them for a file you do not trust.
 
 ## 3. Loading a Document
 
@@ -88,6 +92,35 @@ if (anvil_has_errors(doc)) {
    fprintf(stderr, "parse failed at %zu:%zu — %s\n", line, column, message);
 }
 ```
+
+The error also carries the specific reason. `anvil_error_get_code` returns its number and `anvil_error_get_name`
+its symbolic name (both are in `anvil_error_codes.h`'s stable set). This document refers to itself, which is a reference
+cycle:
+
+<!-- example: setup cycle-doc -->
+```c
+const char *cyclic = "#!aml\ns := { a := $s; };\n";
+anvil_document doc = anvil_load_buffer(cyclic, strlen(cyclic));
+```
+
+<!-- example: uses cycle-doc -->
+```c
+anvil_error err = anvil_document_get_error(doc);
+char name[64] = {0};
+anvil_error_get_name(err, name, sizeof(name));
+printf("%d %s\n", (int)anvil_error_get_code(err), name);
+if (anvil_error_get_code(err) == ANVL_ERR_RESOLVER_REFERENCE_CYCLE) {
+   printf("category %d\n", (int)anvil_error_get_category(err));
+}
+```
+
+<!-- example: output -->
+```
+4054 ANVL_ERR_RESOLVER_REFERENCE_CYCLE
+category 5
+```
+
+A name buffer that is too small is safe: the call still returns the full length, and copies as much as fits, NUL-terminated.
 
 `anvil_get_error(doc)` alone gives you the stable category (`ANVIL_ERR_SYNTAX`,
 `ANVIL_ERR_INCLUDE`, ...) without the detail object — see `language-reference.md`'s §12 for the
@@ -207,6 +240,48 @@ whatever the reference resolved *to*, transparently (see `language-reference.md`
 A document whose references lead back to a value that contains them is refused at load (error 4054), so a walk
 through references always ends.
 
+### Telling shared values apart
+
+Several references can lead to one value (`a := $t; b := $t;`), and a walk that expands each of
+them does the work again every time: `w1 := { and := [ $w0, $w0 ]; };` repeated to depth 20 is a
+746-byte document with over a million paths. Two calls let a walker notice that it has been here:
+
+- `anvil_value_same_as(a, b)` is true exactly when both handles denote the same resolved value of
+  the same loaded document. Two references to one target are the same, and so is each of them with
+  the target's own handle; a field inherited from a base is one value in the base and in every
+  derived object. Equal but distinct values (`a := 5; b := 5;`), values of two documents, and two
+  loads of the same text are not the same.
+- `anvil_value_get_id(val, &id)` writes a 64-bit identity, so a walk can keep visited values in a
+  hash table. Handles of one load have equal ids exactly when `same_as` is true, and live documents never
+  share an id. The number is opaque: it is a keyed scramble, not an address, so it reveals nothing about
+  memory and can be handed to an untrusted client. It is not dense, not ordered and different on every
+  run, and it is valid only while its document lives: never store one, compare one across processes or
+  compute with one. Use it as a key and nothing more. It returns `false` and writes nothing for a handle with no value to identify (an
+  unresolved reference) and for a `NULL` handle or `NULL` `out`.
+
+Both are error-free: a `NULL` argument gives `false`, and neither allocates. In this document `$t` is
+shared three times:
+
+```c
+const char *text = "#!aml\nt := { k := 1; };\nu := [ $t, $t, { x := $t; } ];\n";
+anvil_document d = anvil_load_buffer(text, strlen(text));
+anvil_value u = anvil_statement_get_value(anvil_document_find_statement(d, "u"));
+anvil_value first = anvil_value_get_element(u, 0);
+anvil_value second = anvil_value_get_element(u, 1);
+uint64_t id1 = 0, id2 = 0;
+anvil_value_get_id(first, &id1);
+anvil_value_get_id(second, &id2);
+printf("same: %d, ids equal: %d\n", anvil_value_same_as(first, second), id1 == id2);
+printf("not the object: %d\n", !anvil_value_same_as(first, anvil_value_get_element(u, 2)));
+anvil_dispose(d);
+```
+
+<!-- example: output -->
+```
+same: 1, ids equal: 1
+not the object: 1
+```
+
 ## 6. Looking Up a Statement by Name
 
 When you know what you want, skip the walk:
@@ -278,7 +353,9 @@ base_name := common;
 <!-- example: uses base.anvl -->
 ```c
 const char *src = "#!aml\ninclude \"base.anvl\";\nmain := 1;\n";
-anvil_document doc = anvil_load_buffer(src, strlen(src));
+// Text in memory refuses includes by default. This text is the program's own, so it asks to follow them.
+anvil_load_options opts = {.size = sizeof opts, .includes = ANVIL_INCLUDES_FOLLOW};
+anvil_document doc = anvil_load_buffer_ex(src, strlen(src), &opts);
 
 anvil_document_iterator it = anvil_document_get_includes(doc);
 anvil_document includeed = NULL;
