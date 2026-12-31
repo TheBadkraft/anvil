@@ -127,7 +127,7 @@ LIB_RELEASE = $(RELEASE_DIR)/libanvil.a
 SO_DEBUG   = $(DEBUG_DIR)/libanvil.so
 SO_RELEASE = $(RELEASE_DIR)/libanvil.so
 
-.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-abi-level check-spec abi-level-refresh check-cxx check-32bit check-tsan check-test-release-fresh check-version
+.PHONY: anvil-dump fuzz-memory-test fuzz-prove check-drift-tables parity-matrix check-writer-script check-writer-gen check-writer-roundtrip check-builder-script check-builder-gen check-builder-roundtrip check-schema-script check-schema-gen check-dump-valgrind check-valgrind-gate check-conformance update-conformance check-walk-corpus anvil-walk check-numeric-fastpath all lib lib-debug lib-release so so-debug so-release clean check-reader-only check-exports check-abi-level check-spec abi-level-refresh check-cxx check-32bit check-tsan check-test-release-fresh check-version check-member-seam
 
 all: lib so
 
@@ -245,6 +245,10 @@ check-tsan:
 # test_release must never link a stale archive (SR-2610-anvl-build-001); scripts/check-test-release-fresh.sh.
 check-test-release-fresh:
 	sh scripts/check-test-release-fresh.sh
+
+# An object's member array is touched only by include/internal/members.h (scripts/check-member-seam.sh).
+check-member-seam:
+	sh scripts/check-member-seam.sh
 
 # The reported version is semver and honors an explicit build number (scripts/check-version.sh).
 check-version:
