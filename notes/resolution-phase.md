@@ -62,6 +62,20 @@ Consumes `stmt->base` (validated by `validate_bases` above) and `identifiers`. A
 
 A cycle (`a : b := { ... }; b : a := { ... };`) is only reachable here at all because `validate_bases` already rejected any cycle involving an anonymous (`OBJECT_BLOCK`) link — both statements in a real cycle must be legal, `ASSIGN`-with-object-value base targets. When the hop cap is exceeded, `merge_inherited_fields` reports `ANVL_ERR_RESOLVER_CYCLE_DETECTED` (4050) — the one Resolver-Errors code that had sat reserved and unused until this piece landed.
 
+## Views of inherited members (BR-2612-anvl-resolve-001 phase 2, not yet used by the loader)
+
+The merge above copies a base's members into every derived object, which is quadratic in time and memory. `src/core/member_view.c` (`include/internal/member_view.h`) answers count, at, find and cursor for a derived object without copying, in the merge's order. Phase 3 puts it in place of the merge; until then only its tests call it.
+
+**Order.** A derived object's members are its own, in parse order, then the base's resolved members that it does not override, in the base's order. So: nearest level first, each level in parse order, an override at the overrider's own position.
+
+**Representation.** Every own member of every added object gets a slot above its base's slots, the first member highest, so index order is descending slot. A view's members are the keys of a crit-bit tree (a path-compressed binary tree) over slots, with a member count in each node. A derived object's tree is its base's tree with the overridden slots erased and its own inserted; only the nodes on the changed paths are copied, so siblings and the base share the rest. Every internal node has two children, so n live members have n - 1 internal nodes.
+
+**Names.** One table per context, keyed hash. The views are built in preorder of the inheritance forest; each name records, at each position where its nearest definition changes, the statement it now means. `find` scans the own members, then binary-searches that list for the view's position.
+
+**Costs** (U: slots along the chain, at most the number of members in the context; the critical bit falls at every step down, so a tree is at most log2 U + 1 deep, never more than 32): count O(1); at O(1) for an own member, else O(log U); find O(own) + O(log N); a whole cursor walk O(count); building a view O(own * log U) time and new nodes (20 bytes each), never O(inherited). Measured: about 230 bytes per object in a chain of 16000, about 520 per object deriving from a base of 32000 members.
+
+**Use.** `anvl_views_new`, `anvl_views_add` for every object with each base before what derives from it (the order of `mg_merge_chain`'s unwinding), `anvl_views_seal` once, `anvl_views_get`. A sealed set is read-only and may be read from any thread. Own members are copied out at `add`. Names must be unique within one own list, which the parser guarantees (3022).
+
 ## Why document processing order doesn't matter
 
 Body-parse only reads its own document's source (see `document-body-parse.md` § *Responsibilities of the body parse*). Under the global-identifier-map design above, this makes `aml-include-namespace-rules.md` § 7's "parse bodies in reverse dependency order" requirement unnecessary under this design, not just unproven — the map is complete before any resolving starts, so no document needs another document's body to already be parsed.

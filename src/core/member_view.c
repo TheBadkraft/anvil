@@ -1,0 +1,406 @@
+/* ********************************************************************** *
+ * Copyright (c) 2026 Quantum Override. All rights reserved.              *
+ * SPDX-License-Identifier: Apache-2.0                                    *
+ * ---------------------------------------------------------------------- *
+ * member_view.c - Views of inherited members                             *
+ * (BR-2612-anvl-resolve-001 phase 2). See internal/member_view.h.        *
+ * ********************************************************************** */
+
+#include "internal/member_view.h"
+#include "internal/keyed_hash.h"
+#include "internal/members.h"
+// ----------------
+#include <stdlib.h>
+#include <string.h>
+
+// The slots of a view's members are the keys of a compressed binary tree (a crit-bit tree) shared along a chain: every
+// internal node has two children, so a walk of n members visits fewer than n nodes. A level's members take the slots
+// above its base's, the first member highest: index order is descending slot. A reference is 0 (empty), a leaf
+// (LEAF | statement number, from 1) or a node number (from 1).
+#define LEAF 0x80000000u
+
+typedef struct {
+   uint32_t child[2]; // the slots with `bit` clear, and set
+   uint32_t count;    // leaves below
+   uint32_t prefix;   // the slot bits above `bit`, the same in every leaf below
+   uint32_t bit;
+} view_node;
+
+// A member name, hashed once: the key is that of statement `named`; `live` is its statement on the path being built.
+typedef struct {
+   uint32_t named, live; // statement numbers, 0 for none
+} view_name;
+
+// The name index. A name's entries, in preorder position, say which statement it means from there on: the nearest
+// definition on the way up from a view is the last entry at or before the view's position.
+typedef struct {
+   uint32_t pos, stmt; // stmt: a statement number, 0 for none
+} view_entry;
+
+typedef struct {
+   uint32_t name;
+   view_entry entry;
+} view_event; // while sealing: the entries in the order made, before they are grouped by name
+
+struct anvl_view_t {
+   const anvl_views_t *set;
+   uint32_t base;       // the id of the base's view, ANVL_VIEW_NONE for none
+   uint32_t first, own; // its own members: set->stmts[first .. first + own)
+   uint32_t root;       // the tree of all its members, own and inherited
+   uint32_t top;        // the first slot above its members
+   uint32_t count;
+   uint32_t pos; // its position in the preorder of the inheritance forest
+};
+
+struct anvl_views_t {
+   anvl_view *views;
+   size_t n, cap;
+   anvl_statement *stmts; // every view's own members, in the order added
+   size_t stmt_n, stmt_cap;
+   uint32_t *slots; // while sealing, by statement number - 1
+   view_node *nodes; // nodes[0] is unused
+   size_t node_n, node_cap;
+   size_t mark; // nodes from this one on belong to the view being built, which may change them in place
+   view_name *names; // open addressing, a power of two of them, at most half full
+   size_t name_cap;
+   uint32_t *name_of, *shadowed; // while sealing, by statement number - 1: its name, and the live one it hid
+   view_entry *entries; // a name's are entries[from[name] .. from[name + 1])
+   uint32_t *from;
+   size_t entry_n;
+   view_event *events; // while sealing
+   size_t event_n;
+   uint32_t visited; // views placed in preorder
+   bool sealed, failed;
+};
+
+// Makes room for `need` items of `size` bytes, ids staying below 2^31. false when it cannot.
+static bool reserve(void **items, size_t *cap, size_t need, size_t size) {
+   if (need <= *cap) {
+      return true;
+   }
+   size_t grown = *cap ? *cap * 2 : 16;
+   grown = grown < need ? need : grown;
+   void *p = need < INT32_MAX ? realloc(*items, grown * size) : NULL;
+   if (!p) {
+      return false;
+   }
+   *items = p;
+   *cap = grown;
+   return true;
+}
+
+// Gives back the room `reserve` took ahead: the set does not grow once sealed.
+static void trim(void **items, size_t *cap, size_t need, size_t size) {
+   void *p = need && need < *cap ? realloc(*items, need * size) : NULL;
+   if (p) {
+      *items = p;
+      *cap = need;
+   }
+}
+
+static bool named(const anvl_statement_t *stmt, const char *name, size_t len) {
+   return Source.slice_length(stmt->name) == len && (len == 0 || memcmp(stmt->name.start, name, len) == 0);
+}
+
+static uint32_t slot_of(const anvl_views_t *set, uint32_t leaf) { return set->slots[(leaf & ~LEAF) - 1]; }
+
+static uint32_t count_of(const anvl_views_t *set, uint32_t ref) {
+   return ref == 0 ? 0 : ref & LEAF ? 1 : set->nodes[ref].count;
+}
+
+static uint32_t above(uint32_t key, uint32_t bit) { return key & ~(bit | (bit - 1)); }
+
+// Stores `node`: in place over `at` when this view made it, else as a new node (0 when out of memory).
+static uint32_t put_node(anvl_views_t *set, uint32_t at, view_node node) {
+   if (at == 0 || at < set->mark) {
+      if (!reserve((void **)&set->nodes, &set->node_cap, set->node_n + 1, sizeof *set->nodes)) {
+         set->failed = true;
+         return 0;
+      }
+      at = (uint32_t)set->node_n++;
+   }
+   set->nodes[at] = node;
+   return at;
+}
+
+// The tree `ref` with the leaf `leaf` at the slot `key`, which it does not hold. The depth is at most 32.
+static uint32_t tree_insert(anvl_views_t *set, uint32_t ref, uint32_t key, uint32_t leaf) {
+   if (ref == 0) {
+      return leaf;
+   }
+   view_node node = ref & LEAF ? (view_node){0} : set->nodes[ref];
+   uint32_t other = ref & LEAF ? slot_of(set, ref) : node.prefix;
+   if (!(ref & LEAF) && above(key, node.bit) == node.prefix) {
+      int side = (key & node.bit) != 0;
+      node.child[side] = tree_insert(set, node.child[side], key, leaf);
+      node.count++;
+      return put_node(set, ref, node);
+   }
+   uint32_t bit = 0x80000000u >> __builtin_clz(key ^ other); // the highest bit they differ in
+   int side = (key & bit) != 0;
+   view_node join = {.count = count_of(set, ref) + 1, .prefix = above(key, bit), .bit = bit};
+   join.child[side] = leaf;
+   join.child[!side] = ref;
+   return put_node(set, 0, join);
+}
+
+// The tree `ref` without the slot `key`, which it holds.
+static uint32_t tree_erase(anvl_views_t *set, uint32_t ref, uint32_t key) {
+   if (ref == 0 || ref & LEAF) {
+      return 0;
+   }
+   view_node node = set->nodes[ref];
+   int side = (key & node.bit) != 0;
+   node.child[side] = tree_erase(set, node.child[side], key);
+   if (node.child[side] == 0) {
+      return node.child[!side]; // a node has two children or does not exist
+   }
+   node.count--;
+   return put_node(set, ref, node);
+}
+
+// Where the `len` bytes at `name` are in the table: their entry, or the empty one they would take.
+static uint32_t name_at(const anvl_views_t *set, const char *name, size_t len) {
+   size_t mask = set->name_cap - 1;
+   size_t at = (size_t)anvl_keyed_hash(name, len) & mask; // keyed: no input can choose the collisions
+   while (set->names[at].named && !named(set->stmts[set->names[at].named - 1], name, len)) {
+      at = (at + 1) & mask;
+   }
+   return (uint32_t)at;
+}
+
+static void note(anvl_views_t *set, uint32_t name, uint32_t stmt) {
+   set->events[set->event_n++] = (view_event){name, {set->visited, stmt}}; // two per member at most
+}
+
+// Groups the events by name, keeping the order they were made in: by position.
+static bool index_names(anvl_views_t *set) {
+   set->from = calloc(set->name_cap + 1, sizeof *set->from);
+   set->entries = malloc((set->event_n + 1) * sizeof *set->entries);
+   if (!set->from || !set->entries) {
+      return false;
+   }
+   for (size_t i = 0; i < set->event_n; i++) {
+      set->from[set->events[i].name]++;
+   }
+   for (size_t name = 1; name <= set->name_cap; name++) {
+      set->from[name] += set->from[name - 1];
+   }
+   for (size_t i = set->event_n; i > 0; i--) {
+      set->entries[--set->from[set->events[i - 1].name]] = set->events[i - 1].entry;
+   }
+   set->entry_n = set->event_n;
+   return true;
+}
+
+// Builds the view `id` over its base, which is built: the names live are those of the base's view.
+static void build(anvl_views_t *set, uint32_t id) {
+   anvl_view *view = &set->views[id];
+   uint32_t below = view->base == ANVL_VIEW_NONE ? 0 : set->views[view->base].top;
+   view->root = view->base == ANVL_VIEW_NONE ? 0 : set->views[view->base].root;
+   view->top = below + view->own;
+   set->mark = set->node_n;
+   view->pos = set->visited++;
+   for (uint32_t i = 0; i < view->own; i++) {
+      uint32_t at = view->first + i;
+      anvl_slice name = set->stmts[at]->name;
+      view_name *entry = &set->names[set->name_of[at] = name_at(set, name.start, Source.slice_length(name))];
+      entry->named = entry->named ? entry->named : at + 1;
+      if (entry->live) { // overridden: the base's member leaves this view
+         view->root = tree_erase(set, view->root, set->slots[entry->live - 1]);
+      }
+      set->shadowed[at] = entry->live;
+      entry->live = at + 1;
+      note(set, set->name_of[at], at + 1);
+      set->slots[at] = view->top - 1 - i;
+      view->root = tree_insert(set, view->root, set->slots[at], LEAF | (at + 1));
+   }
+   view->count = count_of(set, view->root);
+}
+
+// The path leaves the view `id`: its base's names are live again.
+static void leave(anvl_views_t *set, uint32_t id) {
+   const anvl_view *view = &set->views[id];
+   for (uint32_t i = view->own; i > 0; i--) {
+      uint32_t at = view->first + i - 1;
+      set->names[set->name_of[at]].live = set->shadowed[at];
+      note(set, set->name_of[at], set->shadowed[at]); // from the next position on
+   }
+}
+
+// Builds every view in preorder of the inheritance forest, so the live names follow the path.
+static bool build_forest(anvl_views_t *set) {
+   uint32_t n = (uint32_t)set->n;
+   uint32_t *child = malloc((n + 1) * sizeof *child), *sibling = malloc((n + 1) * sizeof *sibling);
+   bool ok = child && sibling;
+   for (uint32_t id = 0; ok && id < n; id++) {
+      child[id] = sibling[id] = ANVL_VIEW_NONE;
+   }
+   for (uint32_t id = n; ok && id > 0; id--) {
+      uint32_t base = set->views[id - 1].base;
+      if (base != ANVL_VIEW_NONE) {
+         sibling[id - 1] = child[base];
+         child[base] = id - 1;
+      }
+   }
+   for (uint32_t root = 0; ok && !set->failed && root < n; root++) {
+      if (set->views[root].base != ANVL_VIEW_NONE) {
+         continue;
+      }
+      for (uint32_t id = root; id != ANVL_VIEW_NONE;) {
+         build(set, id);
+         if (child[id] != ANVL_VIEW_NONE) {
+            id = child[id];
+            continue;
+         }
+         for (leave(set, id); id != root && sibling[id] == ANVL_VIEW_NONE; leave(set, id)) {
+            id = set->views[id].base;
+         }
+         id = id == root ? ANVL_VIEW_NONE : sibling[id];
+      }
+   }
+   free(child);
+   free(sibling);
+   return ok && !set->failed;
+}
+
+anvl_views anvl_views_new(void) { return calloc(1, sizeof(anvl_views_t)); }
+
+void anvl_views_dispose(anvl_views views) {
+   if (views) {
+      free(views->views);
+      free(views->stmts);
+      free(views->slots);
+      free(views->nodes);
+      free(views->names);
+      free(views->entries);
+      free(views->from);
+      free(views);
+   }
+}
+
+uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base) {
+   if (!views || views->sealed || (base != ANVL_VIEW_NONE && base >= views->n)) {
+      return ANVL_VIEW_NONE;
+   }
+   size_t own = obj ? anvl_members_count(obj) : 0;
+   if (!reserve((void **)&views->views, &views->cap, views->n + 1, sizeof *views->views) ||
+       !reserve((void **)&views->stmts, &views->stmt_cap, views->stmt_n + own, sizeof *views->stmts)) {
+      return ANVL_VIEW_NONE;
+   }
+   for (size_t i = 0; i < own; i++) {
+      views->stmts[views->stmt_n + i] = anvl_members_at(obj, i);
+   }
+   views->views[views->n] = (anvl_view){.set = views, .base = base, .first = (uint32_t)views->stmt_n, .own = (uint32_t)own};
+   views->stmt_n += own;
+   return (uint32_t)views->n++;
+}
+
+bool anvl_views_seal(anvl_views views) {
+   if (!views || views->sealed) {
+      return false;
+   }
+   views->sealed = true;
+   size_t members = views->stmt_n + 1;
+   for (views->name_cap = 16; views->name_cap < members * 2;) {
+      views->name_cap *= 2;
+   }
+   views->slots = malloc(members * sizeof *views->slots);
+   views->names = calloc(views->name_cap, sizeof *views->names);
+   views->name_of = malloc(members * sizeof *views->name_of);
+   views->shadowed = malloc(members * sizeof *views->shadowed);
+   views->events = malloc(members * 2 * sizeof *views->events);
+   views->node_n = 1;
+   views->failed = !views->slots || !views->names || !views->name_of || !views->shadowed || !views->events ||
+                   !reserve((void **)&views->nodes, &views->node_cap, 1, sizeof *views->nodes) || !build_forest(views) ||
+                   !index_names(views);
+   free(views->events);
+   views->events = NULL;
+   free(views->slots);
+   views->slots = NULL;
+   trim((void **)&views->views, &views->cap, views->n, sizeof *views->views);
+   trim((void **)&views->stmts, &views->stmt_cap, views->stmt_n, sizeof *views->stmts);
+   trim((void **)&views->nodes, &views->node_cap, views->node_n, sizeof *views->nodes);
+   free(views->name_of);
+   free(views->shadowed);
+   views->name_of = views->shadowed = NULL;
+   return !views->failed;
+}
+
+const anvl_view *anvl_views_get(anvl_views views, uint32_t id) {
+   return views && views->sealed && !views->failed && id < views->n ? &views->views[id] : NULL;
+}
+
+usize anvl_views_bytes(anvl_views views) {
+   return views ? sizeof *views + views->n * sizeof *views->views + views->stmt_n * sizeof *views->stmts +
+                     views->node_n * sizeof *views->nodes + views->name_cap * sizeof *views->names +
+                     (views->name_cap + 1) * sizeof *views->from + views->entry_n * sizeof *views->entries
+                : 0;
+}
+
+usize anvl_view_count(const anvl_view *view) { return view ? view->count : 0; }
+
+anvl_statement anvl_view_at(const anvl_view *view, usize index) {
+   if (!view || index >= view->count) {
+      return NULL;
+   }
+   const anvl_views_t *set = view->set;
+   if (index < view->own) {
+      return set->stmts[view->first + index];
+   }
+   uint32_t ref = view->root;
+   while (!(ref & LEAF)) { // the highest slots first
+      const view_node *node = &set->nodes[ref];
+      uint32_t high = count_of(set, node->child[1]);
+      ref = node->child[index < high];
+      index -= index < high ? 0 : high;
+   }
+   return set->stmts[(ref & ~LEAF) - 1];
+}
+
+anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
+   for (usize i = 0; view && i < view->own; i++) {
+      anvl_statement stmt = view->set->stmts[view->first + i];
+      if (named(stmt, name, len)) {
+         return stmt;
+      }
+   }
+   if (!view) {
+      return NULL;
+   }
+   const anvl_views_t *set = view->set;
+   uint32_t at = name_at(set, name, len);
+   size_t low = set->from[at], high = set->from[at + 1];
+   while (low < high) { // the first entry after the view's position
+      size_t mid = low + (high - low) / 2;
+      if (set->entries[mid].pos <= view->pos) {
+         low = mid + 1;
+      } else {
+         high = mid;
+      }
+   }
+   uint32_t stmt = low > set->from[at] ? set->entries[low - 1].stmt : 0;
+   return stmt ? set->stmts[stmt - 1] : NULL;
+}
+
+anvl_view_cursor anvl_view_walk(const anvl_view *view) {
+   anvl_view_cursor cursor = {.view = view};
+   if (view && view->root) {
+      cursor.stack[cursor.depth++] = view->root;
+   }
+   return cursor;
+}
+
+bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out) {
+   if (cursor->depth == 0) {
+      return false;
+   }
+   const anvl_views_t *set = cursor->view->set;
+   uint32_t ref = cursor->stack[--cursor->depth];
+   while (!(ref & LEAF)) {
+      cursor->stack[cursor->depth++] = set->nodes[ref].child[0];
+      ref = set->nodes[ref].child[1];
+   }
+   *out = set->stmts[(ref & ~LEAF) - 1];
+   return true;
+}
