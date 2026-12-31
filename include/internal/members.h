@@ -82,6 +82,11 @@ static inline void anvl_members_share_body(anvl_value_t *value, const anvl_state
    value->object.statements = stmt->body;
 }
 
+// Appends a member to an object value (inheritance merge).
+static inline void anvl_members_append(anvl_value_t *obj, anvl_statement_t *stmt) {
+   List.append(obj->object.statements, stmt);
+}
+
 // Releases an object value's member list (not the members: the arena owns them).
 static inline void anvl_members_dispose(anvl_value_t *obj) {
    List.dispose(obj->object.statements);

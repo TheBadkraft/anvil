@@ -1106,8 +1106,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
       // OBJECT_BLOCK statement ('ident { ... };') and an ASSIGN statement with an object
       // value ('ident := { ... };') are indistinguishable through anvil_statement_get_value
       // — see notes/public-api.md's OBJECT_BLOCK-traversal entry. Aliases .body, never
-      // copies it — same "alias, don't copy" reasoning already used for inheritance merging
-      // and resolver.c's own own_fields().
+      // copies it — same "alias, don't copy" reasoning already used for inheritance merging.
       (*out_stmt)->value = Source.new_node(src, ANVL_NODE_VALUE, &parser.err_code);
       if (!(*out_stmt)->value) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
