@@ -15,7 +15,10 @@ Which Native changes does each variant's pin lack? (STANDARDS section 10.) Read-
 - `conformance/parity-ledger.txt`: one line per Native change a variant must mirror (the format is in its header). The
   identifying commit is the merge commit on main, so "the pin includes it" is `git merge-base --is-ancestor
   <commit> <pin>`. Every commit must exist in the Native repo (else exit 2).
-- `scripts/parity/variants.conf`: `<name> <port|binding> <path> [<branch>]`. A variant's pin is the `vendor/anvil`
+- `scripts/parity/variants.conf`: `<name> <port|binding> <path> [<branch>] [frozen=<ref>]`. Every shipped repo with a
+  `vendor/anvil` pin is listed (the test states the list; retired variants stay out). `frozen=<ref>` marks a variant
+  frozen at that Native release (STANDARDS 10.8): the matrix says so, and `--strict` asks it only for the entries up to
+  that release. A variant's pin is the `vendor/anvil`
   gitlink committed at the tip of its default branch (`<branch>` if given, else origin's HEAD, `main`, `master`),
   not the working tree or the checked-out branch. `--variant NAME=PATH` overrides a path; `--config` and
   `--ledger` name other files; `--native` names the Native repo (default: the one holding this script).
