@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`test_builder` no longer fails on a slow or loaded machine (BR-2612-anvl-tooling-022; tests only).** B31 (and B21, which failed the same way in a loaded valgrind run) asserted that an emit finishes within an absolute 10 s (B21 also 2 s for 3000 members). Both now compare the process CPU time of emitting 12,500 and 100,000 members in the same run: a linear check costs about 8x as much (8-17x measured), a quadratic one far more (about 200x with a deliberately quadratic lookup), and the limit is 24x with a 10 ms floor on the small side.
+
 ### Changed
 
 - **anvldata.com prepared for Native v0.15.0-rc (TASK-2612-anvl-release-001, BR-2612-anvl-docs-002; site and docs only, not yet published).** The core download, checksums, `version.js`, download page and public changelog move the C library to 0.15.0-rc; anvil.js stays at 0.14.2-rc, .NET and Python at 0.14.1-rc. The site docs describe the release (includes refused for text in memory, error 4207, the include readers and folder reader, specific error codes, stricter schema rules) and say where anvil.js and the bindings lack it, including that anvil.js does not yet skip comments after `:=`. The comment-after-`:=` text held back at the 0.14.2-rc deploy is now released Native behaviour, so nothing is held back. Stale statements fixed in `docs/` and the site: value fragments are now as strict as documents, the writer writes an integral double with `.0`, an include cycle is found however the path is spelled, and the Bindings and ports parity table.
