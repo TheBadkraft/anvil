@@ -969,10 +969,7 @@ static bool ref_scan(const struct anvil_builder_t *b, ref_graph *g, const struct
    while (top > 0) {
       const struct anvil_node_t *n = g->stack[--top];
       if (n->kind == NODE_VARREF) {
-         size_t t = SIZE_MAX; // STUB: a deliberately quadratic lookup, so the B31 growth test has something to fail on
-         for (size_t k = 0; t == SIZE_MAX && k < b->member_count; k++) {
-            t = strcmp(b->members[k]->name, n->text) == 0 ? k : SIZE_MAX;
-         }
+         size_t t = member_by_name(b, n->text);
          size_t fin = t == SIZE_MAX ? SIZE_MAX : ref_final(b, g, t);
          if (fin != SIZE_MAX && !ref_edge(g, fin)) {
             return false;
