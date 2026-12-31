@@ -5,19 +5,17 @@ include $(ANVL)/test/testbit.mk
 
 # Build number: explicit override, else the commit count, else 0 (= unknown); see ../../Makefile.
 BUILD_NUM := $(or $(ANVL_BUILD),$(BUILD_NUM),$(shell git rev-list --count HEAD 2>/dev/null),0)
-# See root Makefile: off by default, always defined (0 or 1).
-WITH_ASL ?= 0
+# The AnvilScript boundary reader is always compiled (FR-2612-anvl-asl-001); WITH_ASL does nothing.
+ifneq ($(origin WITH_ASL),undefined)
+$(warning WITH_ASL no longer does anything: the AnvilScript boundary reader is always compiled)
+endif
 
-# Split out so test_body_asl (always ASL-enabled, regardless of the ambient WITH_ASL) can
-# override just the one define without redefining it twice on the same command line.
-BASE_CFLAGS = -Wall -Wextra -g -std=$(STD) \
+CFLAGS = -Wall -Wextra -g -std=$(STD) \
           -I$(ANVL)/include \
           -I/usr/local/include \
           -I$(TESTBIT)/include \
           -D_POSIX_C_SOURCE=200809L \
           -DANVL_BUILD=$(BUILD_NUM)
-
-CFLAGS = $(BASE_CFLAGS) -DWITH_ASL=$(WITH_ASL)
 
 ANVIL_SRCS = $(ANVL)/src/core/anvil.c \
 			 $(ANVL)/src/core/anvil_flat.c \
@@ -481,13 +479,11 @@ test_body_aml: $(BIN)/test_version $(BIN)/test_body_aml
 		$(BIN)/test_version; \
 	fi
 
-# AnvlScript-only suite: always built with ASL support regardless of the ambient WITH_ASL
-# value, since there's nothing to exercise here otherwise (the '#!asl' guard rejects every
-# fixture in this suite before body-parse even runs -- see test_anvil_native.c's ANV45). Uses
-# BASE_CFLAGS (no WITH_ASL define yet) plus its own, so the macro is only ever defined once.
+# AnvlScript boundary-reader suite: its contexts set the internal allow_script flag, so the
+# fixtures are read (a default load refuses them with 2012 -- see test_asl_gate.c).
 $(BIN)/test_body_asl: test_body_asl.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
 	@mkdir -p $(BIN)
-	$(CC) $(BASE_CFLAGS) -DWITH_ASL=1 $^ -o $@
+	$(CC) $(CFLAGS) $^ -o $@
 
 build_test_body_asl: $(BIN)/test_body_asl
 
@@ -497,13 +493,11 @@ test_body_asl: $(BIN)/test_version $(BIN)/test_body_asl
 		$(BIN)/test_version; \
 	fi
 
-# The real ScriptEngine body/AST parser -- also always ASL-enabled, and the only test target
-# that pulls in src/asl/asl_body_parser.c (not part of the shared $(ANVIL_SRCS), since every
-# other target would fail to compile it under the default WITH_ASL=0 -- see that file's own
-# header comment on why it has no internal #if WITH_ASL guard to fall back on).
+# The real ScriptEngine body/AST parser: the only test target that pulls in src/asl/asl_body_parser.c,
+# which is not part of the core library ($(ANVIL_SRCS)); it is built only for its own tests.
 $(BIN)/test_asl_ast: test_asl_ast.c $(ANVIL_SRCS) $(ANVL)/src/asl/asl_body_parser.c $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
 	@mkdir -p $(BIN)
-	$(CC) $(BASE_CFLAGS) -DWITH_ASL=1 $^ -o $@
+	$(CC) $(CFLAGS) $^ -o $@
 
 build_test_asl_ast: $(BIN)/test_asl_ast
 

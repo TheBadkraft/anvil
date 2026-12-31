@@ -9,7 +9,7 @@
  * ---------------------------------------------------------------------- *
  * First slice only: 'var identifier = integer_literal;' and              *
  * 'return expr;' where expr is a bare identifier or integer literal --  *
- * see include/internal/asl_ast.h. Built with WITH_ASL=1 (see Makefile). *
+ * see include/internal/asl_ast.h. Contexts set allow_script.            *
  * ********************************************************************** */
 
 #include "anvil.h"

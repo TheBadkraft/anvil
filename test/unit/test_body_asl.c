@@ -9,10 +9,9 @@
  * ---------------------------------------------------------------------- *
  * Step 1 scope only: bare function-declaration recognition -- zero       *
  * parameters, a whitespace/comment-only body. See                       *
- * notes/anvilscript-design.md. Built with WITH_ASL=1 (see Makefile) --   *
- * under the default WITH_ASL=0 build this suite wouldn't exercise       *
- * anything (the '#!asl' guard rejects every fixture here before body-   *
- * parse even runs; see test_anvil_native.c's ANV45).                    *
+ * notes/anvilscript-design.md. Each context sets the internal allow_script  *
+ * flag (FR-2612-anvl-asl-001); a default load refuses every fixture here   *
+ * with 2012 at header scan (see test_asl_gate.c, test_anvil_native.c).     *
  * ********************************************************************** */
 
 #include "anvil.h"

@@ -2017,26 +2017,19 @@ static void test_anv65_module_attribute_span_ends_at_the_token(void) {
 }
 
 /* ---------------------------------------------------------------------- *
- * ANV66 — this build's WITH_ASL setting is reported correctly. Default
- * test build is WITH_ASL=0 (see test/unit/Makefile); building this suite
- * with WITH_ASL=1 should flip the expectation accordingly.
+ * ANV66 — the public API reads no AnvilScript, and says so
+ * (FR-2612-anvl-asl-002: the per-load flag is internal).
  * ---------------------------------------------------------------------- */
 static void test_anv66_script_enabled_reports_build_flag(void) {
-#if WITH_ASL
-   TestBit.is_true(anvil_is_script_enabled(), "ANV66: script support reported enabled (WITH_ASL=1)");
-#else
-   TestBit.is_false(anvil_is_script_enabled(),
-                     "ANV66: script support reported disabled (WITH_ASL=0)");
-#endif
+   TestBit.is_false(anvil_is_script_enabled(), "ANV66: script support reported disabled");
 }
 
 /* ---------------------------------------------------------------------- *
  * ANV67 — a '#!asl' document is rejected loudly, at header-scan time,
- * when this build has no AnvlScript support (WITH_ASL=0) — regardless of
+ * when the load may not read AnvilScript (always, through the public API) — regardless of
  * whether the document contains a function declaration at all.
  * ---------------------------------------------------------------------- */
 static void test_anv67_asl_rejected_without_with_asl(void) {
-#if !WITH_ASL
    anvil_document doc = anvil_load(fixture_path("anvil_err_header_asl_not_supported.anvl"));
    TestBit.is_not_null(doc, "ANV67: document handle still returned despite the error");
    if (!doc) {
@@ -2046,9 +2039,6 @@ static void test_anv67_asl_rejected_without_with_asl(void) {
    TestBit.is_equal_int(ANVIL_ERR_HEADER, anvil_get_error(doc),
                         "ANV67: error category is ANVIL_ERR_HEADER");
    anvil_dispose(doc);
-#else
-   TestBit.skip("ANV67: this build has WITH_ASL=1, nothing to reject");
-#endif
 }
 
 /* ---------------------------------------------------------------------- *
@@ -3112,10 +3102,9 @@ static void test_anv103_identical_files_declaring_a_name_collide_like_any_two_fi
 }
 
 /* ---------------------------------------------------------------------- *
- * ANV104-109 (BR-2612-anvl-parser-002) - in a build without AnvilScript (WITH_ASL=0) a file
- * with the .asl extension and no shebang is refused with 2012 like '#!asl'. Only the file's
- * own extension counts, and a shebang takes precedence over it. In a WITH_ASL build nothing
- * is refused.
+ * ANV104-109 (BR-2612-anvl-parser-002) - a load that may not read AnvilScript (every public
+ * load) refuses a file with the .asl extension and no shebang with 2012, like '#!asl'. Only
+ * the file's own extension counts, and a shebang takes precedence over it.
  * ---------------------------------------------------------------------- */
 static const char *const no_subs[] = {NULL};
 // Loads dir/name; returns the first error's code (ANVL_ERR_NONE when the load is clean).
@@ -3141,11 +3130,7 @@ static anvl_err_code asl_ext_load(const char *dir, const char *name, size_t *lin
    return code;
 }
 
-#if WITH_ASL
-#define ASL_EXT_WANT ANVL_ERR_NONE
-#else
 #define ASL_EXT_WANT ANVL_ERR_HEADER_ASL_NOT_SUPPORTED
-#endif
 
 static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
    char dir[600];
@@ -3154,7 +3139,6 @@ static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
    size_t line = 0, col = 0;
    TestBit.is_equal_int(ASL_EXT_WANT, asl_ext_load(dir, "a.asl", &line, &col),
                         "ANV104: a.asl without a shebang is 2012 without AnvilScript, clean with it");
-#if !WITH_ASL
    {
       char path[900], msg[256] = "";
       snprintf(path, sizeof path, "%s/a.asl", dir);
@@ -3182,7 +3166,6 @@ static void test_anv104_shebangless_asl_file_is_refused_without_asl(void) {
    }
    TestBit.is_equal_int(1, (long long)line, "ANV104: reported at line 1");
    TestBit.is_equal_int(1, (long long)col, "ANV104: reported at column 1");
-#endif
    const char *names[] = {"a.asl", NULL};
    cleanup(dir, names, no_subs);
 }
@@ -3194,7 +3177,6 @@ static void test_anv110_the_extension_refusal_is_at_1_1_whatever_leads_the_file(
    put_at(dir, "b.asl", "   ");
    size_t line = 0, col = 0;
    anvl_err_code code = asl_ext_load(dir, "w.asl", &line, &col);
-#if !WITH_ASL
    TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code, "ANV110: whitespace-led is 2012");
    TestBit.is_equal_int(1, (long long)line, "ANV110: whitespace-led at line 1");
    TestBit.is_equal_int(1, (long long)col, "ANV110: whitespace-led at column 1");
@@ -3203,9 +3185,6 @@ static void test_anv110_the_extension_refusal_is_at_1_1_whatever_leads_the_file(
    TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code, "ANV110: blank-only is 2012");
    TestBit.is_equal_int(1, (long long)line, "ANV110: blank-only at line 1");
    TestBit.is_equal_int(1, (long long)col, "ANV110: blank-only at column 1");
-#else
-   TestBit.is_equal_int(ANVL_ERR_NONE, (long long)code, "ANV110: loads with AnvilScript");
-#endif
    const char *names[] = {"w.asl", "b.asl", NULL};
    cleanup(dir, names, no_subs);
 }
@@ -3215,12 +3194,8 @@ static void test_anv105_the_reported_case_is_2012_not_4020(void) {
    TestBit.is_true(make_dir(dir, sizeof dir), "ANV105: dir");
    put_at(dir, "b.asl", "y:=1;x:y:={a:=1;};z@[k]:=$y;");
    anvl_err_code code = asl_ext_load(dir, "b.asl", NULL, NULL);
-#if !WITH_ASL
    TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code,
                         "ANV105: refused with 2012 before the resolver speaks");
-#else
-   TestBit.is_true(code != ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, "ANV105: never 2012 with AnvilScript");
-#endif
    const char *names[] = {"b.asl", NULL};
    cleanup(dir, names, no_subs);
 }
@@ -3269,12 +3244,8 @@ static void test_anv109_an_included_asl_file_is_refused_too(void) {
    put_at(dir, "root.anvl", "include \"inc.asl\";\nr := 1;\n");
    put_at(dir, "inc.asl", "i := 1;\n");
    anvl_err_code code = asl_ext_load(dir, "root.anvl", NULL, NULL);
-#if !WITH_ASL
    TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, (long long)code,
                         "ANV109: the included shebang-less .asl is 2012");
-#else
-   TestBit.is_equal_int(ANVL_ERR_NONE, (long long)code, "ANV109: loads with AnvilScript");
-#endif
    const char *names[] = {"root.anvl", "inc.asl", NULL};
    cleanup(dir, names, no_subs);
 }

@@ -5,7 +5,7 @@
  * tsan_load_stress.c - concurrent load/read/dispose stress, for TSan     *
  * ---------------------------------------------------------------------- *
  * N threads each load a document, read it and dispose it, repeatedly,    *
- * through the public flat API only. Built with -fsanitize=thread by      *
+ * through the public flat API (the asl mode alone uses the internal pipeline). Built with -fsanitize=thread by      *
  * `make check-tsan`; any data race in anvil (or a global it calls) is    *
  * reported by the sanitizer. BR-2610-anvl-registry-001.                  *
  *                                                                        *
@@ -34,6 +34,9 @@
  *                                BR-2612-anvl-core-001                   *
  * ********************************************************************** */
 #include "anvil_flat.h"
+#include "internal/module.h"
+#include "internal/source.h"
+#include "internal/source_registry.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -146,6 +149,32 @@ static bool read_back(anvil_document doc, const char *name, long long want) {
    return n.is_integral && n.as_int64 == want;
 }
 
+// The pipeline of a buffer load (anvil_flat.c load_common, without includes), with the per-load allow_script flag set.
+static bool load_script(const char *text) {
+   anvl_err_code err = ANVL_ERR_NONE;
+   module_context ctx = NULL;
+   module_document doc = NULL;
+   if (ANVL_RES_OK != mod_ctx_initialize(NULL, &ctx, &err) || !ctx) {
+      return false;
+   }
+   if (ANVL_RES_OK != doc_initialize(&doc, &err) || !doc) {
+      mod_ctx_dispose(ctx);
+      return false;
+   }
+   if (ANVL_RES_OK != doc_load_source(doc, ANVL_SOURCE_FROM_BUFFER, text, strlen(text), &err) ||
+       ANVL_RES_OK != mod_ctx_register_doc(ctx, doc, "<buffer>", &err)) {
+      doc_dispose(doc);
+      mod_ctx_dispose(ctx);
+      return false;
+   }
+   ctx->allow_script = true;
+   bool ok = ANVL_RES_OK == doc_scan_header(doc, &err) &&
+             ANVL_RES_OK == mod_ctx_create_arena(ctx, mod_ctx_arena_size_hint(strlen(text)), &err) &&
+             ANVL_RES_OK == doc_parse_body(doc, &err);
+   mod_ctx_dispose(ctx);
+   return ok;
+}
+
 static void *worker(void *arg) {
    int id = (int)(long)arg;
    char text[128];
@@ -216,15 +245,11 @@ static void *worker(void *arg) {
          if (d) {
             anvil_dispose(d);
          }
-      } else if (strcmp(g_mode, "asl") == 0) { // only run when built with WITH_ASL=1
+      } else if (strcmp(g_mode, "asl") == 0) { // no public load reads AnvilScript: the internal flag is set
          snprintf(text, sizeof(text),
                   "#!asl\nf%d_r%d (a, b = %d) => { var x = a + b * 2; return x; };\n", id, r, r);
-         anvil_document d = anvil_load_buffer(text, strlen(text));
-         if (!d || anvil_has_errors(d)) {
+         if (!load_script(text)) {
             fail("asl function load failed", id, r);
-         }
-         if (d) {
-            anvil_dispose(d);
          }
       } else if (strcmp(g_mode, "cycle") == 0) {
          if (!include_cycle_error("self.anvl")) {

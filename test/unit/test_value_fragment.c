@@ -458,10 +458,8 @@ static void test_vf18_keyword_glued_to_bracket_rejected(void) {
 }
 
 static void test_vf19_asl_shebang_rejected_as_in_a_document(void) {
-#if !WITH_ASL
    EXPECT_FRAG("#!asl\n[1]", ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, 2, 1);
    EXPECT_FRAG("#!asl\n1 /*", ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, 2, 1);
-#endif
 }
 
 static void test_vf20_invalid_shebang_rejected_as_in_a_document(void) {
@@ -498,9 +496,7 @@ static void test_vf22_shebang_errors_are_category_header(void) {
    EXPECT_FRAG_CATEGORY("#!am", ANVIL_ERR_HEADER);
    EXPECT_FRAG_CATEGORY("#!aml\n#!aml\n1", ANVIL_ERR_HEADER);
    EXPECT_FRAG_CATEGORY("/*c*/ #!aml\n1", ANVIL_ERR_HEADER);
-#if !WITH_ASL
    EXPECT_FRAG_CATEGORY("#!asl\n[1]", ANVIL_ERR_HEADER);
-#endif
 }
 
 static void test_vf23_other_fragment_errors_stay_category_syntax(void) {
