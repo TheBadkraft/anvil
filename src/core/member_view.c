@@ -57,7 +57,7 @@ struct anvl_views_t {
    size_t n, cap;
    anvl_statement *stmts; // every view's own members, in the order added
    size_t stmt_n, stmt_cap;
-   uint32_t *slots; // by statement number - 1
+   uint32_t *slots; // while sealing, by statement number - 1
    view_node *nodes; // nodes[0] is unused
    size_t node_n, node_cap;
    size_t mark; // nodes from this one on belong to the view being built, which may change them in place
@@ -87,6 +87,19 @@ static bool reserve(void **items, size_t *cap, size_t need, size_t size) {
    *items = p;
    *cap = grown;
    return true;
+}
+
+// Gives back the room `reserve` took ahead: the set does not grow once sealed.
+static void trim(void **items, size_t *cap, size_t need, size_t size) {
+   void *p = need && need < *cap ? realloc(*items, need * size) : NULL;
+   if (p) {
+      *items = p;
+      *cap = need;
+   }
+}
+
+static bool named(const anvl_statement_t *stmt, const char *name, size_t len) {
+   return Source.slice_length(stmt->name) == len && (len == 0 || memcmp(stmt->name.start, name, len) == 0);
 }
 
 static uint32_t slot_of(const anvl_views_t *set, uint32_t leaf) { return set->slots[(leaf & ~LEAF) - 1]; }
@@ -150,11 +163,7 @@ static uint32_t tree_erase(anvl_views_t *set, uint32_t ref, uint32_t key) {
 static uint32_t name_at(const anvl_views_t *set, const char *name, size_t len) {
    size_t mask = set->name_cap - 1;
    size_t at = (size_t)anvl_keyed_hash(name, len) & mask; // keyed: no input can choose the collisions
-   while (set->names[at].named) {
-      anvl_slice held = set->stmts[set->names[at].named - 1]->name;
-      if (Source.slice_length(held) == len && (len == 0 || memcmp(held.start, name, len) == 0)) {
-         break;
-      }
+   while (set->names[at].named && !named(set->stmts[set->names[at].named - 1], name, len)) {
       at = (at + 1) & mask;
    }
    return (uint32_t)at;
@@ -307,6 +316,11 @@ bool anvl_views_seal(anvl_views views) {
                    !index_names(views);
    free(views->events);
    views->events = NULL;
+   free(views->slots);
+   views->slots = NULL;
+   trim((void **)&views->views, &views->cap, views->n, sizeof *views->views);
+   trim((void **)&views->stmts, &views->stmt_cap, views->stmt_n, sizeof *views->stmts);
+   trim((void **)&views->nodes, &views->node_cap, views->node_n, sizeof *views->nodes);
    free(views->name_of);
    free(views->shadowed);
    views->name_of = views->shadowed = NULL;
@@ -318,7 +332,7 @@ const anvl_view *anvl_views_get(anvl_views views, uint32_t id) {
 }
 
 usize anvl_views_bytes(anvl_views views) {
-   return views ? sizeof *views + views->n * sizeof *views->views + views->stmt_n * (sizeof *views->stmts + sizeof *views->slots) +
+   return views ? sizeof *views + views->n * sizeof *views->views + views->stmt_n * sizeof *views->stmts +
                      views->node_n * sizeof *views->nodes + views->name_cap * sizeof *views->names +
                      (views->name_cap + 1) * sizeof *views->from + views->entry_n * sizeof *views->entries
                 : 0;
@@ -347,7 +361,7 @@ anvl_statement anvl_view_at(const anvl_view *view, usize index) {
 anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
    for (usize i = 0; view && i < view->own; i++) {
       anvl_statement stmt = view->set->stmts[view->first + i];
-      if (stmt && stmt->name.start && Source.slice_length(stmt->name) == len && (len == 0 || memcmp(stmt->name.start, name, len) == 0)) {
+      if (named(stmt, name, len)) {
          return stmt;
       }
    }
