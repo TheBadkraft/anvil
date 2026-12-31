@@ -1,0 +1,21 @@
+#!aml
+// rivet widget set anvil parity-grid --from scripts/parity/widgets/parity-grid.anvl   (after the first push)
+widget := {
+   kind := grid;
+   title := "ANVL variants: version and parity";
+   dataset := parity;
+   rows := variants;
+   label := name;
+   columns := [
+      { field := kind; label := Kind; },
+      { field := version; label := Version; },
+      { field := pin; label := Pin; format := code; },
+      { field := behind; label := Behind; align := right; },
+      { field := state; label := State; }
+   ];
+   color_by := behind;
+   thresholds := [ [0, green], [1, amber], [6, red] ];
+   colors := { frozen := grey; };
+   sort := { field := behind; order := desc; };
+   place := project;
+};

@@ -15,8 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **ANVL's parity grid in Rivet (FR-2612-anvl-007).** `parity-matrix.py --anvl summary|detail` writes the `variants` and `changes` datasets in ANVL, `scripts/parity/push-rivet.sh` pushes them (`--dry-run` prints them), and `scripts/parity/widgets/` defines the two widgets. See `scripts/parity/README.md`.
+
 ### Changed
 
+- **The parity matrix lists the pure .NET port and marks frozen variants (TASK-2612-anvl-tooling-001).** anvil.net was missing from `scripts/parity/variants.conf`. anvl-java-binding and anvl-net-binding are marked frozen at v0.14.1-rc (`frozen=<ref>`): the matrix shows it, and `--strict` asks them only for entries up to that release.
 - **anvldata.com prepared for Native v0.15.0-rc (TASK-2612-anvl-release-001, BR-2612-anvl-docs-002; site and docs only, published 2026-12-31).** The core download, checksums, `version.js`, download page and public changelog move the C library to 0.15.0-rc; anvil.js stays at 0.14.2-rc, .NET and Python at 0.14.1-rc. The site docs describe the release (includes refused for text in memory, error 4207, the include readers and folder reader, specific error codes, stricter schema rules) and say where anvil.js and the bindings lack it, including that anvil.js does not yet skip comments after `:=`. The comment-after-`:=` text held back at the 0.14.2-rc deploy is now released Native behaviour, so nothing is held back. Stale statements fixed in `docs/` and the site: value fragments are now as strict as documents, the writer writes an integral double with `.0`, an include cycle is found however the path is spelled, and the Bindings and ports parity table.
 
 ### Fixed
