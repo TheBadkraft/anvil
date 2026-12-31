@@ -263,6 +263,54 @@ static void test_ag10_no_library_source_depends_on_with_asl(void) {
    TestBit.is_equal_int(0, system(cmd), "AG10: every library source preprocesses the same with and without WITH_ASL");
 }
 
+/* Shell helpers for the Makefile tests. `mk` runs make free of the outer make's flags and of any WITH_ASL in the
+ * environment; a dry run (-n -B) prints every recipe without running one. */
+#define MK_PRELUDE                                                                                                    \
+   "mk() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES -u WITH_ASL make --no-print-directory \"$@\" " \
+   "2>&1; }; "                                                                                                         \
+   "warn='WITH_ASL no longer does anything'; "
+/* $out holds a run that was given WITH_ASL, $base one that was not: one warning line, and otherwise the same. */
+#define MK_SAME_BUT_ONE_WARNING(what)                                                                                 \
+   "n=$(printf '%s\\n' \"$out\" | grep -c \"$warn\"); "                                                              \
+   "[ $rc -eq 0 ] || { echo \"" what ": make failed\" >&2; exit 1; }; "                                              \
+   "[ \"$n\" = 1 ] || { echo \"" what ": $n warning lines\" >&2; exit 1; }; "                                       \
+   "[ \"$(printf '%s\\n' \"$out\" | grep -v \"$warn\")\" = \"$base\" ] || "                                         \
+   "{ echo \"" what ": the recipes differ\" >&2; exit 1; }; "
+
+/* AG11 - WITH_ASL on the make command line (downstream builds may pass it) warns once and changes nothing. */
+static void test_ag11_with_asl_on_the_make_line_warns_and_changes_nothing(void) {
+   static const char cmd[] =
+       MK_PRELUDE "cd ../.. || exit 1; base=$(mk -n -B so-release) || exit 1; "
+       "for v in 0 1; do out=$(mk -n -B so-release WITH_ASL=$v); rc=$?; " MK_SAME_BUT_ONE_WARNING("command line") "done";
+   TestBit.is_equal_int(0, system(cmd), "AG11: WITH_ASL=0 and =1 are accepted with one warning");
+}
+
+/* AG12 - the same for WITH_ASL in the environment. */
+static void test_ag12_with_asl_in_the_environment_warns_and_changes_nothing(void) {
+   static const char cmd[] =
+       MK_PRELUDE "cd ../.. || exit 1; base=$(mk -n -B so-release) || exit 1; "
+       "out=$(env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES WITH_ASL=1 "
+       "make --no-print-directory -n -B so-release 2>&1); rc=$?; " MK_SAME_BUT_ONE_WARNING("environment");
+   TestBit.is_equal_int(0, system(cmd), "AG12: WITH_ASL=1 in the environment is accepted with one warning");
+}
+
+/* AG13 - the unit-test Makefile accepts it the same way. */
+static void test_ag13_with_asl_on_the_unit_make_line_warns(void) {
+   static const char cmd[] =
+       MK_PRELUDE "base=$(mk -n clean) || exit 1; out=$(mk -n clean WITH_ASL=1); rc=$?; "
+       MK_SAME_BUT_ONE_WARNING("test/unit");
+   TestBit.is_equal_int(0, system(cmd), "AG13: WITH_ASL=1 is accepted with one warning");
+}
+
+/* AG14 - the plain library build passes no WITH_ASL define and does not compile the engine's body parser. */
+static void test_ag14_the_library_build_has_no_switch_and_no_body_parser(void) {
+   static const char cmd[] =
+       MK_PRELUDE "cd ../.. || exit 1; base=$(mk -n -B so-release) || exit 1; "
+       "! printf '%s\\n' \"$base\" | grep -q 'WITH_ASL\\|asl_body_parser' && "
+       "printf '%s\\n' \"$base\" | grep -q 'src/core/asl_parser.c'";
+   TestBit.is_equal_int(0, system(cmd), "AG14: no -DWITH_ASL, no body parser, the boundary reader is compiled");
+}
+
 int main(void) {
    TestBit.run_ex("AG01_default_load_refuses_shebang_asl", NULL, test_ag01_default_load_refuses_shebang_asl, th);
    TestBit.run_ex("AG02_flag_set_reads_shebang_asl", NULL, test_ag02_flag_set_reads_shebang_asl, th);
@@ -276,5 +324,9 @@ int main(void) {
    TestBit.run_ex("AG08_flag_set_reads_a_shebang_asl_fragment", NULL, test_ag08_flag_set_reads_a_shebang_asl_fragment, th);
    TestBit.run_ex("AG09_flag_set_reads_a_shebangless_asl_file", NULL, test_ag09_flag_set_reads_a_shebangless_asl_file, th);
    TestBit.run_ex("AG10_no_library_source_depends_on_with_asl", NULL, test_ag10_no_library_source_depends_on_with_asl, th);
+   TestBit.run_ex("AG11_with_asl_on_the_make_line_warns_and_changes_nothing", NULL, test_ag11_with_asl_on_the_make_line_warns_and_changes_nothing, th);
+   TestBit.run_ex("AG12_with_asl_in_the_environment_warns_and_changes_nothing", NULL, test_ag12_with_asl_in_the_environment_warns_and_changes_nothing, th);
+   TestBit.run_ex("AG13_with_asl_on_the_unit_make_line_warns", NULL, test_ag13_with_asl_on_the_unit_make_line_warns, th);
+   TestBit.run_ex("AG14_the_library_build_has_no_switch_and_no_body_parser", NULL, test_ag14_the_library_build_has_no_switch_and_no_body_parser, th);
    return TestBit.report();
 }
