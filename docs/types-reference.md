@@ -10,6 +10,9 @@ and the schema behavior that depends on it (nested shapes, `nullable`, `integer`
 diagnostics, introspection). The schema side is introduced, with a worked example, in
 [`schema/README.md`](schema/README.md).
 
+**This page describes the C library, v0.15.0-rc.** anvil.js and the .NET and Python downloads are behind it and do
+not have everything here; see §13 of the language reference.
+
 ## What this is
 
 Anvil's native type system is opt-in, strong typing layered on top of AML's own default — a weak,
