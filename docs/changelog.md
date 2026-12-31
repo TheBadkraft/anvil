@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Timing tests no longer depend on the speed of the machine (BR-2612-anvl-005; tests only, no library change).** `test_hash_flood` HF05 and HF07 looked up absent names and compared them with lookups of one present name, which do 65 times less work, so only a fixed 0.4 s allowance let them pass and valgrind used it up; they now compare the same lookups at the head of a run of 500 names and of 30000. `test_error_codes` `P8_detection_is_linear` asserted 20 s of wall-clock time; it now compares the process CPU time of loading 12500 and 100000 statements.
 - **Tests build and run in a fresh clone or worktree (BR-2612-anvl-tooling-021; test build rules only, no library change).** `test_release` (and so `make check-test-release-fresh`) now creates `test/unit/bin` itself. The test Makefiles share `test/testbit.mk`: testbit is taken from `TESTBIT` (make variable or environment variable), else from the checkout beside this one, else from the one beside the main checkout, so a worktree finds it with nothing set. A missing testbit is reported by name instead of "No rule to make target", and the release gate shows why its build failed. A relative `TESTBIT` is taken from the test directory.
 
 ---

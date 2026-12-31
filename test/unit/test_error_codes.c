@@ -643,10 +643,61 @@ static char *p8_chain_text(size_t n, bool ring, bool ladder, size_t *len) {
    return t;
 }
 
-static double p8_seconds_since(const struct timespec *t0) {
-   struct timespec t1;
-   clock_gettime(CLOCK_MONOTONIC, &t1);
-   return (double)(t1.tv_sec - t0->tv_sec) + (double)(t1.tv_nsec - t0->tv_nsec) / 1e9;
+// P8_GROWTH_BIG is 8x P8_GROWTH_SMALL: a linear load costs about 8x as much (a little more once the graph leaves the
+// caches), a quadratic cycle check about 64x. No bound is absolute, so a slow machine, load or valgrind moves both sides
+// alike.
+#define P8_GROWTH_SMALL 12500
+#define P8_GROWTH_BIG 100000
+
+// Process CPU time of one load of the text: neither other load on the machine nor waiting counts. The document is left
+// in *doc for the caller, who disposes it.
+static double p8_load_cpu_seconds(const char *text, size_t len, anvil_document *doc) {
+   struct timespec t0, t1;
+   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t0);
+   *doc = anvil_load_buffer(text, len);
+   clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t1);
+   return (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+}
+
+// Loads both texts, fails `msg` unless the big one costs less than 24x the small one, and returns a document of the big
+// one for the caller's checks.
+static anvil_document p8_expect_linear_load(const char *small_text, size_t small_len, const char *big_text, size_t big_len,
+                                            const char *msg) {
+   double small = 1e9, big = 1e9;
+   for (int r = 0; r < 3; r++) {
+      anvil_document d = NULL;
+      double t = p8_load_cpu_seconds(small_text, small_len, &d);
+      small = t < small ? t : small;
+      anvil_dispose(d);
+   }
+   double limit = 24.0 * (small > 0.01 ? small : 0.01); // the floor keeps a few milliseconds of noise out
+   anvil_document doc = NULL;
+   // the best of up to three, repeated only while over the limit; far over it is not noise
+   for (int r = 0; r < 3 && big >= limit; r++) {
+      anvil_dispose(doc);
+      double t = p8_load_cpu_seconds(big_text, big_len, &doc);
+      big = t < big ? t : big;
+      if (t > 4.0 * limit) {
+         break;
+      }
+   }
+   fprintf(stderr, "[growth] %s: %.3f s -> %.3f s (%.1fx, limit %.3f s)\n", msg, small, big,
+           big / (small > 0 ? small : 1e-9), limit);
+   TestBit.is_true(big < limit, msg);
+   return doc;
+}
+
+// n top-level statements, one container with n references to one object. The caller frees the text.
+static char *p8_hub_text(size_t n, size_t *len) {
+   size_t cap = n * 24 + 128, at = 0;
+   char *t = malloc(cap);
+   at += (size_t)snprintf(t + at, cap - at, "t := { v := 1; };\nhub := {\n");
+   for (size_t i = 0; i < n; i++) {
+      at += (size_t)snprintf(t + at, cap - at, "f%zu := $t;\n", i);
+   }
+   at += (size_t)snprintf(t + at, cap - at, "};\n");
+   *len = at;
+   return t;
 }
 
 static void test_p8_detection_is_linear(void) {
@@ -654,12 +705,12 @@ static void test_p8_detection_is_linear(void) {
       {"chain", false, false}, {"ring", true, false}, {"ladder", false, true}, {"ladder ring", true, true},
    };
    for (size_t k = 0; k < 4; k++) {
-      size_t len = 0;
-      char *text = p8_chain_text(100000, shapes[k].ring, shapes[k].ladder, &len);
-      struct timespec t0;
-      clock_gettime(CLOCK_MONOTONIC, &t0);
-      anvil_document doc = anvil_load_buffer(text, len);
+      size_t len = 0, small_len = 0;
+      char *small = p8_chain_text(P8_GROWTH_SMALL, shapes[k].ring, shapes[k].ladder, &small_len);
+      char *text = p8_chain_text(P8_GROWTH_BIG, shapes[k].ring, shapes[k].ladder, &len);
       char label[96];
+      snprintf(label, sizeof label, "P8.scale: the %s check grows linearly", shapes[k].name);
+      anvil_document doc = p8_expect_linear_load(small, small_len, text, len, label);
       snprintf(label, sizeof label, "P8.scale: a 100000-statement %s %s", shapes[k].name, shapes[k].ring ? "is refused" : "loads");
       TestBit.is_true(doc && anvil_has_errors(doc) == shapes[k].ring, label);
       if (doc && shapes[k].ring) {
@@ -667,26 +718,19 @@ static void test_p8_detection_is_linear(void) {
          TestBit.is_equal_int(1, (long long)anvil_error_get_line(e), "P8.scale: the ring is reported at the first reference");
          TestBit.is_equal_int(9, (long long)anvil_error_get_column(e), "P8.scale: ... column 9");
       }
-      snprintf(label, sizeof label, "P8.scale: the %s is done in well under 20 s", shapes[k].name);
-      TestBit.is_true(p8_seconds_since(&t0) < 20.0, label);
       anvil_dispose(doc);
+      free(small);
       free(text);
    }
    // one container with 100000 references to one object
-   size_t cap = 100000 * 24 + 128, at = 0;
-   char *t = malloc(cap);
-   at += (size_t)snprintf(t + at, cap - at, "t := { v := 1; };\nhub := {\n");
-   for (size_t i = 0; i < 100000; i++) {
-      at += (size_t)snprintf(t + at, cap - at, "f%zu := $t;\n", i);
-   }
-   at += (size_t)snprintf(t + at, cap - at, "};\n");
-   struct timespec t0;
-   clock_gettime(CLOCK_MONOTONIC, &t0);
-   anvil_document doc = anvil_load_buffer(t, at);
+   size_t len = 0, small_len = 0;
+   char *small = p8_hub_text(P8_GROWTH_SMALL, &small_len);
+   char *text = p8_hub_text(P8_GROWTH_BIG, &len);
+   anvil_document doc = p8_expect_linear_load(small, small_len, text, len, "P8.scale: the hub check grows linearly");
    TestBit.is_true(doc && !anvil_has_errors(doc), "P8.scale: a hub of 100000 references to one object loads");
-   TestBit.is_true(p8_seconds_since(&t0) < 20.0, "P8.scale: the hub is done in well under 20 s");
    anvil_dispose(doc);
-   free(t);
+   free(small);
+   free(text);
 }
 
 /* BR-2611-anvl-resolver-002 (F1): a base field is inherited by many statements; the pass must walk its subtree once, not
