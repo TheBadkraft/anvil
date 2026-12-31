@@ -272,7 +272,8 @@ static void test_lk10_linear_derivations(void) { expect_linear_load(true); }
 
 /* ---------------------------------------------------------------------- *
  * Allocation failure in Resolution: every allocation mod_resolve_context makes is failed in turn (the calls are wrapped
- * at link time). A load then fails with the memory error, or is the load an unfailed one gives.
+ * at link time). A load then fails with the memory error, or is the load an unfailed one gives: the same error, the same
+ * document.
  * ---------------------------------------------------------------------- */
 extern void *__real_malloc(size_t);
 extern void *__real_calloc(size_t, size_t);
@@ -347,12 +348,12 @@ static digest digest_load(const char *src, const anvil_load_options *opts, anvl_
    return d;
 }
 
-static void fail_each_allocation(const char *src, uint64_t budget, const char *what) {
+static void fail_each_allocation(const char *src, uint64_t budget, anvl_err_code want, const char *what) {
    anvil_load_options opts = {.size = sizeof opts, .max_expanded_nodes = budget};
    anvl_err_code code = ANVL_ERR_NONE;
    alloc_fail = -1;
    digest whole = digest_load(src, &opts, &code);
-   TestBit.is_equal_int(ANVL_ERR_NONE, code, "the unfailed load is clean");
+   TestBit.is_equal_int(want, code, "the unfailed load");
    long points = 0, refused = 0, wrong = 0, first_wrong = -1;
    for (bool reached = true; reached; points++) {
       alloc_fail = points;
@@ -361,7 +362,7 @@ static void fail_each_allocation(const char *src, uint64_t budget, const char *w
       reached = alloc_seen > points;
       if (code == ANVL_ERR_MEMORY_ALLOC_FAILED) {
          refused++;
-      } else if (code != ANVL_ERR_NONE || got.hash != whole.hash) {
+      } else if (code != want || got.hash != whole.hash) {
          wrong++;
          first_wrong = first_wrong < 0 ? points : first_wrong;
       }
@@ -389,14 +390,32 @@ static char *injection_doc(int n) {
 
 static void injected(int n, const char *what) {
    char *t = injection_doc(n);
-   fail_each_allocation(t, 0, what);
-   fail_each_allocation(t, UINT64_MAX / 2, what);
+   fail_each_allocation(t, 0, ANVL_ERR_NONE, what);
+   fail_each_allocation(t, UINT64_MAX / 2, ANVL_ERR_NONE, what);
    free(t);
 }
 
 static void test_lk11_alloc_failure_small_views(void) { injected(8, "no load is wrong, small views"); }
 static void test_lk12_alloc_failure_large_views(void) { injected(60, "no load is wrong, large views"); }
 static void test_lk13_alloc_failure_many_names(void) { injected(400, "no load is wrong, many names"); }
+
+// A failed document shows what was linked before the cycle: under a failed allocation it shows exactly that, or the load
+// reports memory. Sealing large views allocates after the cycle was found.
+static void after_cycle(int n, const char *what) {
+   char *t = injection_doc(n);
+   const char *cycle = "ca : cb := { y := 1; };\ncb : ca := { z := 1; };\n";
+   char *src = malloc(strlen(t) + strlen(cycle) + 1);
+   strcpy(src, t);
+   strcat(src, cycle);
+   fail_each_allocation(src, 0, ANVL_ERR_RESOLVER_CYCLE_DETECTED, what);
+   free(src);
+   free(t);
+}
+
+static void test_lk14_alloc_failure_after_inheritance_cycle(void) {
+   after_cycle(8, "no failed load is wrong, small views");
+   after_cycle(60, "no failed load is wrong, large views");
+}
 
 int main(void) {
    TestBit.run_ex("LK01_no_copies", NULL, test_lk01_no_copies, th);
@@ -412,5 +431,6 @@ int main(void) {
    TestBit.run_ex("LK11_alloc_failure_small_views", NULL, test_lk11_alloc_failure_small_views, th);
    TestBit.run_ex("LK12_alloc_failure_large_views", NULL, test_lk12_alloc_failure_large_views, th);
    TestBit.run_ex("LK13_alloc_failure_many_names", NULL, test_lk13_alloc_failure_many_names, th);
+   TestBit.run_ex("LK14_alloc_failure_after_inheritance_cycle", NULL, test_lk14_alloc_failure_after_inheritance_cycle, th);
    return TestBit.report();
 }
