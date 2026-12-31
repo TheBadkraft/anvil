@@ -32,8 +32,31 @@ class LimitError(Exception):
     pass
 
 
+# a bare word (spec/grammar/anvl.ebnf bare-word) that reads back as the same text
+BARE_WORD = re.compile(r"[A-Za-z0-9_./][A-Za-z0-9_.\-/:$]*")
+RESERVED = ("true", "false", "null", "include", "import", "vars")
+NUMBER_LIKE = re.compile(r"\d+(\.\d*)?([eE][+-]?\d*)?")  # numbers, and the malformed ones the reader refuses
+ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+RELEASE_HEADING = re.compile(r"^## \[v?(\d+\.\d+\.\d+[^\]\s]*)\]", re.M)
+
+
 def anvl_value(v):
-    return ""
+    """A scalar in ANVL: a bare literal where it reads back as the same text, else a quoted string."""
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if BARE_WORD.fullmatch(v) and v not in RESERVED and not v.startswith("//") and not NUMBER_LIKE.fullmatch(v):
+        return v
+    return '"%s"' % "".join(ESCAPES.get(c, c) for c in v)
+
+
+def released_version(repo, rev, path):
+    """The newest release cut in the changelog `path` at `rev` (without its "v"), or None when there is none."""
+    found = RELEASE_HEADING.search(git(repo, "show", "%s:%s" % (rev, path)) or "")
+    return found.group(1) if found else None
 
 
 def field_name(name):
@@ -41,11 +64,26 @@ def field_name(name):
 
 
 def render_list(name, records):
-    return ""
+    """A Rivet dataset: one named list of flat records; an empty one is `name := null;`."""
+    if not records:
+        return "#!aml\n%s := null;\n" % name
+    rows = ["   { %s }" % " ".join("%s := %s;" % (k, anvl_value(v)) for k, v in r.items()) for r in records]
+    return "#!aml\n%s := [\n%s\n];\n" % (name, ",\n".join(rows))
+
+
+def summary_record(name, kind, version, sha, behind, frozen):
+    # `state` repeats `frozen` as a word: a widget cannot colour by a boolean (`true` is not a key)
+    return {"name": name, "kind": kind, "repo": "anvil" if kind == "core" else name, "version": version,
+            "pin": sha[:7] if sha else None, "behind": behind, "frozen": frozen, "state": "frozen" if frozen else "active"}
 
 
 def render_summary_anvl(matrix):
-    return ""
+    """The `variants` dataset: Native first, then one record per variant."""
+    n = matrix["native"]
+    records = [summary_record("Native", "core", n["version"], n["head"], 0, False)]
+    records += [summary_record(v["name"], v["kind"], v["version"], v["pin"]["sha"], v["missing"], bool(v["frozen"]))
+                for v in matrix["variants"]]
+    return render_list("variants", records)
 
 
 def render_detail_anvl(matrix):
@@ -201,16 +239,18 @@ def compute_matrix(native, entries, variants):
             else:
                 info["sha"] = full
                 info["describe"] = git(native, "describe", "--tags", "--always", full) or ""
+        version = released_version(v.path, "refs/heads/%s" % pin.ref, "CHANGELOG.md") if pin.ref else None
         states = []
         for r in rows:
             if info["status"] != "ok" or not r["known"]:
                 states.append("unknown")
             else:
                 states.append("mirrored" if is_ancestor(native, r["commit"], info["sha"]) else "missing")
-        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "frozen": v.frozen, "version": None,
+        out.append({"name": v.name, "kind": v.kind, "path": v.path, "branch": v.branch, "frozen": v.frozen, "version": version,
                     "pin": info, "states": states,
                     "missing": None if info["status"] != "ok" else states.count("missing")})
-    return {"native": {"path": native, "head": head, "describe": git(native, "describe", "--tags", "--always", "HEAD") or ""},
+    return {"native": {"path": native, "head": head, "describe": git(native, "describe", "--tags", "--always", "HEAD") or "",
+                       "version": released_version(native, "HEAD", "docs/changelog.md")},
             "entries": rows, "variants": out}
 
 
@@ -312,7 +352,10 @@ def main(argv=None):
             return 2
     matrix = compute_matrix(native, entries, variants)
     if a.anvl:
-        pass
+        for v in matrix["variants"]:
+            if v["pin"]["status"] != "ok":
+                print("parity-matrix: %s: pin unreadable (%s): %s" % (v["name"], v["pin"]["status"], v["pin"]["detail"]), file=sys.stderr)
+        sys.stdout.write({"summary": render_summary_anvl, "detail": render_detail_anvl}[a.anvl](matrix))
     elif a.json:
         print(json.dumps(matrix, indent=2))
     else:
