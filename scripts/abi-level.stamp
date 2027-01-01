@@ -1,5 +1,5 @@
-level 5
-headers 5aac6b6ea60ea1639dc84421eed710d526b6d269bbdae6dbed718e3eebbdfc02
+level 6
+headers 9233b3c71f8965ced7bf0a90edd5a0d7ab4d6b77fd7bcec595969a4cc495b242
 export Anvil
 export Attribute
 export Builder
@@ -126,6 +126,11 @@ export anvil_schema_violation_get_message
 export anvil_statement_find_attribute
 export anvil_statement_get_attribute
 export anvil_statement_get_attribute_count
+export anvil_statement_get_attribute_from
+export anvil_statement_get_base
+export anvil_statement_get_base_position
+export anvil_statement_get_base_span
+export anvil_statement_get_form
 export anvil_statement_get_name
 export anvil_statement_get_position
 export anvil_statement_get_source
