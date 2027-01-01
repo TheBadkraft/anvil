@@ -1,0 +1,6 @@
+status ok
+# an inherited field keeps the attributes written on it; they are the field's own
+dump-seq name="b" name-span=25-26 base="a" base-span=29-30 attrs=0
+dump-seq stmt kind=ASSIGN name="x" name-span=7-8 base="" base-span=none attrs=1
+dump-seq attr key="k" key-span=11-12 raw="v" raw-span=13-14 flag=0
+nodump from=

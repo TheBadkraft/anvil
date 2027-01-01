@@ -23,6 +23,10 @@ makes the text exact does not change it):
   dump contains, so the version is `2` and the whole corpus was regenerated (the first line of every reader dump).
   Also in this version, but not a change of format: an include error is positioned at its `include` keyword instead of
   at 1:1 (see **Errors**), so the line and column of such errors changed in the dumps.
+- **Version 2, second text** (FR-2612-anvl-spec-007): a based statement inherits its base's attributes (Part I 9.1).
+  An inherited attribute is an `attr` record after the statement's own, ending with `from="..."`. No earlier dump held
+  such a record, so the field changes no other line; the dumps that changed are those of a based statement whose base
+  has attributes (`unit/writer_L206.anvl`, `positions/inherit_include_root.anvl`). The version stays `2`.
 
 ## Why a line format, not AML
 
@@ -258,7 +262,8 @@ a name of 1024 bytes or more is too long wherever the root is.
 
 **stmt**: `stmt kind=ASSIGN name="x" name-span=6-7 base="" base-span=none attrs=0`. `kind` is `ASSIGN`,
 `OBJECT_BLOCK`, `VARS`, `IMPORT` or `FUNCTION` (the last two only with AnvilScript). `base` is the
-inheritance base name (`""` and `none` when absent). `attrs` is the number of attribute records that follow.
+inheritance base name (`""` and `none` when absent). `attrs` is the number of attribute records that follow: the
+statement's own and, for a based statement, those it inherits (Part I 9.1).
 Native records no source span for a statement as a whole, so none is dumped; the spans of its name, base,
 attributes and value are. Children, indented one level: the `attr` records, then the statement's `value`
 (an `OBJECT_BLOCK` has an `OBJECT` value, as the flat API reports it).
@@ -267,6 +272,11 @@ attributes and value are. Children, indented one level: the `attr` records, then
 written, `flag=1` (and `raw-span=none`) for a flag attribute with no `=value`. Its child, when it has a value,
 is the **decoded** value (a `value` record, indented one level): the attribute value read as a value, so
 `@[status="done"]` has a `STRING` child, `@[range=1..5]` a `BARE` one.
+
+An attribute a based statement inherits (Part I 9.1) follows the statement's own attributes, in the order Part I gives,
+and its record ends with `from="name"`: the statement that writes it, the nearest in a chain. Its spans are those of
+that statement's attribute, as an inherited field prints the base's spans. The record of an attribute the statement
+writes has no `from`: `attr key="m" key-span=9-10 raw="" raw-span=none flag=1 from="a"`.
 
 **value**: `value type=T span=a-b text="..."`, then fields by type. `text` is the exact source text of the
 value's span (the contents only for a string and a blob; no delimiters):
@@ -1267,7 +1277,8 @@ value type=T span=OFF+LEN pos=OFF:LINE:COL source="..." target=OFF:LINE:COL targ
 `span=OFF+LEN` is the getter's offset and length; `pos=OFF:LINE:COL` its offset, line and column; `source` the quoted source name (`""` for the root document and for a
 fragment, otherwise the include path with the root's directory removed). `type` is the public value type (a reference reports its target's type, as the accessors do). A
 `value` also prints `target=` and `target-source=`: for a reference, where the target value is written (`target=none` and `target-source=""` when it has no target);
-for any other value the same as `pos` and `source`. Children follow, one level deeper: a `stmt`'s `attr` records, then its `value`; an `attr`'s child is its value read as a value; an `ARRAY`
+for any other value the same as `pos` and `source`. Children follow, one level deeper: a `stmt`'s `attr` records (its own, then the
+inherited ones, which print the base's own positions and source, with no `from` field), then its `value`; an `attr`'s child is its value read as a value; an `ARRAY`
 or `TUPLE`'s elements; an `OBJECT`'s statements (its own, then the inherited ones, which print the base's own positions and source). A reference is **not** descended into
 (its target is printed where it is written).
 

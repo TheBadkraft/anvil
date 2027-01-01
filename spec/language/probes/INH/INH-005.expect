@@ -1,2 +1,3 @@
 status ok
-dump name="b" name-span=25-26 base="a" base-span=29-30 attrs=0
+dump name="b" name-span=25-26 base="a" base-span=29-30 attrs=1
+dump attr key="k" key-span=4-5 raw="v" raw-span=6-7 flag=0 from="a"

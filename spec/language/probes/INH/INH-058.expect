@@ -1,0 +1,9 @@
+status ok
+# own attributes in written order, then the base's it does not write; the base's k is not inherited
+dump-seq name="b" name-span=28-29 base="a" base-span=32-33 attrs=3
+dump-seq attr key="k" key-span=36-37 raw="2" raw-span=38-39 flag=0
+dump-seq attr key="n" key-span=41-42 raw="" raw-span=none flag=1
+dump-seq attr key="m" key-span=9-10 raw="" raw-span=none flag=1 from="a"
+nodump raw-span=38-39 flag=0 from=
+nodump key-span=41-42 raw="" raw-span=none flag=1 from=
+nodump raw="1" raw-span=6-7 flag=0 from=

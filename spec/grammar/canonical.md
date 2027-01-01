@@ -100,7 +100,8 @@ layout. Rules:
 1. The document starts with `#!aml` (or `#!amp`), LF, and one blank line.
 2. Header: each `include "path";` on its own line, **then** each module attribute **in its own block** (`@[k=v]`, one per
    line). If the header is not empty, one blank line follows it.
-3. A statement is `name`, then ` : base` if any, then ` @[a=1, b, c="v w"]` if any (attributes joined with `, `), then
+3. A statement is `name`, then ` : base` if any, then ` @[a=1, b, c="v w"]` if any (attributes joined with `, `; only the
+   attributes the statement writes, never those it inherits from its base, Part I 9.1), then
    ` := `, then the value, then `;` and LF. The block form is `name`, attributes, then ` {` ... `}` with no `:=`.
 4. Indent: 3 spaces times the nesting depth, before every statement and before the closing `}`.
 5. Object: `{` LF, one statement per line at depth+1, then `}` at the statement's indent. An object is never written on one line.

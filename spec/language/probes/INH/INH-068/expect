@@ -1,0 +1,6 @@
+entry main.anvl
+status ok
+# a base from an included document gives its attributes the same way
+dump-seq base="a"
+dump-seq attrs=1
+dump-seq attr key="k" key-span=4-5 raw="v" raw-span=6-7 flag=0 from="a"

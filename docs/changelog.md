@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Part I specifies attribute inheritance: a based statement inherits its base's attributes (FR-2612-anvl-spec-007; owner ruling 2026-12-28; spec first, the reader follows).**
+  Part I 9.1: a based statement's attributes are those it writes, in the order written, then every attribute of its base whose key it does not write, in the base's order. Keys compare by name only (a flag and a valued attribute are the same key); `@[k=null]` keeps `k` as the statement's own, with the value null; the nearest statement in a chain gives a key (9.3), across includes too (9.4). Fields inherited from the base keep their own attributes, module attributes are not inherited, and a reference (`c := $a;`) takes none. A reader reports, for every attribute, whether the statement writes or inherits it, and the statement that writes it; the dump ends an inherited attribute's record with `from="name"` (conformance/FORMAT.md, version 2, second text). Section 4.2 states that a reader reports every statement's form, and 9.1 its base name. A writer writes only the attributes a statement writes (canonical.md, section 2, rule 3).
+  Probes: INH-005 flipped (`attrs=1`), and INH-058 to INH-069 added; INH-005, 058, 062, 063, 068 and 069 fail until the reader follows (FR-2612-anvl-api-008). Corpus: `unit/writer_L206.anvl.dump` and `positions/inherit_include_root.anvl.dump` gain the inherited attributes.
+
 - **check-tdd dotnet adapter: tests under `tests/` as well as `test/` (FR-2612-anvl-010; tooling only).** A .NET repo with its test projects under `tests/` is now recognised: they are run, their files count as tests and never as product, and a GREEN may not change them. A repo with both directories has both treated as tests. Other adapters are unchanged.
 - **ANVL's parity grid in Rivet (FR-2612-anvl-007).** `parity-matrix.py --anvl summary|detail` writes the `variants` and `changes` datasets in ANVL, `scripts/parity/push-rivet.sh` pushes them (`--dry-run` prints them), and `scripts/parity/widgets/` defines the two widgets. See `scripts/parity/README.md`.
 

@@ -1,0 +1,4 @@
+status ok
+# an override replaces the field with its attributes
+dump-seq name="b" name-span=25-26 base="a" base-span=29-30 attrs=0
+dump-seq stmt kind=ASSIGN name="x" name-span=36-37 base="" base-span=none attrs=0

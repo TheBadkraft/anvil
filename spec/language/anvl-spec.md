@@ -42,7 +42,7 @@ A reader built without AnvilScript refuses every ASL document with `2012 ANVL_ER
 
 Each normative sentence ends with the identifiers of the probes that show it, in square brackets, for example `[LEX-008]`. A probe is a small input with an expected result. It is either a valid document with lines pinning the values it produces, or a document with the one error code and the position it must give. The probes are in the directory `probes/` next to this document, in one folder per area: `SRC` (section 2), `LEX` (3), `DOC` (4), `ATT` (5), `INC` (6), `AMP` (7), `VAL` (8), `INH` (9), `REF` (10) and `EQV` (11).
 
-Values in probes are pinned with the output of the reference dump tool. Its `value type=` field names the kind of a value: `BARE`, `STRING`, `NUMERIC` (with `kind=integer` or `kind=float`), `BOOL`, `NULL`, `BLOB`, `ARRAY`, `TUPLE`, `OBJECT` or `VARREF`. Its `dialect` line names the dialect the document was read under.
+Values in probes are pinned with the output of the reference dump tool. Its `value type=` field names the kind of a value: `BARE`, `STRING`, `NUMERIC` (with `kind=integer` or `kind=float`), `BOOL`, `NULL`, `BLOB`, `ARRAY`, `TUPLE`, `OBJECT` or `VARREF`. Its `dialect` line names the dialect the document was read under. An attribute that a statement inherits from its base (9.1) is printed after the attributes the statement writes, and its line ends with `from=` and the name of the statement that writes it.
 
 Error codes are written as number and name on first use in a subsection, then by number. A position is the one the reader reports. Positions are counted as section 2.2 says.
 
@@ -340,6 +340,8 @@ x @[a] := 1;
 
 A `:` that is not followed by a base name is `2001 ANVL_ERR_PARSER_EXPECTED_IDENTIFIER`, reported at the byte after the blanks that follow the `:`. [DOC-019, DOC-080, DOC-081]
 
+A reader reports the form of every statement, at top level and nested: the assign form (`ASSIGN`) or the block form (`OBJECT_BLOCK`). [DOC-010, DOC-011, DOC-096] Part I defines these two forms only. A reader with AnvilScript reports the statements of an ASL document as the AnvilScript companion specification says. The keywords `import` and `vars` are reserved (3.2) and make no statement.
+
 ### 4.3 Names
 
 A name starts with an ASCII letter or `_` and continues with ASCII letters, digits and `_`. Names are case-sensitive. [DOC-020, DOC-022]
@@ -612,7 +614,7 @@ o := { p @[a=1,b=2] := 1; };
 
 An attribute block before a nested statement name is not part of the statement, and is rejected as an invalid start of a nested statement (`4002 ANVL_ERR_PARSER_INVALID_KEY_IN_OBJECT`, reported at the `@`). [ATT-063]
 
-The attributes of one statement do not interact with those of another. The same key may appear on different statements. [ATT-088]
+The attributes of one statement do not interact with those of another, except that a based statement inherits the attributes of its base (9.1). The same key may appear on different statements. [ATT-088, INH-058]
 
 ### 5.5 Module attributes
 
@@ -1098,9 +1100,34 @@ b : a := { y := 3; z := 4; };
 
 The dump shows `b` with `base="a"` and `count=3`: its own `y` (3) and `z`, then `x` from `a`. The `y` of `a` is not inherited, because `b` writes `y`. [INH-001]
 
-The base's own attributes are not inherited. A based statement has only the attributes it writes itself. [INH-005]
+A based statement also inherits the attributes of its base. Its attributes are those it writes, in the order written, followed by every attribute of the base whose key it does not write. Inherited attributes keep the base's order. A based statement with no attribute block has the attributes of its base. [INH-005, INH-058]
 
-A based statement may carry an attribute block after the base: `b : a @[k=v] := { ... };`. The attributes belong to `b`. [INH-006]
+```anvl
+a @[k=1, m] := { x := 1; };
+b : a @[k=2, n] := { y := 2; };
+```
+
+The attributes of `b` are its own `k` (2) and `n`, then `m` from `a`. The `k` of `a` is not inherited, because `b` writes `k`. [INH-058]
+
+A based statement may carry an attribute block after the base: `b : a @[k=v] := { ... };`. The attributes it writes are its own. [INH-006]
+
+Keys are compared by name only: a flag and a valued attribute with the same key are the same key. A statement replaces an inherited flag by writing the key with a value, and an inherited value by writing the key as a flag. [INH-059, INH-060]
+
+A statement that writes a key with the value `null` has that key as its own, with the value null, and the base's attribute of that key is not inherited. A consumer that reads a null attribute as absent sees the base's attribute removed. There is no other way to remove an inherited attribute, as there is none to remove an inherited field. [INH-061]
+
+Inheriting never makes a key repeat in a statement: `4013` (5.3) concerns the keys written in one block. [INH-058]
+
+A block-form statement with a base inherits the attributes in the same way. [INH-062]
+
+A field inherited from the base keeps the attributes written on it; they are the field's own. A field that the based statement writes has only the attributes written on it: the override replaces the field together with its attributes (9.2). [INH-064, INH-065]
+
+Module attributes (5.5) belong to a document. No statement inherits them. [INH-066]
+
+A reference is not a base: `c := $a;` gives `c` a reference value (section 10) and none of the attributes of `a`. [INH-067]
+
+For every top-level statement, a reader reports the name of its base as written, or that it has none. For every attribute of a statement, a reader reports whether the statement writes it or inherits it, and for an inherited attribute the name of the statement that writes it. In the dump, the line of an inherited attribute ends with `from=` and that name; the line of an attribute the statement writes has no `from`. [INH-001, INH-005, INH-058, INH-063]
+
+A writer writes the attributes a statement writes and never the ones it inherits, so a document read and written again keeps each statement's own attributes (spec/grammar/canonical.md, section 2, rule 3).
 
 A block-form statement may have a base: `b : a { y := 2; };`. It is read as a statement of kind `OBJECT_BLOCK` with the same resolved fields as the assign form. [INH-007]
 
@@ -1121,13 +1148,25 @@ In `b`, the field `o` holds only `p` (value 9). `q` is not present. [INH-002]
 
 A base may itself have a base. The resolved value of the last statement holds the fields of the whole chain, the nearest base overriding the farther ones: if `a` writes `x`, and `b` (based on `a`) writes `x` again, a statement `c` based on `b` gets the `x` of `b`. [INH-003, INH-027]
 
-The base may stand after the statement that names it: the order of top-level statements does not matter. [INH-004]
+Attributes follow the same rule. The attributes of a base are those it writes and those it inherits, so the nearest statement that writes a key gives it, and the reader names that statement. [INH-063]
+
+```anvl
+a @[k=1, p] := { x := 1; };
+b : a @[k=2, q] := { y := 2; };
+c : b @[r] := { z := 3; };
+```
+
+`c` has `r`, then `k` (2) and `q` from `b`, then `p` from `a`. [INH-063]
+
+The base may stand after the statement that names it: the order of top-level statements does not matter, for the fields and for the attributes. [INH-004, INH-069]
 
 ### 9.4 Bases across includes
 
 A base is looked up among the top-level statements of the root document and of the included documents together, also those included through another included document. A statement may name a base from an included document, and an included document may name a base from the root document that includes it. [INH-021, INH-022, INH-032]
 
 A base that no document supplies is reported as in 9.7, also when the based statement is in an included document. [INH-023]
+
+The attributes of a base in an included document are inherited in the same way. [INH-068]
 
 ### 9.5 Only top-level statements have a base
 
@@ -1444,7 +1483,7 @@ whose sentences cite its probes, the number of probes and the first and last ID 
 | DOC | 1, 2, 4, 5, 6 | 124 | DOC-001 to DOC-126 |
 | EQV | 11 | 18 | EQV-001 to EQV-018 |
 | INC | 1, 4, 6, 7, 8 | 97 | INC-001 to INC-097 |
-| INH | 9, 11 | 57 | INH-001 to INH-057 |
+| INH | 5, 9, 11 | 69 | INH-001 to INH-069 |
 | LEX | 1, 2, 3, 5 | 121 | LEX-001 to LEX-122 |
 | REF | 10 | 38 | REF-001 to REF-038 |
 | SRC | 1, 2, 3, 4 | 99 | SRC-001 to SRC-099 |

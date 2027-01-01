@@ -1,0 +1,5 @@
+status ok
+# a flag replaces an inherited valued attribute of the same key
+dump-seq name="b" name-span=26-27 base="a" base-span=30-31 attrs=1
+dump-seq attr key="f" key-span=34-35 raw="" raw-span=none flag=1
+nodump from=
