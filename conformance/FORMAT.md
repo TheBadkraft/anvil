@@ -75,19 +75,20 @@ record described below). Its place is always right after `status`, before the fi
 Its value is the dialect native had determined for the **root** document at the point it stopped (an error in an
 included document does not change it):
 
-1. start from the extension hint of the root file: `.amp` gives `AMP`, `.asl` gives `ASL`, anything else (`.anvl`,
-   `.aml`, no extension, an unknown one) and a buffer read from stdin give `AML`;
-2. a shebang overrides it. A shebang is `#!` and **exactly three bytes** (`aml`, `amp` or `asl`, lower case),
-   after optional leading space, tab, CR or LF; whatever follows those five bytes is ordinary content (`#!amlx := 1;`
+1. start from the extension hint of the root file: `.amp` gives `AMP`, `.asl` and `.anvs` (an AnvilScript library) give
+   `ASL`, anything else (`.anvl`, `.aml`, no extension, an unknown one) and a buffer read from stdin give `AML`;
+2. a shebang overrides it. A shebang is `#!` and a dialect token (`aml`, `amp` or `asl`, three bytes, or `anvs`,
+   four, which gives `ASL`; lower case),
+   after optional leading space, tab, CR or LF; whatever follows the token is ordinary content (`#!amlx := 1;`
    is `AML` followed by `x := 1;`; `#!aml trailing` is `AML` followed by the content `trailing`);
-3. a shebang that is not one of those three words, or that is shorter than five bytes (`#!`, `#!am`, `#!AML`, `#! aml`,
-   `#!xyz`), makes the dialect **`ERROR`**: native's dialect-detection error state. It always comes with
+3. a `#!` not followed by one of those four words (`#!`, `#!am`, `#!AML`, `#! aml`,
+   `#!xyz`, `#!anv`, `#!anvl`), makes the dialect **`ERROR`**: native's dialect-detection error state. It always comes with
    `error code=2011` (`ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT`, line 1, column 1) and never with `status ok`. `ERROR`
    is not a dialect a document can have, only the value of this line (and of nothing else: a `doc` record in the
    tree never carries it).
 
 So a dump can say `status error` with `dialect AML` (the usual syntax error), with `dialect AMP`, with `dialect
-ASL` (native built without AnvilScript refuses `#!asl`, and a file with the `.asl` extension and no shebang, with `error code=2012` at the start of the file, and the line still says `ASL`; an included `.asl` file is refused too, as an include error with that code), or
+ASL` (native built without AnvilScript refuses `#!asl`, and a file with the `.asl` extension and no shebang, with `error code=2012` at the start of the file, and the line still says `ASL`; an included `.asl` file is refused too, as an include error with that code. An AnvilScript library, `#!anvs` or `.anvs`, is refused the same way, with its own message), or
 with `dialect ERROR`. A port must print the dialect of the shebang or the extension even when the parse fails
 later. Cases: `coverage/errors/shebang_*`.
 
