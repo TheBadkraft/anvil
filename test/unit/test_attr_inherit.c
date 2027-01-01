@@ -9,6 +9,7 @@
 
 #include "anvil_flat.h"
 #include "anvil_vtable.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "testbit.h"
 // ----------------
@@ -246,6 +247,25 @@ static void test_a10_long_chain(void) {
    free(t.p);
 }
 
+// A based statement whose chain of bases writes nothing reads its own list: no view is built for it.
+static bool has_view(anvil_document doc, const char *name) {
+   return anvl_members_attribute_view((anvl_value)anvil_statement_get_value(stmt_of(doc, name))) != NULL;
+}
+
+static void test_a11_nothing_inherited_costs_nothing(void) {
+   anvil_document doc = load("#!aml\na := { x := 1; };\nb : a @[q] := { y := 2; };\nc : b @[r] := { z := 3; };\n"
+                             "d : c := { w := 4; };\ne : a := { v := 5; };\n");
+   TestBit.is_false(has_view(doc, "b"), "own attributes over a base with none: no view");
+   TestBit.is_false(has_view(doc, "e"), "none at all: no view");
+   TestBit.is_true(has_view(doc, "c"), "it inherits from b: a view");
+   TestBit.is_true(has_view(doc, "d"), "and so does what derives from it");
+   expect(doc, "b", "q", true);
+   expect(doc, "c", "r,q<b", true);
+   expect(doc, "d", "r<c,q<b", true);
+   expect(doc, "e", "", true);
+   anvil_dispose(doc);
+}
+
 /* ---------------------------------------------------------------------- *
  * Provenance
  * ---------------------------------------------------------------------- */
@@ -464,6 +484,7 @@ int main(void) {
    TestBit.run_ex("A08_what_is_not_inherited", NULL, test_a08_what_is_not_inherited, th);
    TestBit.run_ex("A09_wide_base", NULL, test_a09_wide_base, th);
    TestBit.run_ex("A10_long_chain", NULL, test_a10_long_chain, th);
+   TestBit.run_ex("A11_nothing_inherited_costs_nothing", NULL, test_a11_nothing_inherited_costs_nothing, th);
    TestBit.run_ex("P01_own_and_inherited", NULL, test_p01_own_and_inherited, th);
    TestBit.run_ex("P02_the_nearest_writer", NULL, test_p02_the_nearest_writer, th);
    TestBit.run_ex("P03_across_includes", NULL, test_p03_across_includes, th);
