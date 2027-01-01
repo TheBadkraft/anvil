@@ -17,6 +17,7 @@
 
 #include "std.h"
 #include "types.h"
+#include "internal/constants.h"
 #include "internal/module.h"
 #include "internal/parser.h"
 #include "internal/source.h"
@@ -438,12 +439,33 @@ static bool header_scan_attributes_body(module_document doc, anvl_err_code *err_
 
    return true;
 }
+const char *doc_library_refusal(module_document doc) {
+   anvl_source src = doc->source;
+   if (Source.is_shebang(src)) {
+      // Only blank space precedes a shebang, so the first '#' is its own.
+      const char *text = Source.data(src);
+      const char *mark = memchr(text, '#', Source.length(src));
+      if (mark && Source.length(src) - (usize)(mark - text) >= ANVL_SHEBANG_ANVS_LEN &&
+          memcmp(mark, ANVL_SHEBANG_ANVS, ANVL_SHEBANG_ANVS_LEN) == 0) {
+         return "Document declares '#!anvs', an AnvilScript library, but this build of Anvil Native has no "
+                "AnvilScript support";
+      }
+   } else {
+      const char *ext = doc->filepath ? strrchr(doc->filepath, '.') : NULL;
+      if (ext && strcmp(ext, ANVL_EXT_ANVS) == 0) {
+         return "Document is an AnvilScript library by its '.anvs' extension, but this build of Anvil Native "
+                "has no AnvilScript support";
+      }
+   }
+   return NULL;
+}
+
 /* ----------------------------------------------------------------------- *
  * Document header scanning
  * ----------------------------------------------------------------------- */
 anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
-   const char *asl_ext_message = NULL;
+   const char *asl_message = NULL; // a 2012 message other than the code's own
 
    if (out_err_code) {
       *out_err_code = err_code;
@@ -471,14 +493,18 @@ anvl_result doc_scan_header(module_document doc, anvl_err_code *out_err_code) {
    // different and only failing later if a function declaration happens to appear (or not
    // failing at all, if the document has none). Costs one compare, and no work in the extension
    // hint itself.
-   if (!(doc->context && doc->context->allow_script) && Source.dialect(doc->source) == ANVL_DIALECT_ASL) {
-      err_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
-      // No shebang: the extension made it ASL, so the stock message ("declares '#!asl'") would be wrong.
-      if (!Source.is_shebang(doc->source)) {
-         asl_ext_message = "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native "
-                           "was compiled without AnvilScript support (WITH_ASL=0)";
+   // A library ('#!anvs', '.anvs') is refused whatever the flag says: nothing here reads one.
+   if (Source.dialect(doc->source) == ANVL_DIALECT_ASL) {
+      asl_message = doc_library_refusal(doc);
+      if (asl_message || !(doc->context && doc->context->allow_script)) {
+         err_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
+         // No shebang: the extension made it ASL, so the stock message ("declares '#!asl'") would be wrong.
+         if (!asl_message && !Source.is_shebang(doc->source)) {
+            asl_message = "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native "
+                          "was compiled without AnvilScript support (WITH_ASL=0)";
+         }
+         goto error;
       }
-      goto error;
    }
 
    if (!doc->header->includes) {
@@ -529,12 +555,13 @@ error: {
    }
    if (doc && doc->source && err_code != ANVL_ERR_INVALID_ARGUMENT &&
        err_code != ANVL_ERR_MEMORY_ALLOC_FAILED) {
-      if (asl_ext_message) {
+      if (asl_message) {
          if (doc->context) {
-            // The refusal is about the whole file, not a token in it: always 1:1, whatever leading
-            // whitespace the source loader has already consumed.
-            anvl_error_set_message(doc->context->errors, err_code, 1, 1, doc->filepath,
-                                   asl_ext_message, NULL);
+            // By an extension the refusal is about the whole file, not a token in it: always 1:1, whatever
+            // leading whitespace the source loader has already consumed. By a shebang it is at the cursor.
+            bool shebang = Source.is_shebang(doc->source);
+            anvl_error_set_message(doc->context->errors, err_code, shebang ? Source.line(doc->source) : 1,
+                                   shebang ? Source.column(doc->source) : 1, doc->filepath, asl_message, NULL);
          }
       } else {
          header_scan_set_error(doc, err_code);

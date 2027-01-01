@@ -15,6 +15,7 @@
 #include "errors.h"
 #include "std.h"
 #include "types.h"
+#include "internal/constants.h"
 #include "internal/files.h"
 #include <errno.h>
 #include <sys/stat.h>
@@ -123,7 +124,7 @@ static anvl_dialect files_get_dialect_hint(const char *filepath) {
       return ANVL_DIALECT_AMP;
    if (strcmp(ext, ANVL_EXT_AML) == 0 || strcmp(ext, ANVL_EXT_ANVL) == 0)
       return ANVL_DIALECT_AML;
-   if (strcmp(ext, ANVL_EXT_ASL) == 0)
+   if (strcmp(ext, ANVL_EXT_ASL) == 0 || strcmp(ext, ANVL_EXT_ANVS) == 0)
       return ANVL_DIALECT_ASL;
 
    return dialect; // default

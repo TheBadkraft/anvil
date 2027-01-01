@@ -16,6 +16,7 @@
  * *********************************************************************** */
 
 #include "constants.h"
+#include "internal/constants.h"
 #include "internal/files.h"
 #include "internal/source.h"
 #include "internal/source_registry.h"
@@ -457,12 +458,11 @@ static void source_parse_shebang(anvl_source src) {
 
    src->has_shebang = true;
 
-   // Every legal shebang is exactly ANVL_SHEBANG_LEN bytes — "#!" plus a fixed 3-letter
-   // dialect token — and that's a permanent invariant, not just true of today's three
-   // dialects: a new dialect would still fit "#!xyz". A fixed-length compare means the
+   // A legal shebang is "#!" plus a dialect token of a known length: three bytes, or the four
+   // of "anvs". A fixed-length compare means the
    // shebang never needs a trailing separator at all — "#!aml\n", "#!aml name := 1;", and
    // even "#!amlname := 1;" (fully minified, zero separator) all resolve identically,
-   // since whatever follows byte 5 is simply left for the header scanner/tokenizer to read
+   // since whatever follows the token is simply left for the header scanner/tokenizer to read
    // as ordinary content. This also replaces the old scan-to-newline approach, which
    // silently produced ANVL_DIALECT_ERROR for any minified shebang lacking a newline.
    if (src->length - src->pos < ANVL_SHEBANG_LEN) {
@@ -470,12 +470,17 @@ static void source_parse_shebang(anvl_source src) {
       return;
    }
 
+   usize shebang_len = ANVL_SHEBANG_LEN;
    if (memcmp(data + src->pos, ANVL_SHEBANG_AML, ANVL_SHEBANG_LEN) == 0) {
       src->dialect = ANVL_DIALECT_AML;
    } else if (memcmp(data + src->pos, ANVL_SHEBANG_AMP, ANVL_SHEBANG_LEN) == 0) {
       src->dialect = ANVL_DIALECT_AMP;
    } else if (memcmp(data + src->pos, ANVL_SHEBANG_ASL, ANVL_SHEBANG_LEN) == 0) {
       src->dialect = ANVL_DIALECT_ASL;
+   } else if (src->length - src->pos >= ANVL_SHEBANG_ANVS_LEN &&
+              memcmp(data + src->pos, ANVL_SHEBANG_ANVS, ANVL_SHEBANG_ANVS_LEN) == 0) {
+      src->dialect = ANVL_DIALECT_ASL; // a library is AnvilScript (doc_library_refusal tells it apart)
+      shebang_len = ANVL_SHEBANG_ANVS_LEN;
    } else {
       // An unrecognized token is a real error state, not a silent fall-through to AML —
       // the header scanner (doc_scan_header) checks for this and reports it as a genuine
@@ -484,7 +489,7 @@ static void source_parse_shebang(anvl_source src) {
       return;
    }
 
-   source_consume(src, ANVL_SHEBANG_LEN);
+   source_consume(src, shebang_len);
 
    // Consume one immediately-following newline, if present, purely so the source position
    // lands exactly where it always has for the conventional "#!aml\n" form — not required
