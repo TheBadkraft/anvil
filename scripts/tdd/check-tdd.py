@@ -47,8 +47,8 @@ src/harness/, src/testFixtures/) and the vendor/anvil pin, tests are src/test/; 
 name is a known assertion type (AssertionError, AssertionFailedError, MultipleFailuresError, ComparisonFailure, *AssertionError,
 *AssertionFailedError); any other throwable and any build failure is an error, not a RED. A skipped test is never a pass, and a test that passed
 and is skipped later is a regression. A GREEN changes no test file. Name tests as Class::method(), method, or the class (all its tests).)
-dotnet (a .NET solution repo, as anvil.net: a .sln or .slnx and a test project under test/; product is src/, harness/ and the vendor/anvil pin, tests are test/;
-runs `dotnet test` with the TRX logger on every project under test/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
+dotnet (a .NET solution repo, as anvil.net: a .sln or .slnx and a test project under test/ or tests/; product is src/, harness/ and the vendor/anvil pin, tests are test/ and tests/;
+runs `dotnet test` with the TRX logger on every project under test/ and tests/ in the scratch clone, offline: an empty restore source, so only the NuGet global packages
 folder serves it, and a missing package is a setup error (--dotnet BIN, --dotnet-arg); the pin is built first (`make so-release anvil-dump`). The TRX has no exception-type field: a failure is an assertion only
 when its message names no type (xunit and NUnit leave out the type of their own assertion exceptions) or names Xunit.Sdk.*Exception, NUnit's
 AssertionException or MSTest's AssertFailedException, and only for an outcome Failed (a Timeout, Aborted or unknown outcome is an error whatever its message);
@@ -676,8 +676,8 @@ def merge_rank(rec):
 
 
 class DotnetAdapter(Adapter):
-    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ only.
-    Runs `dotnet test` with the TRX logger on every project under test/ in the checker's scratch clone, offline: the restore source is an
+    """A .NET solution repo (anvil.net): product is src/, harness/ and the vendored native pin, tests are test/ and tests/ only (a repo may have either or both).
+    Runs `dotnet test` with the TRX logger on every project under them in the checker's scratch clone, offline: the restore source is an
     empty directory, so only the NuGet global packages folder (the local cache) can satisfy it. The TRX of each project is read; a
     project whose run failed without a failed test in its report (it did not compile) is one `<build:project>` failure of kind build,
     so a RED has to compile (stubs, not missing symbols). The pin, when the repo has a vendor/anvil, is built first (`make so-release anvil-dump`, as its harness documents); a repo without one (the pure port) skips it. The solution is a *.sln or a *.slnx. A run that says nothing about the commit is ran False and never cached: dotnet
@@ -685,15 +685,17 @@ class DotnetAdapter(Adapter):
     is not in the local cache."""
     name = "dotnet"
     product = ["src/", "harness/", "vendor/anvil"]
-    tests = ["test/"]
+    test_dirs = ("test", "tests")
+    tests = [d + "/" for d in test_dirs]
     test_inputs = ["vendor/anvil"]
     strict_green_tests = True  # measured: 0 of the 51 GREENs of anvil.net's parity and harness branches (390a05e..dbed737) touch a test file
 
     def projects(self, work):
         found = []
-        for dp, dn, fn in os.walk(os.path.join(work, "test")):
-            dn[:] = sorted(d for d in dn if d not in ("bin", "obj"))
-            found += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(".csproj")]
+        for top in self.test_dirs:
+            for dp, dn, fn in os.walk(os.path.join(work, top)):
+                dn[:] = sorted(d for d in dn if d not in ("bin", "obj"))
+                found += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(".csproj")]
         return found
 
     def command(self, project, results, sources, opts):
@@ -707,7 +709,7 @@ class DotnetAdapter(Adapter):
             env.setdefault(var, val)
         projects = self.projects(work)
         if not projects:
-            return {"ran": False, "tests": {}, "note": "no test project (test/**/*.csproj) at this commit"}
+            return {"ran": False, "tests": {}, "note": "no test project (test/**/*.csproj or tests/**/*.csproj) at this commit"}
         build_vendor_native(work, opts)
         scratch = tempfile.mkdtemp(prefix="ctdd-dn-")
         tests = {}
@@ -766,10 +768,10 @@ def detect_adapter(repo, changed, head=None):
         return "gradle"
     if head:
         root = git(repo, "ls-tree", "--name-only", head, check=False).splitlines()
-        tests = git(repo, "ls-tree", "-r", "--name-only", head, "--", "test", check=False).splitlines()
+        tests = git(repo, "ls-tree", "-r", "--name-only", head, "--", *DotnetAdapter.test_dirs, check=False).splitlines()
     else:
         root = os.listdir(repo) if os.path.isdir(repo) else []
-        tests = [f for dp, dn, fn in os.walk(os.path.join(repo, "test")) for f in fn]
+        tests = [f for d in DotnetAdapter.test_dirs for dp, dn, fn in os.walk(os.path.join(repo, d)) for f in fn]
     if any(f.endswith((".sln", ".slnx")) for f in root) and any(f.endswith(".csproj") for f in tests):
         return "dotnet"
     native_paths = ("src/", "include/", "test/")

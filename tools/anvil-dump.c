@@ -321,7 +321,7 @@ static void dump_value(anvl_value v, int depth) {
       break;
    case ANVL_VALUE_ARRAY:
    case ANVL_VALUE_TUPLE:
-      printf(" count=%zu", (size_t)List.size(v->collection.items));
+      printf(" count=%zu", (size_t)List.size(anvl_elements(v)));
       break;
    case ANVL_VALUE_OBJECT:
       printf(" count=%zu", (size_t)anvl_members_count(v));
@@ -358,10 +358,10 @@ static void dump_value(anvl_value v, int depth) {
    putchar('\n');
 
    if (v->type == ANVL_VALUE_ARRAY || v->type == ANVL_VALUE_TUPLE) {
-      usize n = List.size(v->collection.items);
+      usize n = List.size(anvl_elements(v));
       for (usize i = 0; i < n; i++) {
          anvl_value e = NULL;
-         List.get(v->collection.items, i, (object *)&e);
+         List.get(anvl_elements(v), i, (object *)&e);
          dump_value(e, depth + 1);
       }
    } else if (v->type == ANVL_VALUE_OBJECT) {

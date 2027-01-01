@@ -21,7 +21,6 @@
  * ********************************************************************** */
 
 #include "internal/constants.h"
-#include "internal/keyed_hash.h"
 #include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
@@ -127,7 +126,11 @@ static anvl_result build_identifiers(module_context ctx, anvl_err_code *out_err_
             *out_err_code = ANVL_ERR_RESOLVER_DUPLICATE_IDENTIFIER;
             return ANVL_RES_ERR;
          }
-         Map.set(ctx->identifiers, stmt->name.start, name_len, (addr)stmt);
+         if (Map.set(ctx->identifiers, stmt->name.start, name_len, (addr)stmt) != 0) { // the map could not grow
+            anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
+            *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+            return ANVL_RES_ERR;
+         }
       }
    }
    return ANVL_RES_OK;
@@ -184,27 +187,15 @@ static anvl_result validate_bases(module_context ctx, anvl_err_code *out_err_cod
 }
 
 /* ---------------------------------------------------------------------- *
- * Inheritance merge (BR-2611-anvl-resolver-003)
+ * Inheritance (BR-2612-anvl-resolve-001)
  *
- * A statement with a base gets, appended to its own field list in place, the fields of its ancestors: own fields first,
- * then each ancestor's fields nearest ancestor first, a field skipped when a field of that name is already in the list.
- * The result for one statement is the same whether the ancestor's own list is read before or after the ancestor itself
- * was merged (the ancestor's merged list is its own fields followed by exactly the fields the walk up the chain would
- * add, and the names the deriving statement already holds filter both alike). So the statements are merged base first
- * and each one reads only its base's finished list: the cost is the size of the own fields plus the size of the base's
- * merged list, and the total is O(the document + the merged members). Before, every statement walked the whole chain
- * and searched its growing list for each candidate name, which was quadratic in the fields and cubic along a chain.
- *
- * Names already present are found by a linear scan when the lists are short (the common case: no allocation, no
- * hashing) and by a stamped open-addressing table otherwise (keyed once a probe shows the names collide). A chain of bases that leads back to itself is
- * ANVL_ERR_RESOLVER_CYCLE_DETECTED (4050), found while walking up to the first merged ancestor.
+ * A statement with a base is linked to it, never given copies of its members: its own list stays as parsed, and its
+ * object value gets a view (internal/member_view.h) that answers for its own members, then its ancestors', nearest
+ * ancestor first, a name already seen skipped. The views are added base first and sealed once, so load time and memory
+ * are linear in the document for every inheritance shape (O(own members * log) to build them). A chain of bases that
+ * leads back to itself is ANVL_ERR_RESOLVER_CYCLE_DETECTED (4050), found while walking up to the first linked ancestor;
+ * the walk and its order are what decide which statements a failed document shows linked.
  * ---------------------------------------------------------------------- */
-typedef struct {
-   const char *key;
-   usize len;
-   uint32_t stamp;
-} mg_slot;
-
 typedef struct {
    anvl_statement stmt, base;
 } mg_step;
@@ -212,115 +203,86 @@ typedef struct {
 typedef struct {
    mg_step *walk; // the statements on the walk up a chain, derived first (stack_walk until it is outgrown)
    usize walk_cap;
-   mg_slot *slots; // names present in the list being merged
-   usize slot_cap;
-   uint32_t stamp;
-   bool keyed; // the table hashes by anvl_keyed_hash: a probe passed ANVL_PROBE_LIMIT (BR-2612-anvl-core-001)
 } mg_state;
 
-static usize mg_hash_name(const char *s, usize len) {
-   unsigned long long h = 1469598103934665603ull;
-   for (usize i = 0; i < len; i++) {
-      h = (h ^ (unsigned char)s[i]) * 1099511628211ull;
+// anvl_statement_t.link: untouched (the arena hands out zeroed memory), on the walk up a chain, done without a view, or
+// LINK_VIEW + the id of its view.
+enum { LINK_NONE, LINK_WALKING, LINK_DONE, LINK_VIEW };
+
+static bool mg_add_view(module_context ctx, anvl_statement stmt, uint32_t base) {
+   uint32_t id = anvl_views_add(ctx->views, anvl_statement_object(stmt), base);
+   if (id == ANVL_VIEW_NONE) {
+      return false; // out of memory: the base given here was added
    }
-   return (usize)(h ^ (h >> 29));
+   stmt->link = LINK_VIEW + id;
+   return true;
 }
 
-// Finds `name` in the table (1) or inserts it (0). `mask` is the table size in use. -1 when an unkeyed table would need
-// more than ANVL_PROBE_LIMIT probes: the caller switches to the keyed hash and fills the table again.
-static int mg_seen_or_add(mg_state *m, usize mask, anvl_slice name) {
-   usize len = Source.slice_length(name);
-   usize at = (m->keyed ? (usize)anvl_keyed_hash(name.start, len) : mg_hash_name(name.start, len)) & mask;
-   for (usize probe = 0; m->slots[at].stamp == m->stamp; probe++) {
-      if (m->slots[at].len == len && (len == 0 || memcmp(m->slots[at].key, name.start, len) == 0)) {
-         return 1;
-      }
-      if (!m->keyed && probe == ANVL_PROBE_LIMIT) {
-         return -1;
-      }
-      at = (at + 1) & mask;
+// Adds the view of `stmt` over its base's, adding the base's first when it has none yet (the root of a chain).
+// false on running out of memory.
+static bool mg_link_one(module_context ctx, anvl_statement stmt, anvl_statement base) {
+   if (!anvl_statement_object(stmt)) {
+      stmt->link = LINK_DONE;
+      return true;
    }
-   m->slots[at] = (mg_slot){name.start, len, m->stamp};
-   return 0;
+   if (!ctx->views && !(ctx->views = anvl_views_new())) {
+      return false;
+   }
+   if (base->link < LINK_VIEW && !mg_add_view(ctx, base, ANVL_VIEW_NONE)) {
+      return false;
+   }
+   return mg_add_view(ctx, stmt, base->link - LINK_VIEW);
 }
 
-// Appends to `fields` the fields of `from` whose names it does not hold. ANVL_RES_ERR on running out of memory.
-static anvl_result mg_merge_one(mg_state *m, anvl_value fields, anvl_value from) {
-   anvl_member_set held = anvl_members_of(fields), walk = anvl_members_of(from);
-   usize own = anvl_member_set_count(held), count = anvl_member_set_count(walk);
-   if (own + count <= 16) {
-      for (usize i = 0; i < count; i++) {
-         anvl_statement field = anvl_member_set_at(walk, i);
-         if (field && !anvl_members_find(fields, field->name.start, Source.slice_length(field->name))) {
-            anvl_members_append(fields, field);
-         }
-      }
-      return ANVL_RES_OK;
+// Seals the views and gives each derived object its own. false when that fails: no object then reads a view.
+static bool mg_attach(module_context ctx) {
+   if (!ctx->views) {
+      return true;
    }
-   usize need = 16;
-   while (need < (own + count) * 2) {
-      need *= 2;
+   if (!anvl_views_seal(ctx->views)) {
+      return false;
    }
-   if (need > m->slot_cap) {
-      free(m->slots);
-      m->slots = calloc(need, sizeof *m->slots);
-      m->slot_cap = m->slots ? need : 0;
-      m->stamp = 0;
-      if (!m->slots) {
-         return ANVL_RES_ERR;
+   usize stmt_count = List.size(ctx->statements);
+   for (usize i = 0; i < stmt_count; i++) {
+      anvl_statement stmt = NULL;
+      List.get(ctx->statements, i, (object *)&stmt);
+      if (stmt && stmt->link >= LINK_VIEW && Source.slice_length(stmt->base) != 0) {
+         anvl_members_attach(stmt->value, anvl_views_get(ctx->views, stmt->link - LINK_VIEW));
       }
    }
-refill:
-   if (++m->stamp == 0) { // wrapped: no slot may keep a stamp from 2^32 merges ago
-      memset(m->slots, 0, m->slot_cap * sizeof *m->slots);
-      m->stamp = 1;
-   }
-   usize mask = need - 1;
-   // `fields` is what the table holds: after a switch this includes the fields appended before it, so the walk of
-   // `from` below finds them again and appends nothing twice.
-   for (usize i = 0, n = anvl_member_set_count(held); i < n; i++) {
-      anvl_statement s = anvl_member_set_at(held, i);
-      if (s && mg_seen_or_add(m, mask, s->name) < 0) {
-         m->keyed = true;
-         goto refill;
-      }
-   }
-   for (usize i = 0; i < count; i++) {
-      anvl_statement field = anvl_member_set_at(walk, i);
-      if (!field) {
-         continue;
-      }
-      int seen = mg_seen_or_add(m, mask, field->name);
-      if (seen < 0) {
-         m->keyed = true;
-         goto refill;
-      }
-      if (!seen) {
-         anvl_members_append(fields, field);
-      }
-   }
-   return ANVL_RES_OK;
+   return true;
 }
 
-// Merges `stmt` and, first, every ancestor that is not merged yet. A statement's own field list is its merged list once
-// it is merged, so a statement reads its base's own list. Iterative: a chain of 100000 is as safe as one of three.
+// Makes the memory error the load's error, replacing a 4050 already recorded: the failed document of a 4050 shows the
+// inherited members, which this load cannot. The record is rewritten in place, so this needs no memory.
+static void mg_report_memory(module_context ctx) {
+   anvl_error recorded = anvl_error_get(ctx->errors, 0);
+   if (!recorded) {
+      anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
+      return;
+   }
+   recorded->code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+   recorded->message = anvl_error_code_message(ANVL_ERR_MEMORY_ALLOC_FAILED);
+}
+
+// Links `stmt` and, first, every ancestor that is not linked yet. Iterative: a chain of 100000 is as safe as one of three.
 // ANVL_ERR_RESOLVER_CYCLE_DETECTED when the chain leads back to a statement on the walk.
-static anvl_result mg_merge_chain(module_context ctx, mg_state *m, mg_step *stack_walk, anvl_statement stmt,
+static anvl_result mg_link_chain(module_context ctx, mg_state *m, mg_step *stack_walk, anvl_statement stmt,
                                   anvl_err_code *out_err_code) {
    usize depth = 0;
    anvl_statement cur = stmt;
    for (;;) {
-      if (cur->merge_state == 2) {
+      if (cur->link >= LINK_DONE) {
          break;
       }
-      if (cur->merge_state == 1) {
+      if (cur->link == LINK_WALKING) {
          anvl_error_set(ctx->errors, ANVL_ERR_RESOLVER_CYCLE_DETECTED, 0, 0, NULL, NULL);
          *out_err_code = ANVL_ERR_RESOLVER_CYCLE_DETECTED;
          return ANVL_RES_ERR;
       }
       addr val = 0;
       if (!Map.get(ctx->identifiers, cur->base.start, Source.slice_length(cur->base), &val)) {
-         cur->merge_state = 2; // unreachable - validate_bases already confirmed this exists
+         cur->link = LINK_DONE; // unreachable - validate_bases already confirmed this exists
          break;
       }
       anvl_statement base_stmt = (anvl_statement)val;
@@ -339,40 +301,27 @@ static anvl_result mg_merge_chain(module_context ctx, mg_state *m, mg_step *stac
          m->walk = grown;
          m->walk_cap = cap;
       }
-      cur->merge_state = 1;
+      cur->link = LINK_WALKING;
       m->walk[depth++] = (mg_step){cur, base_stmt};
       if (Source.slice_length(base_stmt->base) == 0) {
          break; // the root of the chain
       }
       cur = base_stmt;
    }
-   while (depth > 0) {
+   while (depth > 0) { // base first
       mg_step step = m->walk[--depth];
-      anvl_value fields = anvl_statement_object(step.stmt);
-      // a base without a field list (not reachable: a base is an object) contributes what its own base does
-      anvl_statement from = step.base;
-      anvl_value base_fields = anvl_statement_object(from);
-      while (!base_fields && Source.slice_length(from->base) != 0) {
-         addr val = 0;
-         if (!Map.get(ctx->identifiers, from->base.start, Source.slice_length(from->base), &val)) {
-            break;
-         }
-         from = (anvl_statement)val;
-         base_fields = anvl_statement_object(from);
-      }
-      if (fields && base_fields && ANVL_RES_OK != mg_merge_one(m, fields, base_fields)) {
+      if (!mg_link_one(ctx, step.stmt, step.base)) {
          anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
          *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
          return ANVL_RES_ERR;
       }
-      step.stmt->merge_state = 2;
    }
    return ANVL_RES_OK;
 }
 
-// Merges the inherited fields into every statement of the context that has a non-empty base (only top-level statements
-// do; the parser rejects a base on a nested one), bases first. See the comment above.
-static anvl_result merge_all_inheritance(module_context ctx, anvl_err_code *out_err_code) {
+// Links every statement of the context that has a non-empty base (only top-level statements do; the parser rejects a
+// base on a nested one), bases first, and attaches the views. See the comment above.
+static anvl_result link_all_inheritance(module_context ctx, anvl_err_code *out_err_code) {
    mg_step stack_walk[32];
    mg_state m = {.walk = stack_walk, .walk_cap = 32};
    anvl_result res = ANVL_RES_OK;
@@ -381,13 +330,19 @@ static anvl_result merge_all_inheritance(module_context ctx, anvl_err_code *out_
       anvl_statement stmt = NULL;
       List.get(ctx->statements, i, (object *)&stmt);
       if (stmt && Source.slice_length(stmt->base) != 0) {
-         res = mg_merge_chain(ctx, &m, stack_walk, stmt, out_err_code);
+         res = mg_link_chain(ctx, &m, stack_walk, stmt, out_err_code);
       }
    }
    if (m.walk != stack_walk) {
       free(m.walk);
    }
-   free(m.slots);
+   // also after an error: what was linked before it shows on the failed document
+   bool attached = mg_attach(ctx);
+   if (!attached || (res != ANVL_RES_OK && !anvl_error_is_set(ctx->errors))) { // or the error itself found no memory
+      mg_report_memory(ctx);
+      *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+      return ANVL_RES_ERR;
+   }
    return res;
 }
 
@@ -559,8 +514,7 @@ static usize resolve_varrefs(module_context ctx) {
  *
  * A `$` reference that leads back to a container holding it is an error. Treat the resolved document as a
  * graph. A walker standing on a value reaches (1) a container's own members (object fields, array and tuple
- * elements), (2) the fields it inherits from a base, which merge_all_inheritance aliased into the member list
- * so they are members too, and (3) through a resolved `$` reference, the target statement's value. A cycle in
+ * elements), (2) the fields it inherits from a base, the base's own statements, which are members of its object too, and (3) through a resolved `$` reference, the target statement's value. A cycle in
  * that graph is the error. A plain reference chain cycle (`a := $b; b := $a;`) is not part of it: it stays
  * unresolved (`.resolved` NULL), so a walker has no edge to follow.
  *
@@ -577,12 +531,12 @@ static usize resolve_varrefs(module_context ctx) {
  * dump's `doc` records) and, inside a document, by byte offset. The rule does not depend on how the search
  * visits the statements.
  *
- * Cost: time and memory O(size of the document + the merged member lists). Every reference is visited once for its
+ * Cost: time and memory O(size of the document + the inherited member count). Every reference is visited once for its
  * statement and once for each inherited field that holds it; a field a statement inherits from a base is a vertex of
  * its own (the same field value is in the member list of every statement that derives from it), holding the references
  * of its subtree once, and a deriving statement has one edge to it, never a copy of its references. The vertices are the
  * statements and those fields; the edges are the references (at most twice) and one per inherited field per deriving
- * statement, so at most the document plus the merged member count. The components are found iteratively (Tarjan);
+ * statement, so at most the document plus the inherited member count. The components are found iteratively (Tarjan);
  * nothing recurses, so a chain of 100000 statements is as safe as one of three. The counts are 32 bits and checked: a
  * graph of 4 billion vertices or edges is refused as out of memory, never wrapped. Documents with no resolved
  * reference skip the pass.
@@ -594,7 +548,7 @@ _Thread_local usize anvl_resolver_last_edges;
 typedef struct {
    anvl_value value; // a top-level statement's value
    uint32_t doc;     // index in ctx->docs
-   bool derived;     // the statement has a base: its member list holds aliased fields of its bases
+   bool derived;     // the statement has a base: its members include statements of its bases
 } rc_node;
 
 typedef struct {
@@ -692,7 +646,7 @@ static bool rc_scan_value(rc_graph *g, uint32_t from, anvl_value root, anvl_valu
       }
       case ANVL_VALUE_ARRAY:
       case ANVL_VALUE_TUPLE:
-         items = v->collection.items;
+         items = anvl_elements(v);
          break;
       case ANVL_VALUE_OBJECT:
          is_object = true;
@@ -770,9 +724,8 @@ static bool rc_scan(rc_graph *g, uint32_t i, anvl_value **stack, usize *cap) {
    if (!g->nodes[i].derived || root->type != ANVL_VALUE_OBJECT) {
       return rc_scan_value(g, i, root, stack, cap);
    }
-   anvl_member_set fields = anvl_members_of(root);
-   for (usize k = 0, n = anvl_member_set_count(fields); k < n; k++) {
-      anvl_statement f = anvl_member_set_at(fields, k);
+   anvl_member_cursor fields = anvl_members_cursor(root);
+   for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
       if (!f || !f->value) {
          continue;
       }
@@ -964,7 +917,7 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
  * Only a load with anvil_load_options.max_expanded_nodes set gets here; without it none of this runs. The expanded
  * size is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
  * refers to (a reference counts as its target, not as itself; an unresolved one is a leaf of 1) and every derived
- * statement holds a copy of the fields it inherits (the merged member list). It is counted, never walked: the
+ * statement holds a copy of the fields it inherits. It is counted, never walked: the
  * vertices are the top-level statements, a vertex's own count is the nodes of its subtree up to its references, and
  * its edges are those references, so a vertex's total is its own count plus the totals of its targets, each computed
  * once. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
@@ -1043,8 +996,8 @@ static bool ex_edge(ex_graph *g, uint32_t t) {
    return true;
 }
 
-// The vertex of an aliased field value of a derived statement, made once however many statements inherit it. The room
-// for all of them was reserved up front: one vertex per member of a derived statement, at most.
+// The vertex of a member's value of a derived statement, made once however many statements inherit it. The room
+// for all of them was reserved up front: each is a member some top-level object declares itself.
 static uint32_t ex_field(ex_graph *g, anvl_value value) {
    uint32_t id = ex_lookup(g, value);
    if (id == RC_NONE) {
@@ -1062,10 +1015,9 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
    if (x->derived) {
-      anvl_member_set fields = anvl_members_of(x->value);
+      anvl_member_cursor fields = anvl_members_cursor(x->value);
       x->own = 1;
-      for (usize k = 0, count = anvl_member_set_count(fields); k < count; k++) {
-         anvl_statement f = anvl_member_set_at(fields, k);
+      for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
          if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
             return false;
          }
@@ -1086,7 +1038,7 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
       }
       x->own++;
       if (val->type == ANVL_VALUE_ARRAY || val->type == ANVL_VALUE_TUPLE) {
-         items = val->collection.items;
+         items = anvl_elements(val);
       } else if (val->type == ANVL_VALUE_OBJECT) {
          is_object = true;
       }
@@ -1164,15 +1116,22 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
       List.get(ctx->docs, d, (object *)&doc);
       capacity += doc && doc->body ? (usize)FArray.capacity(doc->body, sizeof(anvl_statement)) : 0;
    }
-   for (usize d = 0; d < doc_count; d++) { // room for a vertex per member of a derived statement
+   // Room for the vertices of inherited members too: every member a derived statement has is one that a top-level
+   // object declares itself, so the own counts bound them (never the resolved counts, which are quadratic).
+   usize declared = 0;
+   bool any_derived = false;
+   for (usize d = 0; d < doc_count; d++) {
       module_document doc = NULL;
       List.get(ctx->docs, d, (object *)&doc);
       for (usize i = 0; doc && doc->body && i < (usize)FArray.capacity(doc->body, sizeof(anvl_statement)); i++) {
          anvl_statement stmt = NULL;
          FArray.get(doc->body, (int)i, sizeof(anvl_statement), (object *)&stmt);
-         capacity += stmt && ex_derived(stmt) ? anvl_members_count(stmt->value) : 0;
+         anvl_value obj = stmt ? anvl_statement_object(stmt) : NULL;
+         declared += obj ? anvl_member_set_count(anvl_members_own(obj)) : 0;
+         any_derived = any_derived || (stmt && ex_derived(stmt));
       }
    }
+   capacity += any_derived ? declared : 0;
    for (g.table_cap = 16; g.table_cap < capacity * 2;) {
       g.table_cap *= 2;
    }
@@ -1258,7 +1217,7 @@ anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code)
       return ANVL_RES_ERR;
    }
 
-   if (ANVL_RES_OK != merge_all_inheritance(ctx, &err_code)) {
+   if (ANVL_RES_OK != link_all_inheritance(ctx, &err_code)) {
       if (out_err_code) {
          *out_err_code = err_code;
       }

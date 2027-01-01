@@ -21,6 +21,7 @@
 #include "anvil.h"
 #include "types.h"
 #include "internal/constants.h"
+#include "internal/members.h"
 #include "internal/module.h"
 #include "internal/source.h"
 #include "internal/source_registry.h"
@@ -149,7 +150,7 @@ static void test_aml01_object_value_assign(void) {
       if (stmt->value) {
          TestBit.is_equal_int(ANVL_VALUE_OBJECT, (long long)stmt->value->type,
                               "AML01: value is OBJECT");
-         TestBit.is_equal_int(2, (long long)List.size(stmt->value->object.statements),
+         TestBit.is_equal_int(2, (long long)anvl_members_count(stmt->value),
                               "AML01: object value has two nested statements (host, port)");
       }
    }
@@ -266,9 +267,10 @@ static void test_aml05_namespace_block(void) {
                            "AML05: statement is OBJECT_BLOCK");
       TestBit.is_true(Source.slice_is_empty(stmt->base), "AML05: base is empty");
       TestBit.is_null(stmt->attributes, "AML05: attributes is NULL");
-      TestBit.is_not_null(stmt->body, "AML05: nested body list allocated");
-      if (stmt->body) {
-         TestBit.is_equal_int(2, (long long)List.size(stmt->body),
+      anvl_value body = anvl_statement_object(stmt);
+      TestBit.is_not_null(body, "AML05: nested body list allocated");
+      if (body) {
+         TestBit.is_equal_int(2, (long long)anvl_members_count(body),
                               "AML05: two nested statements (field, other)");
       }
    }
@@ -557,7 +559,7 @@ static void test_aml13_nested_collections(void) {
       if (middle) {
          TestBit.is_equal_int(ANVL_VALUE_OBJECT, (long long)middle->type,
                               "AML13: player's middle element is an OBJECT");
-         TestBit.is_equal_int(2, (long long)List.size(middle->object.statements),
+         TestBit.is_equal_int(2, (long long)anvl_members_count(middle),
                               "AML13: the nested object has two statements");
       }
    }

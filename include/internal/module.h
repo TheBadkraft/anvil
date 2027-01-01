@@ -38,6 +38,8 @@
 typedef struct anvl_source_t *anvl_source;
 typedef struct anvl_parser_t *anvl_parser;
 
+struct anvl_views_t;
+
 struct anvl_mod_ctx_t {
    list docs;            // list of module_document
    list errors;          // list of anvl_error encountered during scanning/parsing
@@ -59,6 +61,7 @@ struct anvl_mod_ctx_t {
                          // statements). Shared by '$identifier' VarRef and 'base'/inheritance
                          // lookup alike. NULL until mod_resolve_context runs. See
                          // notes/resolution-phase.md.
+   struct anvl_views_t *views; // the views of derived objects' members (internal/member_view.h); NULL without inheritance
    uint64_t max_expanded; // the load option anvil_load_options.max_expanded_nodes; 0 = no limit (the default)
    bool refuse_includes;  // from anvil_load_options.includes and the entry point: the header scan refuses an include
    bool allow_script;     // internal per-load flag: may this load read an AnvilScript document?
@@ -105,8 +108,8 @@ struct anvl_doc_header_t {
    list attributes; // list of anvl_attribute
 };
 
-// An object's member array is read only through internal/members.h (BR-2612-anvl-resolve-001). Under this check
-// (scripts/check-member-seam.sh) any other access to the two fields below is an error.
+// An object's members are read only through internal/members.h (BR-2612-anvl-resolve-001). Under this check
+// (scripts/check-member-seam.sh) any other access to the fields marked with it is an error.
 #ifdef ANVL_CHECK_MEMBER_SEAM
 #define ANVL_MEMBER_FIELD __attribute__((deprecated("read members through internal/members.h")))
 #else
@@ -144,10 +147,11 @@ typedef struct anvl_value_t {
          anvl_slice tag; // blob tag (e.g. @date, @sel); empty for non-blobs or untagged blobs
       } blob;
       struct {
-         list items; // array/tuple: list of anvl_doc_value pointers
+         list items ANVL_MEMBER_FIELD; // array/tuple: list of anvl_doc_value pointers
       } collection;
       struct {
-         list statements ANVL_MEMBER_FIELD; // object: list of anvl_doc_statement pointers
+         list own ANVL_MEMBER_FIELD; // object: the members its own text declares, anvl_statement pointers
+         const struct anvl_view_t *view ANVL_MEMBER_FIELD; // set by Resolution on a derived object
       } object;
       struct {
          anvl_slice target;  // identifier following '$', sigil excluded
@@ -211,12 +215,12 @@ typedef enum {
 
 typedef struct anvl_statement_t {
    anvl_stmt_kind kind;
-   uint8_t merge_state; // resolver scratch for a statement with a base: 0 not merged yet (the arena hands out zeroed memory), 1 being merged, 2 merged
+   uint32_t link; // resolver scratch while linking a statement to its base (resolver.c)
    anvl_slice span;  // full source span of the statement
    anvl_slice name;  // declared identifier; empty only for VARS/IMPORT
    anvl_slice base;  // inheritance base; empty when absent
    anvl_value value; // ASSIGN only; NULL otherwise
-   list body ANVL_MEMBER_FIELD; // OBJECT_BLOCK only; nested list of anvl_statement pointers
+   list own_body ANVL_MEMBER_FIELD; // OBJECT_BLOCK only; nested list of anvl_statement pointers
    list attributes;  // anvl_attribute pointers, or NULL
 } anvl_statement_t;
 typedef anvl_statement_t *anvl_statement;
