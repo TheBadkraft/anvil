@@ -10,6 +10,7 @@
 #include "internal/keyed_hash.h"
 #include "internal/members.h"
 // ----------------
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,8 +62,9 @@ struct anvl_view_t {
 struct anvl_views_t {
    anvl_view *views;
    size_t n, cap;
-   anvl_statement *stmts; // every view's own members, in the order added
+   const void **stmts;    // every view's own members (statements, or a set of attributes' attributes), in the order added
    size_t stmt_n, stmt_cap;
+   size_t key_at; // where an item's name slice lies in it
    uint32_t *slots; // while sealing, by statement number - 1
    view_node *nodes; // nodes[0] is unused
    size_t node_n, node_cap;
@@ -105,8 +107,13 @@ static void trim(void **items, size_t *cap, size_t need, size_t size) {
    }
 }
 
-static bool named(const anvl_statement_t *stmt, const char *name, size_t len) {
-   return Source.slice_length(stmt->name) == len && (len == 0 || memcmp(stmt->name.start, name, len) == 0);
+static anvl_slice key_of(const anvl_views_t *set, uint32_t item) {
+   return *(const anvl_slice *)(const void *)((const char *)set->stmts[item] + set->key_at);
+}
+
+static bool named(const anvl_views_t *set, uint32_t item, const char *name, size_t len) {
+   anvl_slice key = key_of(set, item);
+   return Source.slice_length(key) == len && (len == 0 || memcmp(key.start, name, len) == 0);
 }
 
 static uint32_t slot_of(const anvl_views_t *set, uint32_t leaf) { return set->slots[(leaf & ~LEAF) - 1]; }
@@ -166,8 +173,8 @@ static uint32_t tree_erase(anvl_views_t *set, uint32_t ref, uint32_t key) {
    return put_node(set, ref, node);
 }
 
-// The member at `index`, below the view's count, of a view of a small set.
-static anvl_statement small_at(const anvl_views_t *set, const anvl_view *view, uint32_t index) {
+// The member at `index`, below the view's count, of a view of a small set: its item number.
+static uint32_t small_at(const anvl_views_t *set, const anvl_view *view, uint32_t index) {
    while (index >= view->own) {
       uint32_t kept = ~view->root; // the base's members this view does not override
       for (index -= view->own; index > 0; index--) {
@@ -176,14 +183,14 @@ static anvl_statement small_at(const anvl_views_t *set, const anvl_view *view, u
       index = (uint32_t)__builtin_ctz(kept);
       view = &set->views[view->base];
    }
-   return set->stmts[view->first + index];
+   return view->first + index;
 }
 
 // Where the `len` bytes at `name` are in the table: their entry, or the empty one they would take.
 static uint32_t name_at(const anvl_views_t *set, const char *name, size_t len) {
    size_t mask = set->name_cap - 1;
    size_t at = (size_t)anvl_keyed_hash(name, len) & mask; // keyed: no input can choose the collisions
-   while (set->names[at].named && !named(set->stmts[set->names[at].named - 1], name, len)) {
+   while (set->names[at].named && !named(set, set->names[at].named - 1, name, len)) {
       at = (at + 1) & mask;
    }
    return (uint32_t)at;
@@ -223,7 +230,7 @@ static void build(anvl_views_t *set, uint32_t id) {
    view->pos = set->visited++;
    for (uint32_t i = 0; i < view->own; i++) {
       uint32_t at = view->first + i;
-      anvl_slice name = set->stmts[at]->name;
+      anvl_slice name = key_of(set, at);
       view_name *entry = &set->names[set->name_of[at] = name_at(set, name.start, Source.slice_length(name))];
       entry->named = entry->named ? entry->named : at + 1;
       if (entry->live) { // overridden: the base's member leaves this view
@@ -284,7 +291,13 @@ static bool build_forest(anvl_views_t *set) {
    return ok && !set->failed;
 }
 
-anvl_views anvl_views_new(void) { return calloc(1, sizeof(anvl_views_t)); }
+anvl_views anvl_views_new(void) {
+   anvl_views_t *set = calloc(1, sizeof *set);
+   if (set) {
+      set->key_at = offsetof(anvl_statement_t, name);
+   }
+   return set;
+}
 
 void anvl_views_dispose(anvl_views views) {
    if (views) {
@@ -347,9 +360,9 @@ static void build_small(anvl_views_t *set) {
       }
       uint32_t mask = 0;
       for (uint32_t i = 0; i < view->own; i++) {
-         anvl_slice name = set->stmts[view->first + i]->name;
+         anvl_slice name = key_of(set, view->first + i);
          for (uint32_t k = 0; k < base->count; k++) {
-            if (named(small_at(set, base, k), name.start, Source.slice_length(name))) {
+            if (named(set, small_at(set, base, k), name.start, Source.slice_length(name))) {
                mask |= 1u << k;
                break;
             }
@@ -400,7 +413,7 @@ usize anvl_views_bytes(anvl_views views) {
 
 usize anvl_view_count(const anvl_view *view) { return view ? view->count : 0; }
 
-anvl_statement anvl_view_at(const anvl_view *view, usize index) {
+static const void *item_at(const anvl_view *view, usize index) {
    if (!view || index >= view->count) {
       return NULL;
    }
@@ -409,7 +422,7 @@ anvl_statement anvl_view_at(const anvl_view *view, usize index) {
       return set->stmts[view->first + index];
    }
    if (!set->large) {
-      return small_at(set, view, (uint32_t)index);
+      return set->stmts[small_at(set, view, (uint32_t)index)];
    }
    uint32_t ref = view->root;
    while (!(ref & LEAF)) { // the highest slots first
@@ -421,11 +434,12 @@ anvl_statement anvl_view_at(const anvl_view *view, usize index) {
    return set->stmts[(ref & ~LEAF) - 1];
 }
 
-anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
+anvl_statement anvl_view_at(const anvl_view *view, usize index) { return (anvl_statement)item_at(view, index); }
+
+static const void *item_find(const anvl_view *view, const char *name, usize len) {
    for (usize i = 0; view && i < view->own; i++) {
-      anvl_statement stmt = view->set->stmts[view->first + i];
-      if (named(stmt, name, len)) {
-         return stmt;
+      if (named(view->set, view->first + (uint32_t)i, name, len)) {
+         return view->set->stmts[view->first + i];
       }
    }
    if (!view) {
@@ -436,9 +450,8 @@ anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len
       while (view->base != ANVL_VIEW_NONE) {
          view = &set->views[view->base];
          for (usize i = 0; i < view->own; i++) {
-            anvl_statement stmt = set->stmts[view->first + i];
-            if (named(stmt, name, len)) {
-               return stmt;
+            if (named(set, view->first + (uint32_t)i, name, len)) {
+               return set->stmts[view->first + i];
             }
          }
       }
@@ -458,6 +471,10 @@ anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len
    return stmt ? set->stmts[stmt - 1] : NULL;
 }
 
+anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
+   return (anvl_statement)item_find(view, name, len);
+}
+
 anvl_view_cursor anvl_view_walk(const anvl_view *view) {
    anvl_view_cursor cursor = {.view = view};
    if (view && view->set->large && view->root) {
@@ -471,7 +488,7 @@ bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out) {
       if (cursor->depth >= cursor->view->count) {
          return false;
       }
-      *out = small_at(cursor->view->set, cursor->view, cursor->depth++);
+      *out = (anvl_statement)cursor->view->set->stmts[small_at(cursor->view->set, cursor->view, cursor->depth++)];
       return true;
    }
    if (cursor->depth == 0) {
@@ -483,14 +500,14 @@ bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out) {
       cursor->stack[cursor->depth++] = set->nodes[ref].child[0];
       ref = set->nodes[ref].child[1];
    }
-   *out = set->stmts[(ref & ~LEAF) - 1];
+   *out = (anvl_statement)set->stmts[(ref & ~LEAF) - 1];
    return true;
 }
 
 uint32_t anvl_view_root(const anvl_view *view) { return view && view->set->large ? view->root : 0; }
 
 anvl_statement anvl_view_leaf(const anvl_view *view, uint32_t ref) {
-   return ref & LEAF ? view->set->stmts[(ref & ~LEAF) - 1] : NULL;
+   return ref & LEAF ? (anvl_statement)view->set->stmts[(ref & ~LEAF) - 1] : NULL;
 }
 
 void anvl_view_children(const anvl_view *view, uint32_t ref, uint32_t child[2]) {
