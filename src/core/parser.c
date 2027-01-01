@@ -1106,7 +1106,7 @@ static bool parse_statement_in(anvl_source src, anvl_statement *out_stmt, name_s
       // OBJECT_BLOCK statement ('ident { ... };') and an ASSIGN statement with an object
       // value ('ident := { ... };') are indistinguishable through anvil_statement_get_value
       // — see notes/public-api.md's OBJECT_BLOCK-traversal entry. Aliases .body, never
-      // copies it — same "alias, don't copy" reasoning already used for inheritance merging.
+      // copies it — same "alias, don't copy" reasoning as for an inherited member.
       (*out_stmt)->value = Source.new_node(src, ANVL_NODE_VALUE, &parser.err_code);
       if (!(*out_stmt)->value) {
          parser_set_error(src, ANVL_ERR_MEMORY_ALLOC_FAILED);
@@ -1736,7 +1736,7 @@ static bool parse_collection_body(anvl_source src, anvl_value *out_value, const 
    Source.init_slice(src, &(*out_value)->text);
    (*out_value)->text.start = start;
    (*out_value)->text.end = Source.at(src);
-   (*out_value)->collection.items = items;
+   anvl_elements_adopt(*out_value, items);
 
    return true; // Successfully parsed collection
 }
@@ -1789,7 +1789,7 @@ static bool parse_tuple(anvl_source src, anvl_value *out_value) {
 // Parse an object-typed value ('name := { statements };') — the exact same recursive
 // statement-list shape as the direct OBJECT_BLOCK statement form (see parse_statement_list's
 // own doc comment), just reached through ':=' instead of directly. No 'PAIR'/key-value form —
-// object.statements is a nested statement list, same as OBJECT_BLOCK's own body.
+// An object's own member list is a nested statement list, same as OBJECT_BLOCK's own body.
 static bool parse_object_value(anvl_source src, anvl_value *out_value) {
    const char *start = Source.at(src);
 

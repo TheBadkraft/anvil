@@ -5,10 +5,9 @@
  * member_view.h - Internal: views of inherited members                   *
  * (BR-2612-anvl-resolve-001 phase 2). See notes/resolution-phase.md.     *
  * ---------------------------------------------------------------------- *
- * A view answers count/at/find/cursor for a based object exactly as the  *
- * merge would, without copying a base's members: the object's own        *
- * members, then the base's members that they do not override, nearest    *
- * level first.                                                           *
+ * A view answers count/at/find/cursor for a based object without copying *
+ * a base's members: the object's own members, then the base's members    *
+ * that they do not override, nearest level first.                                                           *
  *                                                                        *
  * Use: anvl_views_new, anvl_views_add for every object, each base before *
  * what derives from it, anvl_views_seal once, then anvl_views_get.       *
@@ -31,7 +30,8 @@ typedef struct anvl_view_t anvl_view;
 typedef struct {
    const anvl_view *view;
    uint32_t depth;
-   uint32_t stack[33]; // the subtrees still to walk: one per bit of a slot, and the next one
+   uint32_t stack[33]; // the subtrees still to walk: one per bit of a slot, and the next one (a small set uses none, and
+                       // `depth` is the next index)
 } anvl_view_cursor;
 
 /** An empty set of views; NULL when out of memory. */
@@ -60,10 +60,12 @@ usize anvl_views_bytes(anvl_views views);
 /** The number of members: O(1). */
 usize anvl_view_count(const anvl_view *view);
 
-/** The member at `index`; NULL when out of range. O(1) for an own member, O(log n) for an inherited one. */
+/** The member at `index`; NULL when out of range. O(1) for an own member, O(log n) for an inherited one; in a small
+ * set (no view can have more than 16 members) an inherited one follows the chain, at most 16 views long. */
 anvl_statement anvl_view_at(const anvl_view *view, usize index);
 
-/** The member named by the `len` bytes at `name`; NULL when there is none. O(own), then O(log N). */
+/** The member named by the `len` bytes at `name`; NULL when there is none. O(own), then O(log N); in a small set the
+ * views of the chain are scanned nearest first, at most 16 members in all. */
 anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len);
 
 /** A walk of the view from its first member: a whole walk is O(count). */

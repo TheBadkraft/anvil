@@ -120,6 +120,22 @@ static void test_ms08_resolver(void) { check_seam("src/core/resolver.c", "resolv
 
 static void test_ms09_every_source(void) { check_seam("", "no source outside the seam touches the member fields"); }
 
+// An object's list shares its place in the value's union with an array's: reading collection.items on an object value
+// would read the members past the seam, so the check refuses collection.items outside the seam as well.
+static void test_ms10_union_alias(void) {
+   FILE *f = fopen("bin/member_seam_probe.c", "w");
+   TestBit.is_not_null(f, "a probe file");
+   if (!f) {
+      return;
+   }
+   fputs("#include \"internal/module.h\"\nvoid *probe(anvl_value v) { return v->collection.items; }\n", f);
+   fclose(f);
+   fflush(stdout);
+   TestBit.is_true(system("sh ../../scripts/check-member-seam.sh test/unit/bin/member_seam_probe.c > /dev/null 2>&1") != 0,
+                   "v->collection.items outside the seam is refused");
+   remove("bin/member_seam_probe.c");
+}
+
 int main(void) {
    TestBit.run_ex("MS01_count", NULL, test_ms01_count, th);
    TestBit.run_ex("MS02_at", NULL, test_ms02_at, th);
@@ -130,5 +146,6 @@ int main(void) {
    TestBit.run_ex("MS07_construction_uses_the_seam", NULL, test_ms07_construction, th);
    TestBit.run_ex("MS08_resolver_uses_the_seam", NULL, test_ms08_resolver, th);
    TestBit.run_ex("MS09_every_source_uses_the_seam", NULL, test_ms09_every_source, th);
+   TestBit.run_ex("MS10_union_alias_is_refused", NULL, test_ms10_union_alias, th);
    return TestBit.report();
 }
