@@ -187,15 +187,18 @@ sv-block-comment  ::= "/*" ( !"*/" [^#x0A] )* "*/"
    body. A document of only whitespace/comments is valid (empty body). *)
 document          ::= ws* shebang? header body EOF
 
-(* source.c:431. The shebang is "#!" + EXACTLY three lower-case bytes, five
-   bytes in all. NOTHING has to follow it: "#!amlx:=1;" is the shebang "#!aml"
-   followed by the statement "x:=1;". One immediately following LF, if
-   present, is consumed (cosmetic, source.c:482); a CR is not. Leading ws is
-   skipped only as ws: a COMMENT before the shebang makes it a "#!" in the
-   wrong place (C03, 2005). That is an owner ruling, not only reader
-   behaviour: the shebang comes first (C03, README.md O16). The shebang
-   selects the dialect (C01, C04). *)
-shebang           ::= "#!" ( "aml" | "amp" | "asl" ) #x0A?
+(* source.c:431. The shebang is "#!" + a lower-case dialect token: aml, amp
+   or asl (three bytes) or anvs (four bytes, an AnvilScript library; owner
+   rulings 2026-12-31, Rivet Q-229 and Q-230, FR-2612-anvl-asl-013). NOTHING
+   has to follow it: "#!amlx:=1;" is the shebang "#!aml" followed by the
+   statement "x:=1;", and "#!anvsx:=1;" is "#!anvs" followed by "x:=1;".
+   Adding anvs takes nothing away: every "#!anv..." was 2011 before. One
+   immediately following LF, if present, is consumed (cosmetic,
+   source.c:482); a CR is not. Leading ws is skipped only as ws: a COMMENT
+   before the shebang makes it a "#!" in the wrong place (C03, 2005). That
+   is an owner ruling, not only reader behaviour: the shebang comes first
+   (C03, README.md O16). The shebang selects the dialect (C01, C04). *)
+shebang           ::= "#!" ( "aml" | "amp" | "asl" | "anvs" ) #x0A?
 
 (* ======================================================================== *)
 (* 4. Header: includes, then module attributes                              *)
@@ -465,16 +468,18 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
  first recorded error is reported (parser.c:1721-1758).
 
  --- Shebang and dialect --------------------------------------------------
- C01  A shebang whose three bytes are not aml/amp/asl, or that has fewer than
-      five bytes before EOF ("#!", "#!am", "#!AML", "#! aml", "#!xyz"):
+ C01  A "#!" not followed by one of the tokens aml, amp, asl, anvs ("#!",
+      "#!am", "#!AML", "#! aml", "#!xyz", "#!anv", "#!anvl", "#!ANVS"):
         2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT, 1:1, dialect line ERROR.
       (source.c:455-481; document.c:448-451.) No separator is ever needed
       after a valid shebang (source.c:447-458, test_source.c SRC39).
- C02  "#!asl" in a build without AnvilScript (the default, WITH_ASL=0):
+ C02  "#!asl" or "#!anvs" in a build without AnvilScript (the default,
+      WITH_ASL=0):
         2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, category HEADER, at the byte
       after the shebang and its optional LF: "#!asl\nx:=1;" 2:1,
-      "#!aslx:=1;" and "#!asl\r\nx:=1;" 1:6. The same check refuses a
-      shebang-less .asl file (C27). (document.c:453-468.)
+      "#!aslx:=1;" and "#!asl\r\nx:=1;" 1:6; for "#!anvs" 2:1 or 1:7. The
+      same check refuses a shebang-less .asl or .anvs file (C27).
+      (document.c:453-468.)
  C03  A second "#!" where a statement/header item could start, in a document
       that opened with a shebang: 2004 ANVL_ERR_PARSER_MULTIPLE_SHEBANG.
       A "#!" with no opening shebang (including one after a comment, or
@@ -491,13 +496,15 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       buffer/stdin is AML. The hint (files.c:110-130 files_get_dialect_hint;
       source.c:145-165) is taken from the text after the LAST "." of the
       WHOLE path (strrchr) and compared EXACTLY and case-sensitively with
-      ".amp" -> AMP, ".asl" -> ASL, ".aml" and ".anvl" -> AML; anything else
-      (".AMP", ".txt", no "." at all) -> AML. A "." in a directory name
+      ".amp" -> AMP, ".asl" -> ASL, ".anvs" -> an AnvilScript library,
+      ".aml" and ".anvl" -> AML; anything else (".AMP", ".ANVS", ".txt",
+      no "." at all) -> AML. A "." in a directory name
       counts only when what follows it, to the end of the path, is exactly
       one of those: "dir/a.amp" is AMP, "a.amp/f" is AML (the "extension" is
       ".amp/f"), "dir.asl/x.anvl" is AML. A shebang always beats the hint:
       "#!aml" in a .asl file is AML, "#!amp" in one is AMP. A .asl file
-      with no shebang is ASL, refused in the default build (C27).
+      with no shebang is ASL, and a .anvs file a library, both refused in the
+      default build (C27).
 
  --- Header ----------------------------------------------------------------
  C05  An "include" word followed by a non-identifier-part is read as an
@@ -791,8 +798,14 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       Allowed in AMP: scalars (string, blob, bare, number, bool, null), flat
       arrays and tuples of scalars (the same min counts, trailing comma),
       comments, CR/LF, the fragment form. The same lexical rules apply.
- C27  ASL (shebang #!asl, or .asl). In the default build (WITH_ASL=0) the
-      shebang is 2012 (C02), and so is a .asl file WITHOUT a shebang (C04):
+ C27  ASL (shebang #!asl, or .asl), and the AnvilScript library (shebang
+      #!anvs, or .anvs), which is refused exactly as ASL is: everything below
+      for #!asl and .asl holds for #!anvs and .anvs, with 1:7 for 1:6. What a
+      library holds is the AnvilScript companion's (spec/anvilscript). A
+      library's dialect is ASL: "#!anvs" and ".anvs" report dialect ASL,
+      as "#!asl" does, and being a library is a property apart from the
+      dialect (ASL Engineer, 2026-12-31). In the default build (WITH_ASL=0)
+      the shebang is 2012 (C02), and so is a .asl file WITHOUT a shebang (C04):
         2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED at 1:1, category HEADER,
         message "Document is AnvilScript by its '.asl' extension, but this
         build of Anvil Native was compiled without AnvilScript support
