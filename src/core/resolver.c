@@ -958,23 +958,27 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
  * Only a load with anvil_load_options.max_expanded_nodes set gets here; without it none of this runs. The expanded
  * size is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
  * refers to (a reference counts as its target, not as itself; an unresolved one is a leaf of 1) and every derived
- * statement holds a copy of the fields it inherits. It is counted, never walked: the
- * vertices are the top-level statements, a vertex's own count is the nodes of its subtree up to its references, and
- * its edges are those references, so a vertex's total is its own count plus the totals of its targets, each computed
- * once. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
+ * statement holds a copy of the fields it inherits. It is counted, never walked: the vertices are the top-level
+ * statements, the inherited members' values and the inner nodes that the views' trees share (a node's total is the
+ * sum over its members; a small view has no tree, and at most 16 members). A vertex's own count is the nodes of its
+ * subtree up to its references, and its edges are those references and halves, so its total is its own count plus the
+ * totals of its targets, each computed once: the cost is that of what the document writes and of the views, never of
+ * what it resolves to. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
  * and saturating 64-bit sums, fills the totals.
  * ---------------------------------------------------------------------- */
 _Thread_local usize anvl_expansion_last_work;
 
 typedef struct {
    anvl_value value;
-   const char *at; // where its statement starts, for the error
+   union {
+      const char *at;        // a statement: where it starts, for the error
+      const anvl_view *view; // an inner node of a view's tree (`branch` set, no value): the view it was reached from
+   };
    uint64_t own, total;
    uint32_t first, end, cursor; // this vertex's edges: ex_graph.edges[first .. end)
    uint8_t state;               // 0 not scanned, 1 on the stack, 2 total known
    bool derived;                // a statement with a base: its members are vertices, counted once for all who inherit them
-   const anvl_view *view;       // set with `branch` for a vertex that is an inner node of a view's tree (no value)
-   uint32_t branch;
+   uint32_t branch;             // the inner ref of a vertex that is a node of a view's tree, else 0
 } ex_vertex;
 
 typedef struct {
@@ -1081,7 +1085,7 @@ static bool ex_scan(ex_graph *g, uint32_t u) {
    ex_vertex *x = &g->v[u];
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
-   if (x->view) { // an inner node: its two halves
+   if (x->branch) { // an inner node: its two halves
       uint32_t child[2];
       anvl_view_children(x->view, x->branch, child);
       if (!ex_below(g, x, x->view, child[0]) || !ex_below(g, x, x->view, child[1])) {
