@@ -802,6 +802,87 @@ static void test_mv17_small_views(void) {
    oracle("forests around the small limit", &(shape){9, 12, 4, 70, 10}, 2000, 0x5eed0009);
 }
 
+// The members below `ref`, highest slot first, appended to out.
+static usize tree_members(const anvl_view *v, uint32_t ref, anvl_statement *out, usize n, usize cap) {
+   anvl_statement leaf = anvl_view_leaf(v, ref);
+   if (leaf) {
+      if (n < cap) {
+         out[n] = leaf;
+      }
+      return n + 1;
+   }
+   uint32_t child[2] = {0, 0};
+   anvl_view_children(v, ref, child);
+   if (!child[0] || !child[1]) {
+      return cap + 1;
+   }
+   n = tree_members(v, child[1], out, n, cap);
+   return n > cap ? n : tree_members(v, child[0], out, n, cap);
+}
+
+// Whether the tree below `ref` holds the node or leaf `want`.
+static bool holds_ref(const anvl_view *v, uint32_t ref, uint32_t want) {
+   if (!ref || !want) {
+      return false;
+   }
+   if (ref == want) {
+      return true;
+   }
+   if (anvl_view_leaf(v, ref)) {
+      return false;
+   }
+   uint32_t child[2] = {0, 0};
+   anvl_view_children(v, ref, child);
+   return holds_ref(v, child[0], want) || holds_ref(v, child[1], want);
+}
+
+static void test_mv18_nodes(void) {
+   enum { N = 40 };
+   forest f = {.prefix = "m"};
+   forest_node(&f, -1);
+   for (int i = 0; i < 30; i++) {
+      forest_member(&f, i);
+   }
+   forest_node(&f, 0);
+   forest_member(&f, 30);
+   forest_node(&f, 0);
+   forest_member(&f, 3);
+   loaded l;
+   bool ok = parse_forest(&f, NULL, &l) && build_views(&f, &l);
+   TestBit.is_true(ok, "builds");
+   for (int i = 0; ok && i < 3; i++) {
+      const anvl_view *v = view_of(&l, i);
+      anvl_statement got[N];
+      uint32_t root = anvl_view_root(v);
+      usize n = root ? tree_members(v, root, got, 0, N) : 0;
+      bool same = n == anvl_view_count(v);
+      for (usize k = 0; same && k < n; k++) {
+         same = got[k] == anvl_view_at(v, k);
+      }
+      TestBit.is_true(same, "the tree holds the view's members in index order");
+   }
+   if (ok) { // o1 adds one member to o0: its tree holds o0's whole tree as one node
+      uint32_t base = anvl_view_root(view_of(&l, 0)), child[2] = {0, 0};
+      anvl_view_children(view_of(&l, 1), anvl_view_root(view_of(&l, 1)), child);
+      anvl_view_children(view_of(&l, 0), base, child); // the insert copied one path: the base's other half is shared
+      const anvl_view *d = view_of(&l, 1);
+      TestBit.is_true(base && (holds_ref(d, anvl_view_root(d), child[0]) || holds_ref(d, anvl_view_root(d), child[1])),
+                      "the derived tree shares the base's");
+      usize nodes = anvl_views_node_count(l.views);
+      TestBit.is_true(base && base < nodes && nodes < 3 * 32, "inner refs are dense");
+   }
+   unload(&l);
+   forest_free(&f);
+   const char *small[] = {"-1 1 2", "0 3"};
+   forest g;
+   if (load_spec(small, 2, &g, &l)) {
+      TestBit.is_equal_int(0, (long long)anvl_view_root(view_of(&l, 1)), "a small view has no tree");
+      TestBit.is_equal_int(0, (long long)anvl_views_node_count(l.views), "a small set has no nodes");
+   }
+   unload(&l);
+   forest_free(&g);
+}
+
 int main(void) {
    TestBit.run_ex("MV01_unbased", NULL, test_mv01_unbased, th);
    TestBit.run_ex("MV02_add_and_get", NULL, test_mv02_add_and_get, th);
@@ -820,5 +901,6 @@ int main(void) {
    TestBit.run_ex("MV15_growth_chain", NULL, test_mv15_growth_chain, th);
    TestBit.run_ex("MV16_growth_derivations", NULL, test_mv16_growth_derivations, th);
    TestBit.run_ex("MV17_small_views", NULL, test_mv17_small_views, th);
+   TestBit.run_ex("MV18_nodes", NULL, test_mv18_nodes, th);
    return TestBit.report();
 }

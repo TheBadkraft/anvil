@@ -531,12 +531,12 @@ static usize resolve_varrefs(module_context ctx) {
  * dump's `doc` records) and, inside a document, by byte offset. The rule does not depend on how the search
  * visits the statements.
  *
- * Cost: time and memory O(size of the document + the inherited member count). Every reference is visited once for its
- * statement and once for each inherited field that holds it; a field a statement inherits from a base is a vertex of
- * its own (the same field value is in the member list of every statement that derives from it), holding the references
- * of its subtree once, and a deriving statement has one edge to it, never a copy of its references. The vertices are the
- * statements and those fields; the edges are the references (at most twice) and one per inherited field per deriving
- * statement, so at most the document plus the inherited member count. The components are found iteratively (Tarjan);
+ * Cost: time and memory O(size of the document and of the views), never of what the document resolves to. The members of
+ * derived statements are reached through what their views share (internal/member_view.h): a member is a vertex, holding
+ * the references of its subtree once, and an inner node of a view's tree is a vertex with an edge to each half that
+ * holds a reference (member_view: O(own log n) nodes per object). A deriving statement has one edge to its view's tree,
+ * or, for a small view, at most 16 to its members. So every reference is visited at most twice, and reachability, hence
+ * which references lie on a cycle, is that of the walker's graph. The components are found iteratively (Tarjan);
  * nothing recurses, so a chain of 100000 statements is as safe as one of three. The counts are 32 bits and checked: a
  * graph of 4 billion vertices or edges is refused as out of memory, never wrapped. Documents with no resolved
  * reference skip the pass.
@@ -578,6 +578,7 @@ typedef struct {
    usize best_doc;
    rc_cached *cache; // open addressing: a field's value -> its vertex, so an aliased field is walked once
    usize cache_cap, cache_count;
+   uint32_t *branch; // by inner ref of a view's tree: 0 not visited, 1 no reference below, else its vertex + 2
 } rc_graph;
 
 static usize rc_hash(const void *p, usize cap) {
@@ -715,42 +716,79 @@ static bool rc_cache_put(rc_graph *g, anvl_value v, uint32_t node) {
    return true;
 }
 
-// Adds the edges of statement i. A statement with a base lists fields it inherited, aliased: the same field value is in
-// the member list of every statement that derives from it. Each such field is a vertex of its own, holding the
-// references of its subtree (walked once); a deriving statement has one edge to it, not a copy of its references. A
-// field with no reference has no vertex.
+// The vertex holding the references of the subtree of member f of a derived statement, RC_NONE when it holds none. A
+// member is the same statement in every object that has it, so its subtree is walked once.
+static bool rc_field(rc_graph *g, anvl_statement f, anvl_value **stack, usize *cap, uint32_t *node) {
+   *node = RC_NONE;
+   if (!f || !f->value) {
+      return true;
+   }
+   rc_cached *c = rc_cache_slot(g, f->value);
+   if (c && c->key == f->value) {
+      *node = c->node;
+      return true;
+   }
+   usize before = g->edge_count;
+   if (g->total >= UINT32_MAX - 2) {
+      return false;
+   }
+   *node = g->total++;
+   if (!rc_scan_value(g, *node, f->value, stack, cap)) {
+      return false;
+   }
+   if (g->edge_count == before) { // no reference in it: no vertex
+      g->total--;
+      *node = RC_NONE;
+   }
+   return rc_cache_put(g, f->value, *node);
+}
+
+// The vertex for the members below `ref` of a view's tree, RC_NONE when no reference is below. Views share their trees,
+// so each inner node is one vertex however many objects have its members, and a node with one such child is that child:
+// a walker reaches the same references either way. The depth is at most 32.
+static bool rc_tree(rc_graph *g, const anvl_view *view, uint32_t ref, anvl_value **stack, usize *cap, uint32_t *node) {
+   anvl_statement f = anvl_view_leaf(view, ref);
+   if (f) {
+      return rc_field(g, f, stack, cap, node);
+   }
+   if (g->branch[ref]) {
+      *node = g->branch[ref] == 1 ? RC_NONE : g->branch[ref] - 2;
+      return true;
+   }
+   uint32_t child[2], low = RC_NONE, high = RC_NONE;
+   anvl_view_children(view, ref, child);
+   if (!rc_tree(g, view, child[0], stack, cap, &low) || !rc_tree(g, view, child[1], stack, cap, &high)) {
+      return false;
+   }
+   *node = low == RC_NONE ? high : low;
+   if (low != RC_NONE && high != RC_NONE) {
+      if (g->total >= UINT32_MAX - 2) {
+         return false;
+      }
+      *node = g->total++;
+      if (!rc_add_edge(g, *node, NULL, low) || !rc_add_edge(g, *node, NULL, high)) {
+         return false;
+      }
+   }
+   g->branch[ref] = *node == RC_NONE ? 1 : *node + 2;
+   return true;
+}
+
+// Adds the edges of statement i. A statement with a base has members of its own and of its bases: one edge to the vertex
+// of its view's tree, or, for a small view (which has none), one to each member that holds a reference.
 static bool rc_scan(rc_graph *g, uint32_t i, anvl_value **stack, usize *cap) {
    anvl_value root = g->nodes[i].value;
    if (!g->nodes[i].derived || root->type != ANVL_VALUE_OBJECT) {
       return rc_scan_value(g, i, root, stack, cap);
    }
+   const anvl_view *view = anvl_members_view(root);
+   uint32_t tree = anvl_view_root(view), node = RC_NONE;
+   if (tree) {
+      return rc_tree(g, view, tree, stack, cap, &node) && (node == RC_NONE || rc_add_edge(g, i, NULL, node));
+   }
    anvl_member_cursor fields = anvl_members_cursor(root);
    for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
-      if (!f || !f->value) {
-         continue;
-      }
-      rc_cached *c = rc_cache_slot(g, f->value);
-      uint32_t node = RC_NONE;
-      if (c && c->key == f->value) {
-         node = c->node;
-      } else {
-         usize before = g->edge_count;
-         if (g->total >= UINT32_MAX - 2) {
-            return false;
-         }
-         node = g->total++;
-         if (!rc_scan_value(g, node, f->value, stack, cap)) {
-            return false;
-         }
-         if (g->edge_count == before) { // no reference in it: no vertex
-            g->total--;
-            node = RC_NONE;
-         }
-         if (!rc_cache_put(g, f->value, node)) {
-            return false;
-         }
-      }
-      if (node != RC_NONE && !rc_add_edge(g, i, NULL, node)) {
+      if (!rc_field(g, f, stack, cap, &node) || (node != RC_NONE && !rc_add_edge(g, i, NULL, node))) {
          return false;
       }
    }
@@ -827,7 +865,9 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
    g.nodes = malloc((capacity ? capacity : 1) * sizeof *g.nodes);
    g.table = calloc(g.table_cap, sizeof *g.table);
    stack = malloc(stack_cap * sizeof *stack);
-   bool ok = g.nodes && g.table && stack;
+   usize branches = anvl_views_node_count(ctx->views);
+   g.branch = branches ? calloc(branches, sizeof *g.branch) : NULL;
+   bool ok = g.nodes && g.table && stack && (g.branch || !branches);
    for (usize d = 0; ok && d < doc_count; d++) {
       module_document doc = NULL;
       List.get(ctx->docs, d, (object *)&doc);
@@ -894,6 +934,7 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
    free(g.comp);
    free(g.edges);
    free(g.cache);
+   free(g.branch);
    anvl_resolver_last_edges = g.edge_count;
    if (!ok) {
       anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
@@ -917,21 +958,27 @@ static anvl_result check_reference_cycles(module_context ctx, anvl_err_code *out
  * Only a load with anvil_load_options.max_expanded_nodes set gets here; without it none of this runs. The expanded
  * size is the number of value nodes a walker visits when every `$` reference is replaced by a copy of the value it
  * refers to (a reference counts as its target, not as itself; an unresolved one is a leaf of 1) and every derived
- * statement holds a copy of the fields it inherits. It is counted, never walked: the
- * vertices are the top-level statements, a vertex's own count is the nodes of its subtree up to its references, and
- * its edges are those references, so a vertex's total is its own count plus the totals of its targets, each computed
- * once. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
+ * statement holds a copy of the fields it inherits. It is counted, never walked: the vertices are the top-level
+ * statements, the inherited members' values and the inner nodes that the views' trees share (a node's total is the
+ * sum over its members; a small view has no tree, and at most 16 members). A vertex's own count is the nodes of its
+ * subtree up to its references, and its edges are those references and halves, so its total is its own count plus the
+ * totals of its targets, each computed once: the cost is that of what the document writes and of the views, never of
+ * what it resolves to. The graph is acyclic (check_reference_cycles ran first), so a depth-first postorder, with an explicit stack
  * and saturating 64-bit sums, fills the totals.
  * ---------------------------------------------------------------------- */
 _Thread_local usize anvl_expansion_last_work;
 
 typedef struct {
    anvl_value value;
-   const char *at; // where its statement starts, for the error
+   union {
+      const char *at;        // a statement: where it starts, for the error
+      const anvl_view *view; // an inner node of a view's tree (`branch` set, no value): the view it was reached from
+   };
    uint64_t own, total;
    uint32_t first, end, cursor; // this vertex's edges: ex_graph.edges[first .. end)
    uint8_t state;               // 0 not scanned, 1 on the stack, 2 total known
-   bool derived;                // a statement with a base: each member is a vertex of its own, counted once for all who inherit it
+   bool derived;                // a statement with a base: its members are vertices, counted once for all who inherit them
+   uint32_t branch;             // the inner ref of a vertex that is a node of a view's tree, else 0
 } ex_vertex;
 
 typedef struct {
@@ -944,6 +991,7 @@ typedef struct {
    anvl_value *scan; // scratch stack of the subtree walk
    usize scan_cap;
    usize work;
+   uint32_t *branch; // by inner ref of a view's tree: its vertex + 1, 0 when not made yet
 } ex_graph;
 
 static uint64_t ex_add(uint64_t a, uint64_t b) {
@@ -1008,18 +1056,55 @@ static uint32_t ex_field(ex_graph *g, anvl_value value) {
    return id;
 }
 
+// A member of a derived statement counts as its value.
+static bool ex_member(ex_graph *g, ex_vertex *x, anvl_statement f) {
+   if (!f || !f->value) {
+      return true;
+   }
+   return f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value));
+}
+
+// The members below `ref` of a view's tree: one member, or a vertex for the inner node, made once however many objects
+// share it. Its total is the sum over its members.
+static bool ex_below(ex_graph *g, ex_vertex *x, const anvl_view *view, uint32_t ref) {
+   anvl_statement f = anvl_view_leaf(view, ref);
+   if (f) {
+      return ex_member(g, x, f);
+   }
+   if (!g->branch[ref]) {
+      g->v[g->n].view = view;
+      g->v[g->n].branch = ref;
+      g->branch[ref] = ++g->n;
+   }
+   return ex_edge(g, g->branch[ref] - 1);
+}
+
 // Walks the subtree of vertex u (members and elements at any depth; not through a reference) and fills its own count
 // and its edges. A derived statement is itself and an edge to the vertex of each member. False means out of memory.
 static bool ex_scan(ex_graph *g, uint32_t u) {
    ex_vertex *x = &g->v[u];
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
-   if (x->derived) {
-      anvl_member_cursor fields = anvl_members_cursor(x->value);
+   if (x->branch) { // an inner node: its two halves
+      uint32_t child[2];
+      anvl_view_children(x->view, x->branch, child);
+      if (!ex_below(g, x, x->view, child[0]) || !ex_below(g, x, x->view, child[1])) {
+         return false;
+      }
+   } else if (x->derived) {
       x->own = 1;
-      for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
-         if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
+      const anvl_view *view = anvl_members_view(x->value);
+      uint32_t tree = anvl_view_root(view);
+      if (tree) {
+         if (!ex_below(g, x, view, tree)) {
             return false;
+         }
+      } else { // a small view: at most 16 members
+         anvl_member_cursor fields = anvl_members_cursor(x->value);
+         for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
+            if (!ex_member(g, x, f)) {
+               return false;
+            }
          }
       }
    } else {
@@ -1131,7 +1216,8 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
          any_derived = any_derived || (stmt && ex_derived(stmt));
       }
    }
-   capacity += any_derived ? declared : 0;
+   usize branches = any_derived ? anvl_views_node_count(ctx->views) : 0; // and for the inner nodes their views share
+   capacity += any_derived ? declared + branches : 0;
    for (g.table_cap = 16; g.table_cap < capacity * 2;) {
       g.table_cap *= 2;
    }
@@ -1140,7 +1226,8 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    g.scan_cap = 64;
    g.scan = malloc(g.scan_cap * sizeof *g.scan);
    uint32_t *stack = malloc((capacity ? capacity : 1) * sizeof *stack);
-   bool ok = g.v && g.table && g.scan && stack;
+   g.branch = branches ? calloc(branches, sizeof *g.branch) : NULL;
+   bool ok = g.v && g.table && g.scan && stack && (g.branch || !branches);
    for (usize d = 0; ok && d < doc_count; d++) {
       module_document doc = NULL;
       List.get(ctx->docs, d, (object *)&doc);
@@ -1181,6 +1268,7 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    free(g.table);
    free(g.scan);
    free(g.edges);
+   free(g.branch);
    free(stack);
    if (!ok || over != RC_NONE) {
       *out_err_code = ok ? ANVL_ERR_RESOLVER_EXPANSION_LIMIT : ANVL_ERR_MEMORY_ALLOC_FAILED;
@@ -1188,6 +1276,19 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
       return ANVL_RES_ERR;
    }
    return ANVL_RES_OK;
+}
+
+// The result of a phase that failed with `err_code`. A phase records its error; when that record found no memory, the
+// load reports that instead of failing with no reason.
+static anvl_result resolve_failed(module_context ctx, anvl_err_code err_code, anvl_err_code *out_err_code) {
+   if (!anvl_error_is_set(ctx->errors)) {
+      err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+      anvl_error_set(ctx->errors, err_code, 0, 0, NULL, NULL);
+   }
+   if (out_err_code) {
+      *out_err_code = err_code;
+   }
+   return ANVL_RES_ERR;
 }
 
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code) {
@@ -1204,41 +1305,26 @@ anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code)
    }
 
    if (ANVL_RES_OK != build_identifiers(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (ANVL_RES_OK != validate_bases(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (ANVL_RES_OK != link_all_inheritance(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    // A reference that leads back to a container holding it is an error. With no resolved reference there is
    // nothing to follow, so the check is skipped.
    if (resolve_varrefs(ctx) > 0 && ANVL_RES_OK != check_reference_cycles(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    // The opt-in expansion budget. After the cycle check: an expansion with a cycle has no size, and 4054 names the cause.
    if (ctx->max_expanded && ANVL_RES_OK != check_expansion_limit(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (out_err_code) {
