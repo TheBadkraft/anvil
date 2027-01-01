@@ -132,7 +132,7 @@ static void test_abl01_getters_report_the_constants(void) {
    TestBit.is_true(anvil_get_abi_level() == ANVL_ABI_LEVEL, "level getter returns ANVL_ABI_LEVEL");
    TestBit.is_true(anvil_get_abi_level_min() == ANVL_ABI_LEVEL_MIN, "min getter returns ANVL_ABI_LEVEL_MIN");
    TestBit.is_true(ANVL_ABI_LEVEL >= 1, "the level starts at 1 and only rises");
-   TestBit.is_true(ANVL_ABI_LEVEL_MIN == 5, "the minimum is 5: the include default changed for consumers built for older levels");
+   TestBit.is_true(ANVL_ABI_LEVEL_MIN == 6, "the minimum is 6: the attribute getters include inherited attributes");
    TestBit.is_true(anvil_get_abi_level_min() <= anvil_get_abi_level(), "min <= level");
    TestBit.is_true(sizeof(anvil_get_abi_level()) == sizeof(uint32_t), "the level is a uint32_t");
 }

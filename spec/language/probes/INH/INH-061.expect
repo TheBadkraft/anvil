@@ -1,0 +1,6 @@
+status ok
+# k=null is the statement's own k, value null; the base's k is not inherited
+dump-seq name="b" name-span=25-26 base="a" base-span=29-30 attrs=1
+dump-seq attr key="k" key-span=33-34 raw="null" raw-span=35-39 flag=0
+dump-seq value type=NULL span=35-39 text="null"
+nodump from=

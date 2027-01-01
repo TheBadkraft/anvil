@@ -632,6 +632,9 @@ amp-tuple         ::= "(" S scalar S "," S scalar S ( "," S scalar S )* ( "," S 
       object: 4020 ANVL_ERR_PARSER_INHERITANCE_REQUIRES_OBJECT again, but
       category 5 (RESOLVE), at the base name (a := 1; b : a := {c := 1;}; is
       2:5): the same code as the syntax one, from resolver.c (O2).
+      Meaning, not grammar (OWNER RULING 2026-12-28, FR-2612-anvl-spec-007):
+      a based statement inherits its base's attributes, by key, nearest
+      base first; its own come first (Part I 9.1, 9.3).
  C13  The value must START on the line of ":=": SV is skipped there, space,
       tab and comments (OWNER RULING 2026-12-27, Q33; FR-2612-anvl-spec-006).
       A LF or CR where the value should start ("x :=\n 1;") is 2003

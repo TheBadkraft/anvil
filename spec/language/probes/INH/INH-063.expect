@@ -1,0 +1,10 @@
+status ok
+# a chain: the nearest statement that writes a key gives it; from= names that statement
+dump name="b" name-span=28-29 base="a" base-span=32-33 attrs=3
+dump-seq name="c" name-span=60-61 base="b" base-span=64-65 attrs=4
+dump-seq attr key="r" key-span=68-69 raw="" raw-span=none flag=1
+dump-seq attr key="k" key-span=36-37 raw="2" raw-span=38-39 flag=0 from="b"
+dump-seq attr key="q" key-span=41-42 raw="" raw-span=none flag=1 from="b"
+dump-seq attr key="p" key-span=9-10 raw="" raw-span=none flag=1 from="a"
+nodump raw="1" raw-span=6-7 flag=0 from=
+nodump key-span=68-69 raw="" raw-span=none flag=1 from=

@@ -136,6 +136,20 @@ typedef enum {
 } anvil_value_type;
 
 /**
+ * @brief A statement's form (FR-2612-anvl-api-008; Part I 4.2): how it is written. Part I defines the assign and the
+ * block form; the other three are AnvilScript kinds, which only a reader of AnvilScript reports (the keywords
+ * `vars` and `import` are reserved and make no statement yet).
+ */
+typedef enum anvil_statement_form {
+   ANVIL_STATEMENT_NONE = 0,     // no statement (NULL)
+   ANVIL_STATEMENT_ASSIGN,       // name [: base] [@[...]] := value;
+   ANVIL_STATEMENT_OBJECT_BLOCK, // name [: base] [@[...]] { ... };
+   ANVIL_STATEMENT_VARS,         // AnvilScript
+   ANVIL_STATEMENT_IMPORT,       // AnvilScript
+   ANVIL_STATEMENT_FUNCTION,     // AnvilScript
+} anvil_statement_form;
+
+/**
  * @brief Whether a load follows include declarations (anvil_load_options.includes).
  */
 typedef enum anvil_include_mode {

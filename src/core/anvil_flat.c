@@ -473,6 +473,7 @@ void anvil_document_iterator_dispose(anvil_document_iterator it) {
 // Forward declaration — defined below, shared by every buffer-supplied accessor; needed here
 // too for anvil_error_get_message.
 static size_t copy_to_buffer(const char *src, size_t src_len, char *buf, size_t buflen);
+static bool locate_position(const char *data, const char *p, size_t *out_offset, size_t *out_line, size_t *out_column);
 
 anvil_error anvil_document_get_error(anvil_document doc) {
    if (!doc) {
@@ -988,16 +989,27 @@ anvil_attribute anvil_document_find_attribute(anvil_document doc, const char *ke
    return NULL;
 }
 
+// The view of a based statement's attributes, own and inherited; NULL when its own list is all it has.
+static const anvl_view *attribute_view(const anvl_statement_t *s) {
+   anvl_value obj = Source.slice_length(s->base) ? anvl_statement_object(s) : NULL;
+   return obj ? anvl_members_attribute_view(obj) : NULL;
+}
+
 size_t anvil_statement_get_attribute_count(anvil_statement stmt) {
    anvl_statement s = (anvl_statement)stmt;
    if (!s) {
       return 0;
    }
-   return (size_t)List.size(s->attributes);
+   const anvl_view *view = attribute_view(s);
+   return view ? (size_t)anvl_view_count(view) : (size_t)List.size(s->attributes);
 }
 
 anvil_attribute anvil_statement_get_attribute(anvil_statement stmt, size_t index) {
    anvl_statement s = (anvl_statement)stmt;
+   const anvl_view *view = s ? attribute_view(s) : NULL;
+   if (view) {
+      return (anvil_attribute)anvl_view_item(view, index);
+   }
    if (!s || index >= (size_t)List.size(s->attributes)) {
       return NULL;
    }
@@ -1011,6 +1023,10 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
    if (!s || !key) {
       return NULL;
    }
+   const anvl_view *view = attribute_view(s);
+   if (view) {
+      return (anvil_attribute)anvl_view_lookup(view, key, strlen(key));
+   }
    usize count = List.size(s->attributes);
    for (usize i = 0; i < count; i++) {
       anvl_attribute attr = NULL;
@@ -1020,6 +1036,58 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
       }
    }
    return NULL;
+}
+
+size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen) {
+   const anvl_statement_t *s = (anvl_statement)stmt;
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   const anvl_view *view = s && a ? attribute_view(s) : NULL;
+   // what the statement writes lies between its name and its value
+   if (!view || (a->key.start > s->name.start && a->key.start < s->value->text.start)) {
+      return copy_to_buffer("", 0, buf, buflen);
+   }
+   const anvl_statement_t *writer = anvl_view_owner(view, a, a->key.start, Source.slice_length(a->key));
+   if (!writer) {
+      return copy_to_buffer("", 0, buf, buflen);
+   }
+   return copy_to_buffer(writer->name.start, Source.slice_length(writer->name), buf, buflen);
+}
+
+// The public forms are the internal statement kinds, one up, so that 0 can say "no statement".
+_Static_assert((int)ANVIL_STATEMENT_ASSIGN == (int)ANVL_STMT_ASSIGN + 1 && (int)ANVIL_STATEMENT_OBJECT_BLOCK == (int)ANVL_STMT_OBJECT_BLOCK + 1 &&
+                  (int)ANVIL_STATEMENT_VARS == (int)ANVL_STMT_VARS + 1 && (int)ANVIL_STATEMENT_IMPORT == (int)ANVL_STMT_IMPORT + 1 &&
+                  (int)ANVIL_STATEMENT_FUNCTION == (int)ANVL_STMT_FUNCTION + 1,
+               "anvil_statement_form follows anvl_stmt_kind");
+
+anvil_statement_form anvil_statement_get_form(anvil_statement stmt) {
+   return stmt ? (anvil_statement_form)(((anvl_statement)stmt)->kind + 1) : ANVIL_STATEMENT_NONE;
+}
+
+size_t anvil_statement_get_base(anvil_statement stmt, char *buf, size_t buflen) {
+   const anvl_statement_t *s = (anvl_statement)stmt;
+   if (!s || Source.slice_length(s->base) == 0) {
+      return copy_to_buffer("", 0, buf, buflen);
+   }
+   return copy_to_buffer(s->base.start, Source.slice_length(s->base), buf, buflen);
+}
+
+bool anvil_statement_get_base_span(anvil_statement stmt, size_t *out_offset, size_t *out_length) {
+   const anvl_statement_t *s = (anvl_statement)stmt;
+   if (!s || Source.slice_length(s->base) == 0) {
+      return false;
+   }
+   if (out_offset) {
+      *out_offset = (size_t)(s->base.start - s->base.data);
+   }
+   if (out_length) {
+      *out_length = Source.slice_length(s->base);
+   }
+   return true;
+}
+
+bool anvil_statement_get_base_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   const anvl_statement_t *s = (anvl_statement)stmt;
+   return s && Source.slice_length(s->base) != 0 && locate_position(s->base.data, s->base.start, out_offset, out_line, out_column);
 }
 
 size_t anvil_attribute_get_key(anvil_attribute attr, char *buf, size_t buflen) {

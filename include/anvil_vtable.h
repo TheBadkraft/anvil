@@ -72,6 +72,11 @@ typedef struct anvil_statement_i {
    bool (*get_span)(anvil_statement stmt, size_t *out_offset, size_t *out_length);                         // appended: FR-2612-anvl-api-005
    bool (*get_position)(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column);   // appended: FR-2612-anvl-api-005
    size_t (*get_source)(anvil_statement stmt, char *buf, size_t buflen);                                   // appended: FR-2612-anvl-api-005
+   size_t (*get_attribute_from)(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen);     // appended: FR-2612-anvl-spec-007
+   anvil_statement_form (*get_form)(anvil_statement stmt);                                                 // appended: FR-2612-anvl-api-008
+   size_t (*get_base)(anvil_statement stmt, char *buf, size_t buflen);                                     // appended: FR-2612-anvl-api-008
+   bool (*get_base_span)(anvil_statement stmt, size_t *out_offset, size_t *out_length);                    // appended: FR-2612-anvl-api-008
+   bool (*get_base_position)(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column); // appended: FR-2612-anvl-api-008
 } anvil_statement_i;
 extern const anvil_statement_i Statement;
 

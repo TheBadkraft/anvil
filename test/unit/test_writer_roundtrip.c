@@ -620,9 +620,9 @@ static void test_rt09b_include_and_module_attribute(void) {
  * Copies a loaded document back out through the writer using only the
  * public reader API, then repeats on the result: the second copy must be
  * byte-identical to the first (the writer's output is canonical), and
- * must parse without errors. An inheritance base isn't exposed by the
- * reader API, so an inherited object copies as its merged fields; blob
- * tags are (anvil_value_get_blob_tag) and survive the copy.
+ * must parse without errors. A based statement is written with its base and
+ * only its own attributes; its fields copy merged, as the getters give them.
+ * Blob tags are exposed (anvil_value_get_blob_tag) and survive the copy.
  */
 static bool copy_value(anvil_writer w, anvil_value v);
 
@@ -698,6 +698,33 @@ static bool copy_value(anvil_writer w, anvil_value v) {
    return ok;
 }
 
+// Every top-level statement with its attributes, each inherited one marked with the statement that writes it:
+// "leaf:env=null,own,tier=2<mid;".
+static void where_written(anvil_document doc, char *out, size_t cap) {
+   anvil_statement_iterator it = anvil_document_get_statements(doc);
+   anvil_statement s = NULL;
+   size_t at = 0;
+   out[0] = '\0';
+   while (it && anvil_statement_iterator_next(it, &s) && at + 256 < cap) {
+      char name[64] = "", key[64], val[64], from[64];
+      anvil_statement_get_name(s, name, sizeof name);
+      at += (size_t)snprintf(out + at, cap - at, "%s:", name);
+      for (size_t i = 0; i < anvil_statement_get_attribute_count(s) && at + 256 < cap; i++) {
+         anvil_attribute a = anvil_statement_get_attribute(s, i);
+         anvil_attribute_get_key(a, key, sizeof key);
+         size_t vlen = anvil_attribute_get_value(a, val, sizeof val);
+         size_t wlen = anvil_statement_get_attribute_from(s, a, from, sizeof from);
+         at += (size_t)snprintf(out + at, cap - at, "%s%s%s%s%s%s", i ? "," : "", key, vlen ? "=" : "", vlen ? val : "",
+                                wlen ? "<" : "", wlen ? from : "");
+      }
+      at += (size_t)snprintf(out + at, cap - at, ";");
+   }
+   anvil_statement_iterator_dispose(it);
+}
+
+static const char *ATTR_INHERIT_WRITTEN = "base:env=test,tier=1,keep;mid:tier=2,env=test<base,keep<base;"
+                                          "leaf:env=null,own,tier=2<mid,keep<base;plain:env=test<base,tier=1<base,keep<base;";
+
 // Copies `doc` into a finished writer, or returns NULL if the writer rejected something.
 static anvil_writer copy_document(anvil_document doc, const char *label) {
    anvil_writer w = anvil_writer_new(ANVIL_WRITER_AML);
@@ -715,10 +742,15 @@ static anvil_writer copy_document(anvil_document doc, const char *label) {
    while (ok && anvil_statement_iterator_next(it, &s)) {
       char name[256];
       anvil_statement_get_name(s, name, sizeof name);
+      char base[256];
+      size_t based = anvil_statement_get_base(s, base, sizeof base);
       size_t sattrs = anvil_statement_get_attribute_count(s);
-      ok = anvil_writer_statement(w, name, NULL);
+      ok = anvil_writer_statement(w, name, based ? base : NULL);
       for (size_t a = 0; ok && a < sattrs; a++) {
          anvil_attribute attr = anvil_statement_get_attribute(s, a);
+         if (anvil_statement_get_attribute_from(s, attr, NULL, 0)) {
+            continue; // inherited: the base written above gives it
+         }
          char key[128], val[256];
          anvil_attribute_get_key(attr, key, sizeof key);
          size_t vlen = anvil_attribute_get_value(attr, val, sizeof val);
@@ -734,6 +766,29 @@ static anvil_writer copy_document(anvil_document doc, const char *label) {
       return NULL;
    }
    return w;
+}
+
+// RT16 (FR-2612-anvl-spec-007): a document copied through the getters keeps its attributes where they were written.
+static void test_rt16_inherited_attributes_are_not_copied(void) {
+   anvil_document original = anvil_load(fixture_path("attr_inherit.anvl"));
+   TestBit.is_true(original && !anvil_has_errors(original), "RT16: the fixture loads");
+   char want[1024], got[1024];
+   where_written(original, want, sizeof want);
+   TestBit.is_equal_str(ATTR_INHERIT_WRITTEN, want, "RT16: what the fixture resolves to");
+   anvil_writer w = copy_document(original, "attr_inherit.anvl");
+   TestBit.is_not_null(w, "RT16: the writer takes the copy");
+   anvil_dispose(original);
+   size_t len = 0;
+   const char *text = w ? anvil_writer_data(w, &len) : NULL;
+   anvil_document copy = text ? anvil_load_buffer(text, len) : NULL;
+   TestBit.is_true(copy && !anvil_has_errors(copy), "RT16: the copy loads");
+   got[0] = '\0';
+   if (copy) {
+      where_written(copy, got, sizeof got);
+      anvil_dispose(copy);
+   }
+   TestBit.is_equal_str(want, got, "RT16: each attribute where it was written");
+   anvil_writer_dispose(w);
 }
 
 static void test_rt10_fixture_fixed_point(void) {
@@ -1403,6 +1458,7 @@ int main(void) {
    TestBit.run_ex("RT12_duplicate_names_match_reader", NULL, test_rt12_duplicate_names_match_reader,
                   th);
    TestBit.run_ex("RT14_writer_sweep", NULL, test_rt14_writer_sweep, th);
+   TestBit.run_ex("RT16_inherited_attributes_are_not_copied", NULL, test_rt16_inherited_attributes_are_not_copied, th);
    TestBit.run_ex("RT14_builder_sweep", NULL, test_rt14_builder_sweep, th);
    TestBit.run_ex("RT14_builder_bases", NULL, test_rt14_builder_bases, th);
    TestBit.run_ex("RT14_anonymous_block_base", NULL, test_rt14_anonymous_block_base, th);

@@ -1,0 +1,5 @@
+status ok
+# module attributes are not inherited by any statement
+dump name="a" name-span=6-7 base="" base-span=none attrs=0
+dump name="b" name-span=24-25 base="a" base-span=28-29 attrs=0
+nodump from=

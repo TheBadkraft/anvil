@@ -1,0 +1,51 @@
+anvil-dump 2
+mode document
+input-bytes 265
+status ok
+dialect AML
+doc 0 path="<root>" dialect=AML bytes=265
+  stmt kind=ASSIGN name="base" name-span=111-115 base="" base-span=none attrs=3
+    attr key="env" key-span=118-121 raw="test" raw-span=122-126 flag=0
+      value type=BARE span=122-126 text="test"
+    attr key="tier" key-span=128-132 raw="1" raw-span=133-134 flag=0
+      value type=NUMERIC span=133-134 text="1" kind=integer overflow=0 i64=1
+    attr key="keep" key-span=136-140 raw="" raw-span=none flag=1
+    value type=OBJECT span=145-156 text="{ x := 1; }" count=1
+      stmt kind=ASSIGN name="x" name-span=147-148 base="" base-span=none attrs=0
+        value type=NUMERIC span=152-153 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="mid" name-span=158-161 base="base" base-span=164-168 attrs=3
+    attr key="tier" key-span=171-175 raw="2" raw-span=176-177 flag=0
+      value type=NUMERIC span=176-177 text="2" kind=integer overflow=0 i64=2
+    attr key="env" key-span=118-121 raw="test" raw-span=122-126 flag=0 from="base"
+      value type=BARE span=122-126 text="test"
+    attr key="keep" key-span=136-140 raw="" raw-span=none flag=1 from="base"
+    value type=OBJECT span=182-193 text="{ y := 2; }" count=2
+      stmt kind=ASSIGN name="y" name-span=184-185 base="" base-span=none attrs=0
+        value type=NUMERIC span=189-190 text="2" kind=integer overflow=0 i64=2
+      stmt kind=ASSIGN name="x" name-span=147-148 base="" base-span=none attrs=0
+        value type=NUMERIC span=152-153 text="1" kind=integer overflow=0 i64=1
+  stmt kind=OBJECT_BLOCK name="leaf" name-span=195-199 base="mid" base-span=202-205 attrs=4
+    attr key="env" key-span=208-211 raw="null" raw-span=212-216 flag=0
+      value type=NULL span=212-216 text="null"
+    attr key="own" key-span=218-221 raw="" raw-span=none flag=1
+    attr key="tier" key-span=171-175 raw="2" raw-span=176-177 flag=0 from="mid"
+      value type=NUMERIC span=176-177 text="2" kind=integer overflow=0 i64=2
+    attr key="keep" key-span=136-140 raw="" raw-span=none flag=1 from="base"
+    value type=OBJECT span=223-234 text="{ z := 3; }" count=3
+      stmt kind=ASSIGN name="z" name-span=225-226 base="" base-span=none attrs=0
+        value type=NUMERIC span=230-231 text="3" kind=integer overflow=0 i64=3
+      stmt kind=ASSIGN name="y" name-span=184-185 base="" base-span=none attrs=0
+        value type=NUMERIC span=189-190 text="2" kind=integer overflow=0 i64=2
+      stmt kind=ASSIGN name="x" name-span=147-148 base="" base-span=none attrs=0
+        value type=NUMERIC span=152-153 text="1" kind=integer overflow=0 i64=1
+  stmt kind=ASSIGN name="plain" name-span=236-241 base="base" base-span=244-248 attrs=3
+    attr key="env" key-span=118-121 raw="test" raw-span=122-126 flag=0 from="base"
+      value type=BARE span=122-126 text="test"
+    attr key="tier" key-span=128-132 raw="1" raw-span=133-134 flag=0 from="base"
+      value type=NUMERIC span=133-134 text="1" kind=integer overflow=0 i64=1
+    attr key="keep" key-span=136-140 raw="" raw-span=none flag=1 from="base"
+    value type=OBJECT span=252-263 text="{ w := 4; }" count=2
+      stmt kind=ASSIGN name="w" name-span=254-255 base="" base-span=none attrs=0
+        value type=NUMERIC span=259-260 text="4" kind=integer overflow=0 i64=4
+      stmt kind=ASSIGN name="x" name-span=147-148 base="" base-span=none attrs=0
+        value type=NUMERIC span=152-153 text="1" kind=integer overflow=0 i64=1

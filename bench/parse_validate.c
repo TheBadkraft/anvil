@@ -379,7 +379,102 @@ static void bench_validate_small(void) {
    anvil_dispose(sdoc);
 }
 
+/* Attribute-heavy documents (FR-2612-anvl-spec-007). attr_flat: n statements of six attributes and no base. attr_inherit:
+ * a base with eight attributes, n statements with two of their own inheriting it. attr_chain: n deep, one key each of
+ * seven. attr_wide: a base with n attributes, n statements with one of their own inheriting it. */
+static char *gen_attrs(size_t n, int shape, size_t *len) {
+   size_t cap = 256 + n * 96;
+   char *b = malloc(cap);
+   size_t p = (size_t)snprintf(b, cap, "#!aml\n");
+   if (shape == 1) {
+      p += (size_t)snprintf(b + p, cap - p, "base @[a0=0, a1=1, a2=2, a3=3, a4=4, a5=5, f6, f7] := { x := 1; };\n");
+   } else if (shape == 2) {
+      p += (size_t)snprintf(b + p, cap - p, "d0 @[k0=0] := { x := 1; };\n");
+   } else if (shape == 3) {
+      p += (size_t)snprintf(b + p, cap - p, "base @[k0=0");
+      for (size_t i = 1; i < n; i++) {
+         p += (size_t)snprintf(b + p, cap - p, ", k%zu=1", i);
+      }
+      p += (size_t)snprintf(b + p, cap - p, "] := { x := 1; };\n");
+   }
+   for (size_t i = shape == 2 ? 1 : 0; i < n; i++) {
+      if (shape == 0) {
+         p += (size_t)snprintf(b + p, cap - p, "d%zu @[a0=0, a1=1, a2=two, a3=\"3\", f4, f5] := { x := 1; };\n", i);
+      } else if (shape == 1) {
+         p += (size_t)snprintf(b + p, cap - p, "d%zu : base @[a1=%zu, own] := { x := 1; };\n", i, i);
+      } else if (shape == 2) {
+         p += (size_t)snprintf(b + p, cap - p, "d%zu : d%zu @[k%zu=%zu] := { x := 1; };\n", i, i - 1, i % 7, i);
+      } else {
+         p += (size_t)snprintf(b + p, cap - p, "d%zu : base @[own%zu] := { x := 1; };\n", i, i);
+      }
+   }
+   *len = p;
+   return b;
+}
+
+static void bench_attrs(const char *name, size_t n, int shape) {
+   size_t len;
+   char *t = gen_attrs(n, shape, &len), full[64];
+   snprintf(full, sizeof full, "%s_%zu", name, n);
+   bench_load(full, t, len);
+   free(t);
+}
+
+/* Finds k0 (inherited by all but the base) on every statement of a loaded attr_wide document. */
+static void bench_attr_find(size_t n) {
+   size_t len;
+   char *t = gen_attrs(n, 3, &len), full[64];
+   anvil_document d = anvil_load_buffer(t, len);
+   double s[64];
+   for (int i = 0; i < SAMPLES; i++) {
+      double t0 = now_ms();
+      for (int r = 0; r < REPS; r++) {
+         anvil_statement_iterator it = anvil_document_get_statements(d);
+         anvil_statement st = NULL;
+         while (anvil_statement_iterator_next(it, &st)) {
+            if (!anvil_statement_find_attribute(st, "k0")) {
+               fprintf(stderr, "attr_find: k0 not found (a build that does not inherit)\n");
+               anvil_statement_iterator_dispose(it);
+               anvil_dispose(d);
+               free(t);
+               return;
+            }
+         }
+         anvil_statement_iterator_dispose(it);
+      }
+      s[i] = (now_ms() - t0) / REPS;
+   }
+   snprintf(full, sizeof full, "attr_find_wide_%zu", n);
+   report(full, s);
+   anvil_dispose(d);
+   free(t);
+}
+
+static void bench_attributes(void) {
+   bench_attrs("attr_flat", 20000, 0);
+   bench_attrs("attr_inherit", 20000, 1);
+   bench_attrs("attr_chain", 8000, 2);
+   bench_attrs("attr_wide", 5000, 3);
+}
+
 int main(void) {
+   if (getenv("BENCH_ATTR_GROWTH")) {
+      if (getenv("BENCH_SAMPLES")) { SAMPLES = atoi(getenv("BENCH_SAMPLES")); if (SAMPLES > 63) SAMPLES = 63; }
+      if (getenv("BENCH_REPS")) REPS = atoi(getenv("BENCH_REPS"));
+      for (size_t n = 2000; n <= 32000; n *= 4) {
+         bench_attrs("attr_inherit", n, 1);
+         bench_attrs("attr_chain", n, 2);
+         bench_attrs("attr_wide", n, 3);
+         bench_attr_find(n);
+      }
+      return 0;
+   }
+   if (getenv("BENCH_ATTRS_ONLY")) {
+      if (getenv("BENCH_SAMPLES")) { SAMPLES = atoi(getenv("BENCH_SAMPLES")); if (SAMPLES > 63) SAMPLES = 63; }
+      if (getenv("BENCH_REPS")) REPS = atoi(getenv("BENCH_REPS"));
+      bench_attributes();
+      return 0;
+   }
    if (getenv("BENCH_SHAPES")) {
       if (getenv("BENCH_SAMPLES")) { SAMPLES = atoi(getenv("BENCH_SAMPLES")); if (SAMPLES > 63) SAMPLES = 63; }
       if (getenv("BENCH_REPS")) REPS = atoi(getenv("BENCH_REPS"));
@@ -420,6 +515,7 @@ int main(void) {
    if (!getenv("BENCH_NO_REFS")) {
       bench_references();
    }
+   bench_attributes();
    free(floats);
    free(ints);
    free(mixed);

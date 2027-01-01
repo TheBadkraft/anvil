@@ -104,6 +104,20 @@ Body-parse only reads its own document's source (see `document-body-parse.md` §
 - Wired into both `test/unit/Makefile` and `test/infra/Makefile`'s `ANVIL_SRCS`/`all`/per-binary targets, matching every other `src/core/*.c` file's build integration.
 - Full regression (source, module, header, document, registry, body_amp, body_aml, resolver) green; resolver re-confirmed Valgrind-clean after field-merging landed.
 
+## Inherited attributes (FR-2612-anvl-spec-007)
+
+A based statement's attributes are its own, then each of its base's resolved attributes whose key it does not write. That
+is the member rule, so the same views answer it: the member views keep a companion set (`anvl_views_attributes`) whose items
+are the parsed `anvl_attribute`s, named by their keys, with the writing statement of each. Linking adds the attribute view of
+a statement over its base's only when it inherits some attribute, and attaches it to the derived object value
+(`object.attrs`). A statement that inherits none reads its own list and costs nothing; one with attributes of its own gets a
+view (not attached to it) the first time a statement derives from it, during linking, before the views are sealed. Nothing is copied. `anvil_statement_get_attribute_from` is empty for an attribute written between the
+statement's name and its value, and otherwise the writer of the item the view shows under that key.
+
+Cost: time and memory linear in the attributes written (times log for a large set), for a chain of any length and a base of
+any width. A read by index is O(1) for an own attribute and O(log n) for an inherited one; in a set where no view can have
+more than 16 it follows the chain.
+
 ## Related notes
 
 - `document-body-parse.md` — the phase this one follows; defines the statement/value tree Resolution will consume.

@@ -171,8 +171,8 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 5
-#define ANVL_ABI_LEVEL_MIN 5
+#define ANVL_ABI_LEVEL 6
+#define ANVL_ABI_LEVEL_MIN 6
 
 /**
  * @brief The public-ABI level of this core (FR-2612-anvl-api-006).
@@ -575,13 +575,15 @@ anvil_attribute anvil_document_find_attribute(anvil_document doc, const char *ke
 size_t anvil_document_get_path(anvil_document doc, char *buf, size_t buflen);
 
 /**
- * @brief A statement's own `@[...]` attribute count.
+ * @brief The number of a statement's attributes: those it writes, in the order written, and, for a based statement,
+ * then each attribute of its base whose key it does not write (Part I 9.1; ABI level 6). An inherited one is told
+ * apart by anvil_statement_get_attribute_from.
  * @param stmt The statement to check. NULL returns 0.
  */
 size_t anvil_statement_get_attribute_count(anvil_statement stmt);
 
 /**
- * @brief The statement attribute at `index`.
+ * @brief The statement attribute at `index`, over the statement's own and then its inherited ones.
  * @param stmt The statement to index.
  * @param index Zero-based attribute index.
  * @return The attribute handle, or NULL if stmt is NULL or index is out of
@@ -590,12 +592,64 @@ size_t anvil_statement_get_attribute_count(anvil_statement stmt);
 anvil_attribute anvil_statement_get_attribute(anvil_statement stmt, size_t index);
 
 /**
- * @brief The statement attribute named `key`, if any.
+ * @brief The statement attribute named `key`, if any: the statement's own, else the one it inherits.
  * @param stmt The statement to search.
  * @param key The attribute's key.
  * @return The attribute handle, or NULL if not found.
  */
 anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char *key);
+
+/**
+ * @brief The provenance of a statement attribute (FR-2612-anvl-spec-007, Part I 9.1): the name of the statement
+ * that writes it, when the statement inherits it from its base. For an attribute the statement writes itself the
+ * result is empty. In a chain of bases the nearest statement that writes the key is named. Same buffer-sizing
+ * convention as anvil_statement_get_name.
+ * @param stmt The statement the attribute was read from. NULL writes an empty string and returns 0.
+ * @param attr An attribute of stmt, from anvil_statement_get_attribute or anvil_statement_find_attribute. NULL,
+ * or an attribute that is not one of stmt's, writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, including room for the NUL terminator.
+ * @return The full length of the name, excluding the NUL; 0 for an attribute the statement writes.
+ */
+size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen);
+
+/**
+ * @brief A statement's form (FR-2612-anvl-api-008): assign, block, or an AnvilScript kind. An inherited member
+ * reports the form it is written in.
+ * @param stmt The statement. NULL returns ANVIL_STATEMENT_NONE.
+ */
+anvil_statement_form anvil_statement_get_form(anvil_statement stmt);
+
+/**
+ * @brief The name of a statement's base as written (`b : a` gives "a"), empty when it has none. Same
+ * buffer-sizing convention as anvil_statement_get_name. A base that no document supplies is still reported, on
+ * the statements of a failed load.
+ * @param stmt The statement. NULL writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, including room for the NUL terminator.
+ * @return The full length of the name, excluding the NUL; 0 when the statement has no base.
+ */
+size_t anvil_statement_get_base(anvil_statement stmt, char *buf, size_t buflen);
+
+/**
+ * @brief Where a statement's base name is written: the offset of its first byte and its length, in the source of
+ * the statement (anvil_statement_get_source).
+ * @param stmt The statement. NULL or a statement without a base writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the source; may be NULL.
+ * @param out_length Receives the length in bytes; may be NULL.
+ * @return true when the span was found.
+ */
+bool anvil_statement_get_base_span(anvil_statement stmt, size_t *out_offset, size_t *out_length);
+
+/**
+ * @brief Where a statement's base name starts: byte offset, line and column, as anvil_value_get_position.
+ * @param stmt The statement. NULL or a statement without a base writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the source (0-based); may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found.
+ */
+bool anvil_statement_get_base_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column);
 
 /**
  * @brief An attribute's key, copied into a caller-supplied buffer. Same

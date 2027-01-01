@@ -373,18 +373,24 @@ static void dump_value(anvl_value v, int depth) {
    }
 }
 
-static void dump_attribute(anvl_attribute a, int depth) {
+// `from`: the statement an inherited attribute is written in, empty for one the statement writes.
+static void dump_attribute(anvl_attribute a, const char *from, usize from_len, int depth) {
    put_indent(depth);
    fputs("attr key=", stdout);
    dump_put_quoted(a->key.start, slice_len(a->key));
    put_span("key-span", a->key);
    put_text("raw", a->value);
    if (slice_len(a->value) == 0) {
-      fputs(" raw-span=none flag=1\n", stdout);
+      fputs(" raw-span=none flag=1", stdout);
    } else {
       put_span("raw-span", a->value);
-      fputs(" flag=0\n", stdout);
+      fputs(" flag=0", stdout);
    }
+   if (from_len) {
+      fputs(" from=", stdout);
+      dump_put_quoted(from, from_len);
+   }
+   putchar('\n');
    if (a->decoded) {
       dump_value(a->decoded, depth + 1);
    }
@@ -396,7 +402,9 @@ static void dump_statement(anvl_statement s, int depth) {
       puts("stmt kind=NONE");
       return;
    }
-   usize nattrs = List.size(s->attributes);
+   // the statement's own attributes, then those it inherits (Part I 9.1)
+   anvil_statement public = (anvil_statement)s;
+   usize nattrs = anvil_statement_get_attribute_count(public);
    printf("stmt kind=%s", stmt_kind_name(s->kind));
    // s->span is never filled in by the parser, so a statement has no span of its own to dump.
    put_text("name", s->name);
@@ -405,11 +413,17 @@ static void dump_statement(anvl_statement s, int depth) {
    put_span("base-span", s->base);
    printf(" attrs=%zu\n", (size_t)nattrs);
    for (usize i = 0; i < nattrs; i++) {
-      anvl_attribute a = NULL;
-      List.get(s->attributes, i, (object *)&a);
-      if (a) {
-         dump_attribute(a, depth + 1);
+      anvil_attribute a = anvil_statement_get_attribute(public, i);
+      if (!a) {
+         continue;
       }
+      usize len = anvil_statement_get_attribute_from(public, a, NULL, 0);
+      char *from = len ? malloc(len + 1) : NULL;
+      if (from) {
+         anvil_statement_get_attribute_from(public, a, from, len + 1);
+      }
+      dump_attribute((anvl_attribute)a, from, from ? len : 0, depth + 1);
+      free(from);
    }
    if (s->value) {
       dump_value(s->value, depth + 1);
@@ -486,7 +500,7 @@ static void dump_document(const doc_set *set, size_t index) {
          anvl_attribute a = NULL;
          List.get(d->header->attributes, i, (object *)&a);
          if (a) {
-            dump_attribute(a, 1);
+            dump_attribute(a, NULL, 0, 1);
          }
       }
    }
