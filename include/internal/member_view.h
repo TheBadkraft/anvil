@@ -55,7 +55,11 @@ uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base
 anvl_views anvl_views_attributes(anvl_views views);
 
 /** anvl_views_add for an attribute set: the items of `attributes` (anvl_attribute pointers; NULL: none). */
-uint32_t anvl_views_add_attributes(anvl_views views, list attributes, uint32_t base);
+uint32_t anvl_views_add_attributes(anvl_views views, list attributes, const void *owner, uint32_t base);
+
+/** For an attribute set: the `owner` given with the attributes that hold `item`, when `item` is the one the view shows
+ * under the `len` bytes at `name`; NULL when it is not. O(1) in a small set, O(log N) in a large one. */
+const void *anvl_view_owner(const anvl_view *view, const void *item, const char *name, usize len);
 
 /** The item at `index`, whatever the set holds; NULL when out of range. */
 const void *anvl_view_item(const anvl_view *view, usize index);

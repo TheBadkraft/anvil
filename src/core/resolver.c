@@ -228,7 +228,7 @@ static bool mg_add_attributes(module_context ctx, mg_state *m, anvl_statement st
       m->attr_of = grown;
       m->attr_cap = cap;
    }
-   m->attr_of[id] = anvl_views_add_attributes(anvl_views_attributes(ctx->views), stmt->attributes, below);
+   m->attr_of[id] = anvl_views_add_attributes(anvl_views_attributes(ctx->views), stmt->attributes, stmt, below);
    return m->attr_of[id] != ANVL_VIEW_NONE;
 }
 

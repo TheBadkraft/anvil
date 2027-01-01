@@ -1038,9 +1038,18 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
 }
 
 size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen) {
-   (void)stmt;
-   (void)attr;
-   return copy_to_buffer("", 0, buf, buflen);
+   const anvl_statement_t *s = (anvl_statement)stmt;
+   const anvl_attribute_t *a = (anvl_attribute)attr;
+   const anvl_view *view = s && a ? attribute_view(s) : NULL;
+   // what the statement writes lies between its name and its value
+   if (!view || (a->key.start > s->name.start && a->key.start < s->value->text.start)) {
+      return copy_to_buffer("", 0, buf, buflen);
+   }
+   const anvl_statement_t *writer = anvl_view_owner(view, a, a->key.start, Source.slice_length(a->key));
+   if (!writer) {
+      return copy_to_buffer("", 0, buf, buflen);
+   }
+   return copy_to_buffer(writer->name.start, Source.slice_length(writer->name), buf, buflen);
 }
 
 size_t anvil_attribute_get_key(anvil_attribute attr, char *buf, size_t buflen) {

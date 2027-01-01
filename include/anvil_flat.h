@@ -172,7 +172,7 @@ const char *anvil_get_version(void);
  * anvil_get_abi_level_min().
  */
 #define ANVL_ABI_LEVEL 6
-#define ANVL_ABI_LEVEL_MIN 5
+#define ANVL_ABI_LEVEL_MIN 6
 
 /**
  * @brief The public-ABI level of this core (FR-2612-anvl-api-006).
@@ -575,13 +575,15 @@ anvil_attribute anvil_document_find_attribute(anvil_document doc, const char *ke
 size_t anvil_document_get_path(anvil_document doc, char *buf, size_t buflen);
 
 /**
- * @brief A statement's own `@[...]` attribute count.
+ * @brief The number of a statement's attributes: those it writes, in the order written, and, for a based statement,
+ * then each attribute of its base whose key it does not write (Part I 9.1; ABI level 6). An inherited one is told
+ * apart by anvil_statement_get_attribute_from.
  * @param stmt The statement to check. NULL returns 0.
  */
 size_t anvil_statement_get_attribute_count(anvil_statement stmt);
 
 /**
- * @brief The statement attribute at `index`.
+ * @brief The statement attribute at `index`, over the statement's own and then its inherited ones.
  * @param stmt The statement to index.
  * @param index Zero-based attribute index.
  * @return The attribute handle, or NULL if stmt is NULL or index is out of
@@ -590,7 +592,7 @@ size_t anvil_statement_get_attribute_count(anvil_statement stmt);
 anvil_attribute anvil_statement_get_attribute(anvil_statement stmt, size_t index);
 
 /**
- * @brief The statement attribute named `key`, if any.
+ * @brief The statement attribute named `key`, if any: the statement's own, else the one it inherits.
  * @param stmt The statement to search.
  * @param key The attribute's key.
  * @return The attribute handle, or NULL if not found.

@@ -65,6 +65,8 @@ struct anvl_views_t {
    const void **stmts;    // every view's own members (statements, or a set of attributes' attributes), in the order added
    size_t stmt_n, stmt_cap;
    size_t key_at; // where an item's name slice lies in it
+   const void **owners; // an attribute set: by item number - 1, the statement that writes the attribute
+   size_t owner_cap;
    anvl_views_t *attributes; // the companion set of attributes, NULL until asked for
    uint32_t *slots; // while sealing, by statement number - 1
    view_node *nodes; // nodes[0] is unused
@@ -313,6 +315,7 @@ void anvl_views_dispose(anvl_views views) {
       anvl_views_dispose(views->attributes);
       free(views->views);
       free(views->stmts);
+      free(views->owners);
       free(views->slots);
       free(views->nodes);
       free(views->names);
@@ -349,13 +352,17 @@ uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base
    return id;
 }
 
-uint32_t anvl_views_add_attributes(anvl_views views, list attributes, uint32_t base) {
+uint32_t anvl_views_add_attributes(anvl_views views, list attributes, const void *owner, uint32_t base) {
    size_t own = attributes ? List.size(attributes) : 0;
+   if (!views || !reserve((void **)&views->owners, &views->owner_cap, views->stmt_n + own, sizeof *views->owners)) {
+      return ANVL_VIEW_NONE;
+   }
    uint32_t id = add_view(views, own, base);
    for (size_t i = 0; id != ANVL_VIEW_NONE && i < own; i++) {
       object item = NULL;
       List.get(attributes, i, &item);
       views->stmts[views->views[id].first + i] = item;
+      views->owners[views->views[id].first + i] = owner;
    }
    return id;
 }
@@ -467,6 +474,21 @@ const void *anvl_view_item(const anvl_view *view, usize index) {
 
 anvl_statement anvl_view_at(const anvl_view *view, usize index) { return (anvl_statement)anvl_view_item(view, index); }
 
+// In a large set, the item number (from 1) the view shows under the name; 0 when none.
+static uint32_t indexed(const anvl_views_t *set, const anvl_view *view, const char *name, usize len) {
+   uint32_t at = name_at(set, name, len);
+   size_t low = set->from[at], high = set->from[at + 1];
+   while (low < high) { // the first entry after the view's position
+      size_t mid = low + (high - low) / 2;
+      if (set->entries[mid].pos <= view->pos) {
+         low = mid + 1;
+      } else {
+         high = mid;
+      }
+   }
+   return low > set->from[at] ? set->entries[low - 1].stmt : 0;
+}
+
 const void *anvl_view_lookup(const anvl_view *view, const char *name, usize len) {
    for (usize i = 0; view && i < view->own; i++) {
       if (named(view->set, view->first + (uint32_t)i, name, len)) {
@@ -488,18 +510,29 @@ const void *anvl_view_lookup(const anvl_view *view, const char *name, usize len)
       }
       return NULL;
    }
-   uint32_t at = name_at(set, name, len);
-   size_t low = set->from[at], high = set->from[at + 1];
-   while (low < high) { // the first entry after the view's position
-      size_t mid = low + (high - low) / 2;
-      if (set->entries[mid].pos <= view->pos) {
-         low = mid + 1;
-      } else {
-         high = mid;
+   uint32_t stmt = indexed(set, view, name, len);
+   return stmt ? set->stmts[stmt - 1] : NULL;
+}
+
+const void *anvl_view_owner(const anvl_view *view, const void *item, const char *name, usize len) {
+   const anvl_views_t *set = view ? view->set : NULL;
+   if (!set || !set->owners) {
+      return NULL;
+   }
+   uint32_t number = 0; // of the item shown under the name
+   if (set->large) {
+      number = indexed(set, view, name, len);
+   } else {
+      for (; !number; view = &set->views[view->base]) {
+         for (usize i = 0; !number && i < view->own; i++) {
+            number = named(set, view->first + (uint32_t)i, name, len) ? view->first + (uint32_t)i + 1 : 0;
+         }
+         if (view->base == ANVL_VIEW_NONE) {
+            break;
+         }
       }
    }
-   uint32_t stmt = low > set->from[at] ? set->entries[low - 1].stmt : 0;
-   return stmt ? set->stmts[stmt - 1] : NULL;
+   return number && set->stmts[number - 1] == item ? set->owners[number - 1] : NULL;
 }
 
 anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
