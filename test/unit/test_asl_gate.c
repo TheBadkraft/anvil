@@ -15,6 +15,7 @@
  * ********************************************************************** */
 
 #include "anvil.h"
+#include "anvil_flat.h"
 #include "types.h"
 #include "internal/constants.h"
 #include "internal/asl_parser.h"
@@ -311,6 +312,188 @@ static void test_ag14_the_library_build_has_no_switch_and_no_body_parser(void) {
    TestBit.is_equal_int(0, system(cmd), "AG14: no -DWITH_ASL, no body parser, the boundary reader is compiled");
 }
 
+/* ----------------------------------------------------------------------- *
+ * The library dialect, '#!anvs' and '.anvs' (FR-2612-anvl-asl-013)        *
+ * ----------------------------------------------------------------------- */
+#define ASL_SHEBANG_TEXT                                                                                              \
+   "Document declares '#!asl' but this build of Anvil Native was compiled without AnvilScript support (WITH_ASL=0)"
+#define ASL_EXT_TEXT                                                                                                  \
+   "Document is AnvilScript by its '.asl' extension, but this build of Anvil Native was compiled without "            \
+   "AnvilScript support (WITH_ASL=0)"
+#define LIB_SHEBANG_TEXT                                                                                              \
+   "Document declares '#!anvs', an AnvilScript library, but this build of Anvil Native has no AnvilScript support"
+#define LIB_EXT_TEXT                                                                                                  \
+   "Document is an AnvilScript library by its '.anvs' extension, but this build of Anvil Native has no "              \
+   "AnvilScript support"
+
+/* What a public load or fragment reported: "ok", or "code line:column message". */
+static const char *outcome(anvil_document doc) {
+   static char out[400];
+   if (doc && !anvil_has_errors(doc)) {
+      snprintf(out, sizeof out, "ok");
+   } else if (doc) {
+      anvil_error e = anvil_document_get_error(doc);
+      char message[300] = "";
+      anvil_error_get_message(e, message, sizeof message);
+      snprintf(out, sizeof out, "%d %zu:%zu %s", (int)anvil_error_get_code(e), anvil_error_get_line(e),
+               anvil_error_get_column(e), message);
+   } else {
+      snprintf(out, sizeof out, "no handle");
+   }
+   anvil_dispose(doc);
+   return out;
+}
+
+static void expect_text(const char *text, const char *expected, const char *what) {
+   TestBit.is_equal_str(expected, outcome(anvil_load_buffer(text, strlen(text))), what);
+}
+
+/* The dialect the source loader gives a text or a file. */
+static anvl_dialect dialect_of(anvl_source_origin origin, const char *source) {
+   module_document doc = NULL;
+   anvl_err_code err = ANVL_ERR_NONE;
+   anvl_dialect dialect = ANVL_DIALECT_ERROR;
+   if (ANVL_RES_OK != doc_initialize(&doc, &err) || !doc) {
+      return dialect;
+   }
+   if (ANVL_RES_OK == doc_load_source(doc, origin, source, strlen(source), &err)) {
+      dialect = Source.dialect(doc->source);
+   }
+   doc_dispose(doc);
+   return dialect;
+}
+
+/* Writes dir/name. */
+static bool put_file(const char *dir, const char *name, const char *text) {
+   char path[160];
+   snprintf(path, sizeof path, "%s/%s", dir, name);
+   FILE *f = fopen(path, "wb");
+   if (!f) {
+      return false;
+   }
+   bool written = fputs(text, f) >= 0;
+   return 0 == fclose(f) && written;
+}
+
+static const char *file_outcome(const char *dir, const char *name) {
+   char path[160];
+   snprintf(path, sizeof path, "%s/%s", dir, name);
+   return outcome(anvil_load(path));
+}
+
+static void drop_file(const char *dir, const char *name) {
+   char path[160];
+   snprintf(path, sizeof path, "%s/%s", dir, name);
+   unlink(path);
+}
+
+/* A '#!anvs' or '.anvs' load with allow_script set: the header scan's result and code. */
+static anvl_result flagged_scan(anvl_source_origin origin, const char *source, const char *path,
+                                anvl_err_code *out_err) {
+   module_context ctx = NULL;
+   module_document doc = NULL;
+   anvl_result res = ANVL_RES_OK;
+   *out_err = ANVL_ERR_NONE;
+   if (ANVL_RES_OK == mod_ctx_initialize(NULL, &ctx, out_err) && ctx && ANVL_RES_OK == doc_initialize(&doc, out_err) &&
+       doc) {
+      if (ANVL_RES_OK == doc_load_source(doc, origin, source, strlen(source), out_err) &&
+          ANVL_RES_OK == mod_ctx_register_doc(ctx, doc, path, out_err)) {
+         ctx->allow_script = true;
+         res = doc_scan_header(doc, out_err);
+      } else {
+         doc_dispose(doc);
+      }
+   }
+   mod_ctx_dispose(ctx);
+   return res;
+}
+
+/* AG15 - '#!anvs' and an LF: 2012 at 2:1 with its own message, dialect ASL; '#!asl' keeps its message. */
+static void test_ag15_shebang_anvs_is_refused_with_2012(void) {
+   expect_text("#!anvs\nf() => {};\n", "2012 2:1 " LIB_SHEBANG_TEXT, "AG15: '#!anvs' and an LF");
+   expect_text("\n  #!anvs\n", "2012 3:1 " LIB_SHEBANG_TEXT, "AG15: after blank space");
+   expect_text("#!asl\nx := 1;\n", "2012 2:1 " ASL_SHEBANG_TEXT, "AG15: the '#!asl' message is unchanged");
+   TestBit.is_equal_int(ANVL_DIALECT_ASL, dialect_of(ANVL_SOURCE_FROM_BUFFER, "#!anvs\n"), "AG15: dialect ASL");
+}
+
+/* AG16 - nothing need follow the four bytes: 2012 at 1:7; '#!anv', '#!anvl' and '#!ANVS' stay 2011. */
+static void test_ag16_shebang_anvs_needs_nothing_after_it(void) {
+   static const char *const no_dialect =
+       "2011 1:1 Shebang dialect not recognized (must be #!aml, #!amp, or #!asl)";
+   expect_text("#!anvsx := 1;\n", "2012 1:7 " LIB_SHEBANG_TEXT, "AG16: a statement directly after");
+   expect_text("#!anvs\r\nx := 1;\n", "2012 1:7 " LIB_SHEBANG_TEXT, "AG16: CR LF");
+   expect_text("#!anvs", "2012 1:7 " LIB_SHEBANG_TEXT, "AG16: the end of the input");
+   expect_text("#!anv", no_dialect, "AG16: '#!anv' at the end");
+   expect_text("#!anv\nx := 1;\n", no_dialect, "AG16: '#!anv'");
+   expect_text("#!anvl\nx := 1;\n", no_dialect, "AG16: '#!anvl'");
+   expect_text("#!ANVS\nx := 1;\n", no_dialect, "AG16: upper case");
+}
+
+/* AG17 - a shebang-less '.anvs' file is 2012 at 1:1, before any other header check; '.ANVS' and a shebang decide
+ * otherwise. */
+static void test_ag17_anvs_extension_is_refused_with_2012(void) {
+   char dir[] = "/tmp/anvl_asl_gate_XXXXXX";
+   TestBit.is_not_null(mkdtemp(dir), "AG17: temp dir");
+   TestBit.is_true(put_file(dir, "a.anvs", "x := 1;\n") && put_file(dir, "b.anvs", "/*c*/#!aml\nx := 1;\n") &&
+                       put_file(dir, "c.anvs", "#!aml\nx := 1;\n") && put_file(dir, "d.ANVS", "x := 1;\n") &&
+                       put_file(dir, "e.asl", "x := 1;\n"),
+                   "AG17: files");
+   TestBit.is_equal_str("2012 1:1 " LIB_EXT_TEXT, file_outcome(dir, "a.anvs"), "AG17: '.anvs'");
+   TestBit.is_equal_str("2012 1:1 " LIB_EXT_TEXT, file_outcome(dir, "b.anvs"), "AG17: a comment, then '#!aml'");
+   TestBit.is_equal_str("ok", file_outcome(dir, "c.anvs"), "AG17: '#!aml' beats the extension");
+   TestBit.is_equal_str("ok", file_outcome(dir, "d.ANVS"), "AG17: '.ANVS' is AML");
+   TestBit.is_equal_str("2012 1:1 " ASL_EXT_TEXT, file_outcome(dir, "e.asl"), "AG17: the '.asl' message is unchanged");
+   char path[160];
+   snprintf(path, sizeof path, "%s/a.anvs", dir);
+   TestBit.is_equal_int(ANVL_DIALECT_ASL, dialect_of(ANVL_SOURCE_FROM_FILE, path), "AG17: dialect ASL");
+   const char *names[] = {"a.anvs", "b.anvs", "c.anvs", "d.ANVS", "e.asl"};
+   for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+      drop_file(dir, names[i]);
+   }
+   rmdir(dir);
+}
+
+/* AG18 - an included '.anvs' file, or one with '#!anvs', is 2012 in that file. */
+static void test_ag18_an_included_library_is_refused_with_2012(void) {
+   char dir[] = "/tmp/anvl_asl_gate_XXXXXX";
+   TestBit.is_not_null(mkdtemp(dir), "AG18: temp dir");
+   TestBit.is_true(put_file(dir, "a.anvs", "f() => {};\n") && put_file(dir, "b.anvl", "#!anvs\n") &&
+                       put_file(dir, "m.anvl", "include \"a.anvs\";\n") &&
+                       put_file(dir, "n.anvl", "include \"b.anvl\";\n"),
+                   "AG18: files");
+   TestBit.is_equal_str("2012 1:1 " LIB_EXT_TEXT, file_outcome(dir, "m.anvl"), "AG18: by extension");
+   TestBit.is_equal_str("2012 2:1 " LIB_SHEBANG_TEXT, file_outcome(dir, "n.anvl"), "AG18: by shebang");
+   const char *names[] = {"a.anvs", "b.anvl", "m.anvl", "n.anvl"};
+   for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+      drop_file(dir, names[i]);
+   }
+   rmdir(dir);
+}
+
+/* AG19 - the allow_script flag does not open a library: main reads none. */
+static void test_ag19_flag_set_still_refuses_a_library(void) {
+   anvl_err_code err = ANVL_ERR_NONE;
+   TestBit.is_equal_int(ANVL_RES_ERR, flagged_scan(ANVL_SOURCE_FROM_BUFFER, "#!anvs\n", "<buffer>", &err),
+                        "AG19: '#!anvs' refused");
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, err, "AG19: '#!anvs' is 2012");
+   char dir[] = "/tmp/anvl_asl_gate_XXXXXX";
+   char path[160];
+   TestBit.is_not_null(mkdtemp(dir), "AG19: temp dir");
+   snprintf(path, sizeof path, "%s/a.anvs", dir);
+   TestBit.is_true(put_file(dir, "a.anvs", "x := 1;\n"), "AG19: file");
+   TestBit.is_equal_int(ANVL_RES_ERR, flagged_scan(ANVL_SOURCE_FROM_FILE, path, path, &err), "AG19: '.anvs' refused");
+   TestBit.is_equal_int(ANVL_ERR_HEADER_ASL_NOT_SUPPORTED, err, "AG19: '.anvs' is 2012");
+   drop_file(dir, "a.anvs");
+   rmdir(dir);
+}
+
+/* AG20 - a '#!anvs' value fragment is 2012 as a document is, with the flag or without. */
+static void test_ag20_a_library_fragment_is_refused_with_2012(void) {
+   static const char text[] = "#!anvs\n[1, 2]";
+   TestBit.is_equal_str("2012 2:1 " LIB_SHEBANG_TEXT, outcome(anvil_parse_value_fragment(text, sizeof text - 1)),
+                        "AG20: the fragment");
+}
+
 int main(void) {
    TestBit.run_ex("AG01_default_load_refuses_shebang_asl", NULL, test_ag01_default_load_refuses_shebang_asl, th);
    TestBit.run_ex("AG02_flag_set_reads_shebang_asl", NULL, test_ag02_flag_set_reads_shebang_asl, th);
@@ -328,5 +511,11 @@ int main(void) {
    TestBit.run_ex("AG12_with_asl_in_the_environment_warns_and_changes_nothing", NULL, test_ag12_with_asl_in_the_environment_warns_and_changes_nothing, th);
    TestBit.run_ex("AG13_with_asl_on_the_unit_make_line_warns", NULL, test_ag13_with_asl_on_the_unit_make_line_warns, th);
    TestBit.run_ex("AG14_the_library_build_has_no_switch_and_no_body_parser", NULL, test_ag14_the_library_build_has_no_switch_and_no_body_parser, th);
+   TestBit.run_ex("AG15_shebang_anvs_is_refused_with_2012", NULL, test_ag15_shebang_anvs_is_refused_with_2012, th);
+   TestBit.run_ex("AG16_shebang_anvs_needs_nothing_after_it", NULL, test_ag16_shebang_anvs_needs_nothing_after_it, th);
+   TestBit.run_ex("AG17_anvs_extension_is_refused_with_2012", NULL, test_ag17_anvs_extension_is_refused_with_2012, th);
+   TestBit.run_ex("AG18_an_included_library_is_refused_with_2012", NULL, test_ag18_an_included_library_is_refused_with_2012, th);
+   TestBit.run_ex("AG19_flag_set_still_refuses_a_library", NULL, test_ag19_flag_set_still_refuses_a_library, th);
+   TestBit.run_ex("AG20_a_library_fragment_is_refused_with_2012", NULL, test_ag20_a_library_fragment_is_refused_with_2012, th);
    return TestBit.report();
 }
