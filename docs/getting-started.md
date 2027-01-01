@@ -310,6 +310,38 @@ if (env) {
 }
 ```
 
+A statement with a base (`b : a`) has its own attributes and then those it inherits from the base, so `_count`, `_get` and
+`_find` include both. `anvil_statement_get_attribute_from` tells them apart: it copies the name of the statement that writes the
+attribute and returns 0 for the statement's own. The statement's form and base are readable too:
+
+```c
+int main(void) {
+   const char *text = "#!aml\nbase @[env=test] := { x := 1; };\nderived : base @[active] := { y := 2; };\n";
+   anvil_document d = anvil_load_buffer(text, strlen(text));
+   anvil_statement derived = anvil_document_find_statement(d, "derived");
+   char base[32] = {0};
+   anvil_statement_get_base(derived, base, sizeof(base));         // "base", or empty
+   anvil_statement_form form = anvil_statement_get_form(derived); // ANVIL_STATEMENT_ASSIGN or ANVIL_STATEMENT_OBJECT_BLOCK
+   printf("base=%s form=%d\n", base, (int)form);
+   for (size_t i = 0; i < anvil_statement_get_attribute_count(derived); i++) {
+      anvil_attribute a = anvil_statement_get_attribute(derived, i);
+      char key[32] = {0}, from[32] = {0};
+      anvil_attribute_get_key(a, key, sizeof(key));
+      bool inherited = anvil_statement_get_attribute_from(derived, a, from, sizeof(from)) > 0;
+      printf("%s%s%s\n", key, inherited ? " from " : "", from);
+   }
+   anvil_dispose(d);
+   return 0;
+}
+```
+
+<!-- example: output -->
+```
+base=base form=1
+active
+env from base
+```
+
 A **flag** attribute (`@[active]`, no `=value`) is present the same way — `find_attribute` still
 returns a real handle, `anvil_attribute_get_value` just reports zero length for it. Use
 `anvil_document_find_attribute`/`anvil_statement_find_attribute` when you know the key you're

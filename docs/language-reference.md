@@ -398,6 +398,25 @@ significant, a statement's `;`, which must stay on its value's line (§3).
 - Module attributes must come before the first statement; `@[...]` on its own line after a statement is
   `ANVL_ERR_PARSER_UNEXPECTED_MODULE_ATTRIBUTES` (3015).
 
+**A based statement inherits its base's attributes** (§6). Its attributes are those it writes, in the order written, then every
+attribute of the base whose key it does not write, in the base's order. Keys are compared by name only: a flag and a valued
+attribute with the same key are the same key. In a chain the nearest statement that writes a key wins. To hide an inherited
+attribute, write the key with `null` (`@[k=null]`): it is then the statement's own attribute with the value null. A statement with
+no attribute block has its base's attributes. Module attributes, a field's attributes (they travel with the field; an override
+replaces both) and `$` references pass nothing on. A reader reports, for each attribute, whether the statement writes it or, if
+not, which statement does (`anvil_statement_get_attribute_from`). The writer and the builder write what you give them: a program
+that copies a loaded statement writes only its own attributes, or every child gets a copy of its base's.
+
+<!-- example: setup inherited -->
+```anvl
+#!aml
+a @[k=1, p] := { x := 1; };
+b : a @[k=2, q] := { y := 2; };
+c : b @[r] := { z := 3; };
+```
+
+`c` has `r`, then `k` (2) and `q` from `b`, then `p` from `a`.
+
 The attribute below is one attribute, `k`, with the value `1 b=2`:
 
 <!-- example: setup rawattr -->
@@ -420,7 +439,7 @@ console.log(doc.statement('x').findAttribute('k').value);
 
 ## 6. Inheritance
 
-A statement can declare a base with `: base`, merging the base's own fields into its own:
+A statement can declare a base with `: base`, merging the base's own fields and attributes (§5) into its own:
 
 ```anvl
 #!aml
@@ -765,6 +784,10 @@ Anvil Native exposes two equivalent ways to call into it:
   (`Anvil.load`, `Statement.get_value`, `Document.get_statements`, ...), for a caller that prefers
   a vtable-style call convention. Every field is pointer-identical to its flat counterpart —
   there are never two implementations to keep in sync.
+
+A reader sees how a statement is written: `anvil_statement_get_form` gives the assign form, the block form or an AnvilScript
+kind, and `anvil_statement_get_base` the base name as written (empty when there is none), with `_get_base_span` and
+`_get_base_position` for where it is written.
 
 Every public handle (`anvil_document`, `anvil_statement`, `anvil_value`, `anvil_attribute`,
 `anvil_type_registry`, `anvil_type_def`, ...) is opaque — never dereferenced by the caller, only
