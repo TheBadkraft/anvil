@@ -412,6 +412,24 @@ static void after_cycle(int n, const char *what) {
    free(t);
 }
 
+// The checks fail too: a reference cycle through inheritance, and a budget one below the document's size.
+static void failing_checks(int n, const char *what) {
+   char *t = injection_doc(n);
+   const char *cycle = "ca : c2 { me := $ca; };\n";
+   char *src = malloc(strlen(t) + strlen(cycle) + 1);
+   strcpy(src, t);
+   strcat(src, cycle);
+   fail_each_allocation(src, 0, ANVL_ERR_RESOLVER_REFERENCE_CYCLE, what);
+   fail_each_allocation(t, 50, ANVL_ERR_RESOLVER_EXPANSION_LIMIT, what);
+   free(src);
+   free(t);
+}
+
+static void test_lk15_alloc_failure_in_the_checks(void) {
+   failing_checks(8, "no failed check is wrong, small views");
+   failing_checks(60, "no failed check is wrong, large views");
+}
+
 static void test_lk14_alloc_failure_after_inheritance_cycle(void) {
    after_cycle(8, "no failed load is wrong, small views");
    after_cycle(60, "no failed load is wrong, large views");
@@ -432,5 +450,6 @@ int main(void) {
    TestBit.run_ex("LK12_alloc_failure_large_views", NULL, test_lk12_alloc_failure_large_views, th);
    TestBit.run_ex("LK13_alloc_failure_many_names", NULL, test_lk13_alloc_failure_many_names, th);
    TestBit.run_ex("LK14_alloc_failure_after_inheritance_cycle", NULL, test_lk14_alloc_failure_after_inheritance_cycle, th);
+   TestBit.run_ex("LK15_alloc_failure_in_the_checks", NULL, test_lk15_alloc_failure_in_the_checks, th);
    return TestBit.report();
 }

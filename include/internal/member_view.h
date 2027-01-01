@@ -73,3 +73,19 @@ anvl_view_cursor anvl_view_walk(const anvl_view *view);
 
 /** The next member into *out; false at the end. */
 bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out);
+
+/* Node-level traversal, for the checks that walk what views share (resolver.c). A view of a large set is a binary tree
+ * over its members: a ref is a leaf holding one member, or an inner node holding two refs. The same ref in two views of
+ * one set is the same members. Inner refs are below anvl_views_node_count and index an array of that size. */
+
+/** The root of the view's tree; 0 for an empty view, and for a view of a small set, which has no tree. */
+uint32_t anvl_view_root(const anvl_view *view);
+
+/** The member of the leaf `ref`; NULL for an inner node. */
+anvl_statement anvl_view_leaf(const anvl_view *view, uint32_t ref);
+
+/** The two refs of the inner node `ref`. */
+void anvl_view_children(const anvl_view *view, uint32_t ref, uint32_t child[2]);
+
+/** One more than the largest inner ref of the set; 0 when it has no trees. */
+usize anvl_views_node_count(anvl_views views);
