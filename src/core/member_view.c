@@ -487,24 +487,16 @@ bool anvl_view_next(anvl_view_cursor *cursor, anvl_statement *out) {
    return true;
 }
 
-uint32_t anvl_view_root(const anvl_view *view) {
-   (void)view;
-   return 0;
-}
+uint32_t anvl_view_root(const anvl_view *view) { return view && view->set->large ? view->root : 0; }
 
 anvl_statement anvl_view_leaf(const anvl_view *view, uint32_t ref) {
-   (void)view;
-   (void)ref;
-   return NULL;
+   return ref & LEAF ? view->set->stmts[(ref & ~LEAF) - 1] : NULL;
 }
 
 void anvl_view_children(const anvl_view *view, uint32_t ref, uint32_t child[2]) {
-   (void)view;
-   (void)ref;
-   child[0] = child[1] = 0;
+   const view_node *node = &view->set->nodes[ref];
+   child[0] = node->child[0];
+   child[1] = node->child[1];
 }
 
-usize anvl_views_node_count(anvl_views views) {
-   (void)views;
-   return 0;
-}
+usize anvl_views_node_count(anvl_views views) { return views && views->large ? views->node_n : 0; }
