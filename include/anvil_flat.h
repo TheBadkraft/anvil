@@ -171,7 +171,7 @@ const char *anvil_get_version(void);
  * The oldest level a consumer may have been built for and still run on this core; see
  * anvil_get_abi_level_min().
  */
-#define ANVL_ABI_LEVEL 5
+#define ANVL_ABI_LEVEL 6
 #define ANVL_ABI_LEVEL_MIN 5
 
 /**
@@ -596,6 +596,20 @@ anvil_attribute anvil_statement_get_attribute(anvil_statement stmt, size_t index
  * @return The attribute handle, or NULL if not found.
  */
 anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char *key);
+
+/**
+ * @brief The provenance of a statement attribute (FR-2612-anvl-spec-007, Part I 9.1): the name of the statement
+ * that writes it, when the statement inherits it from its base. For an attribute the statement writes itself the
+ * result is empty. In a chain of bases the nearest statement that writes the key is named. Same buffer-sizing
+ * convention as anvil_statement_get_name.
+ * @param stmt The statement the attribute was read from. NULL writes an empty string and returns 0.
+ * @param attr An attribute of stmt, from anvil_statement_get_attribute or anvil_statement_find_attribute. NULL,
+ * or an attribute that is not one of stmt's, writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, including room for the NUL terminator.
+ * @return The full length of the name, excluding the NUL; 0 for an attribute the statement writes.
+ */
+size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen);
 
 /**
  * @brief An attribute's key, copied into a caller-supplied buffer. Same

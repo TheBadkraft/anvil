@@ -46,6 +46,7 @@ const anvil_statement_i Statement = {
    .get_span = anvil_statement_get_span,
    .get_position = anvil_statement_get_position,
    .get_source = anvil_statement_get_source,
+   .get_attribute_from = anvil_statement_get_attribute_from,
 };
 
 const anvil_document_i Document = {

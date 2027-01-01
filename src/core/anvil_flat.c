@@ -1022,6 +1022,12 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
    return NULL;
 }
 
+size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen) {
+   (void)stmt;
+   (void)attr;
+   return copy_to_buffer("", 0, buf, buflen);
+}
+
 size_t anvil_attribute_get_key(anvil_attribute attr, char *buf, size_t buflen) {
    anvl_attribute a = (anvl_attribute)attr;
    if (!a) {

@@ -310,6 +310,7 @@ const struct vt_entry VT_TABLE[] = { // automatic: vtable members are not consta
    VT_MEMBER(anvil_statement_get_span, Statement.get_span),
    VT_MEMBER(anvil_statement_get_position, Statement.get_position),
    VT_MEMBER(anvil_statement_get_source, Statement.get_source),
+   VT_MEMBER(anvil_statement_get_attribute_from, Statement.get_attribute_from),
    VT_MEMBER(anvil_attribute_get_span, Attribute.get_span),
    VT_MEMBER(anvil_attribute_get_position, Attribute.get_position),
    VT_MEMBER(anvil_attribute_get_source, Attribute.get_source),
