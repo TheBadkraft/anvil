@@ -203,7 +203,7 @@ typedef struct {
 typedef struct {
    mg_step *walk; // the statements on the walk up a chain, derived first (stack_walk until it is outgrown)
    usize walk_cap;
-   uint32_t *attr_of; // by member view id: the id of the statement's attribute view, ANVL_VIEW_NONE for none
+   uint32_t *attr_of; // by member view id: the id of the statement's attribute view (ATTR_OWN_ONLY), ANVL_VIEW_NONE for none
    usize attr_cap;
 } mg_state;
 
@@ -211,13 +211,13 @@ typedef struct {
 // LINK_VIEW + the id of its view.
 enum { LINK_NONE, LINK_WALKING, LINK_DONE, LINK_VIEW };
 
-// The attribute view of `stmt`, whose member view is `id` over `base`'s: its own attributes over those its base
-// resolves to. A statement with none of either gets no view (FR-2612-anvl-spec-007). false on running out of memory.
-static bool mg_add_attributes(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t id, uint32_t base) {
-   uint32_t below = base != ANVL_VIEW_NONE && base < m->attr_cap ? m->attr_of[base] : ANVL_VIEW_NONE;
-   if (below == ANVL_VIEW_NONE && !stmt->attributes) {
-      return true;
-   }
+// In mg_state.attr_of: the view holds only what its statement writes, made for those that inherit from it. The
+// statement itself reads its own list.
+#define ATTR_OWN_ONLY 0x80000000u
+
+// Makes the view of the attributes `stmt` writes over the view `below`, and remembers it under the member view `id`.
+// false on running out of memory.
+static bool mg_put_attributes(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t id, uint32_t below) {
    if (id >= m->attr_cap) {
       usize cap = (usize)id * 2 + 16;
       uint32_t *grown = realloc(m->attr_of, cap * sizeof *grown);
@@ -232,13 +232,39 @@ static bool mg_add_attributes(module_context ctx, mg_state *m, anvl_statement st
    return m->attr_of[id] != ANVL_VIEW_NONE;
 }
 
-static bool mg_add_view(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t base) {
+// The attribute view of `stmt`, whose member view is `id` over `base`'s, made only when it inherits some attribute
+// (FR-2612-anvl-spec-007): otherwise its own list is all it resolves to, and it costs nothing. A base without a view
+// resolves to its own list too, so it gets one here, the first time something inherits from it (still before the
+// views are sealed). false on running out of memory.
+static bool mg_add_attributes(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t id, anvl_statement base_stmt) {
+   if (!base_stmt) {
+      return true; // a root inherits nothing
+   }
+   uint32_t base = base_stmt->link - LINK_VIEW;
+   uint32_t below = base < m->attr_cap ? m->attr_of[base] : ANVL_VIEW_NONE;
+   if (below == ANVL_VIEW_NONE) {
+      if (!base_stmt->attributes) {
+         return true;
+      }
+      if (!mg_put_attributes(ctx, m, base_stmt, base, ANVL_VIEW_NONE)) {
+         return false;
+      }
+      below = m->attr_of[base];
+      m->attr_of[base] |= ATTR_OWN_ONLY;
+   } else {
+      below &= ~ATTR_OWN_ONLY;
+   }
+   return mg_put_attributes(ctx, m, stmt, id, below);
+}
+
+static bool mg_add_view(module_context ctx, mg_state *m, anvl_statement stmt, anvl_statement base_stmt) {
+   uint32_t base = base_stmt ? base_stmt->link - LINK_VIEW : ANVL_VIEW_NONE;
    uint32_t id = anvl_views_add(ctx->views, anvl_statement_object(stmt), base);
    if (id == ANVL_VIEW_NONE) {
       return false; // out of memory: the base given here was added
    }
    stmt->link = LINK_VIEW + id;
-   return mg_add_attributes(ctx, m, stmt, id, base);
+   return mg_add_attributes(ctx, m, stmt, id, base_stmt);
 }
 
 // Adds the view of `stmt` over its base's, adding the base's first when it has none yet (the root of a chain).
@@ -251,10 +277,10 @@ static bool mg_link_one(module_context ctx, mg_state *m, anvl_statement stmt, an
    if (!ctx->views && !(ctx->views = anvl_views_new())) {
       return false;
    }
-   if (base->link < LINK_VIEW && !mg_add_view(ctx, m, base, ANVL_VIEW_NONE)) {
+   if (base->link < LINK_VIEW && !mg_add_view(ctx, m, base, NULL)) {
       return false;
    }
-   return mg_add_view(ctx, m, stmt, base->link - LINK_VIEW);
+   return mg_add_view(ctx, m, stmt, base);
 }
 
 // Seals the views and gives each derived object its own. false when that fails: no object then reads a view.
@@ -272,7 +298,7 @@ static bool mg_attach(module_context ctx, const mg_state *m) {
       if (stmt && stmt->link >= LINK_VIEW && Source.slice_length(stmt->base) != 0) {
          uint32_t id = stmt->link - LINK_VIEW;
          anvl_members_attach(stmt->value, anvl_views_get(ctx->views, id));
-         if (id < m->attr_cap && m->attr_of[id] != ANVL_VIEW_NONE) {
+         if (id < m->attr_cap && m->attr_of[id] < ATTR_OWN_ONLY) { // neither none nor own only
             anvl_members_attach_attributes(stmt->value, anvl_views_get(anvl_views_attributes(ctx->views), m->attr_of[id]));
          }
       }
