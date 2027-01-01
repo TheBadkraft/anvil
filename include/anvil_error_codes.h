@@ -10,7 +10,8 @@
  * Stability rule: a code that has shipped is never renumbered, never reused for another reason and never
  * removed. New codes are only appended, inside the range of their category (100x file I/O, 2xxx to 3xxx
  * parsing, 4xxx semantic and resolver, 41xx vars, 42xx include, 43xx import, 44xx AMP, 45xx serializer,
- * 46xx schema, 47xx AnvilScript functions, 50xx lexer, 51xx AnvilScript, 70xx memory, 90xx generic). A
+ * 46xx schema, 47xx AnvilScript functions, 50xx lexer, 51xx AnvilScript, 70xx memory, 90xx generic,
+ * 52xx AnvilScript engine (compiler and VM; codes in anvil_asl.h, meanings in the companion catalogue)). A
  * code may be reserved (declared, never reported); it stays declared. conformance/drift-tables.txt pins
  * every number and name, and the unit suite fails if one moves. The public category (anvil_err_code) is
  * separate: it is the coarse phase, this is the reason.
@@ -152,6 +153,7 @@ typedef enum {
       4606, // data field not declared in schema type (strict mode)
 
    // AnvlScript Function Errors (47xx)
+   // 4704-4799 are allocated by the AnvilScript companion catalogue (section 13); the core never takes 47xx
    ANVL_ERR_ASL_DUPLICATE_PARAMETER = 4701, // two parameters in the same function declaration
                                              // share a name -- notes/anvilscript-design.md's
                                              // "the ANVL parser... validates parameter
