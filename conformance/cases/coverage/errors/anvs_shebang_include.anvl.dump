@@ -1,0 +1,6 @@
+anvil-dump 2
+mode document
+input-bytes 33
+status error
+dialect AML
+error code=2012 name=ANVL_ERR_HEADER_ASL_NOT_SUPPORTED category=3 category-name=ANVIL_ERR_INCLUDE line=2 column=1 source="anvs_shebang_inc.anvl" message="Document declares '#!anvs', an AnvilScript library, but this build of Anvil Native has no AnvilScript support"

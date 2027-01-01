@@ -36,7 +36,7 @@ A conforming reader must accept every document this specification accepts and mu
 
 When a document has several faults, the reader reports one error. Within the text of one document it is the first fault met, reading from the start, and a fault in the header comes before any fault in the body. [SRC-079, SRC-080] Across a module the order is: the loading of included documents (6.3), then the bodies in load order (6.3), then the faults found when names are resolved, such as 4053 (4.4), 4020, 4050 to 4052 (9.6, 9.7) and 4054 (10.4). The order among the resolver errors is given in 9.8. [INC-028, INC-029, DOC-052]
 
-A reader built without AnvilScript refuses every ASL document with `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`, before it reads the body. A reader with AnvilScript is not required to do so. [SRC-047, SRC-050, SRC-064, SRC-081]
+A reader built without AnvilScript refuses every ASL document and every AnvilScript library (2.5) with `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`, before it reads the body. A reader with AnvilScript is not required to do so. [SRC-047, SRC-050, SRC-064, SRC-081, SRC-100, SRC-104]
 
 ### 1.4 Probes and citations
 
@@ -105,7 +105,7 @@ An unterminated line comment is not an error. [SRC-021]
 
 ### 2.5 Shebang and dialect
 
-A document may start with a shebang: `#!` followed by exactly three bytes. The three bytes are `aml`, `amp` or `asl`, in lower case. Only whitespace may come before the shebang. Nothing is required after it: `#!amlx := 1;` is the shebang `#!aml` followed by the statement `x := 1;`. [SRC-036, SRC-037, SRC-038, SRC-039, SRC-040, SRC-054, SRC-078]
+A document may start with a shebang: `#!` followed by a dialect token. The token is `aml`, `amp` or `asl`, three bytes, or `anvs`, four bytes, in lower case. Only whitespace may come before the shebang. Nothing is required after it: `#!amlx := 1;` is the shebang `#!aml` followed by the statement `x := 1;`, and `#!anvsx := 1;` is the shebang `#!anvs` followed by `x := 1;`. [SRC-036, SRC-037, SRC-038, SRC-039, SRC-040, SRC-054, SRC-078, SRC-101]
 
 One LF directly after the shebang is part of it. A CR is not. This shows in the position of 2012, below. [SRC-047, SRC-049]
 
@@ -114,7 +114,7 @@ One LF directly after the shebang is part of it. A CR is not. This shows in the 
 ```
 [SRC-038]
 
-A `#!` whose three bytes are anything else, or with fewer than five bytes to the end of the input, is `2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT`, reported at the `#` of the shebang. This covers `#!xyz`, `#!AML`, `#! aml`, `#!am` followed by LF and `#!am` at the end of the input. For `#!xyz` the dump reports the dialect as ERROR. [SRC-042, SRC-043, SRC-044, SRC-045, SRC-046, SRC-077]
+A `#!` that is not followed by one of the four tokens is `2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT`, reported at the `#` of the shebang. This covers `#!xyz`, `#!AML`, `#! aml`, `#!am` followed by LF, `#!am` at the end of the input, `#!anv` followed by LF or at the end of the input, `#!anvl` and `#!ANVS`. For `#!xyz` the dump reports the dialect as ERROR. [SRC-042, SRC-043, SRC-044, SRC-045, SRC-046, SRC-077, SRC-105, SRC-106, SRC-107, SRC-112]
 
 A comment may follow the shebang. [SRC-041]
 
@@ -129,12 +129,12 @@ x := 1;
 
 The dialect of a document is chosen as follows. [SRC-036, SRC-056]
 
-1. If the document has a shebang, the shebang decides: `#!aml` is AML, `#!amp` is AMP, `#!asl` is ASL. [SRC-036, SRC-037]
-2. Otherwise the extension of the file name decides. The extension is the text from the last `.` of the file name to its end. It is compared byte for byte, so case matters: `.amp` is AMP, `.asl` is ASL, `.aml` and `.anvl` are AML. Any other extension, a different case such as `.AMP` or `.ASL`, and a name with no `.` are AML. An inner `.amp` does not count: `x.txt.amp` is AMP and `x.amp.txt` is AML. [SRC-050, SRC-056, SRC-057, SRC-058, SRC-059, SRC-060, SRC-083, SRC-084, SRC-085, SRC-089, SRC-090]
+1. If the document has a shebang, the shebang decides: `#!aml` is AML, `#!amp` is AMP, `#!asl` is ASL, and `#!anvs` is an AnvilScript library, whose dialect is ASL. [SRC-036, SRC-037, SRC-100]
+2. Otherwise the extension of the file name decides. The extension is the text from the last `.` of the file name to its end. It is compared byte for byte, so case matters: `.amp` is AMP, `.asl` is ASL, `.anvs` is an AnvilScript library (dialect ASL), `.aml` and `.anvl` are AML. Any other extension, a different case such as `.AMP`, `.ASL` or `.ANVS`, and a name with no `.` are AML. An inner `.amp` does not count: `x.txt.amp` is AMP and `x.amp.txt` is AML. [SRC-050, SRC-056, SRC-057, SRC-058, SRC-059, SRC-060, SRC-083, SRC-084, SRC-085, SRC-089, SRC-090, SRC-104, SRC-111]
 
-A shebang always beats the extension. `#!aml` in an `.amp` or `.asl` file is AML. `#!amp` in an `.anvl` file is AMP. `#!asl` in an `.amp` file is ASL. [SRC-061, SRC-062, SRC-063, SRC-064]
+A shebang always beats the extension. `#!aml` in an `.amp` or `.asl` file is AML. `#!amp` in an `.anvl` file is AMP. `#!asl` in an `.amp` file is ASL. `#!aml` in an `.anvs` file is AML, and `#!anvs` in an `.amp` file is a library. [SRC-061, SRC-062, SRC-063, SRC-064, SRC-108, SRC-109]
 
-A reader built without AnvilScript refuses an ASL document with `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`. For `#!asl` the position is the byte after the shebang and its optional LF: 2:1 when an LF follows, and 1:6 when no LF follows: CR LF, other text, or the end of the input. For a `.asl` file with no shebang the position is 1:1. [SRC-047, SRC-048, SRC-049, SRC-050, SRC-086]
+A reader built without AnvilScript refuses an ASL document and an AnvilScript library with `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED`. For `#!asl` and `#!anvs` the position is the byte after the shebang and its optional LF: 2:1 when an LF follows, and 1:6 for `#!asl` or 1:7 for `#!anvs` when no LF follows: CR LF, other text, or the end of the input. For a `.asl` or `.anvs` file with no shebang the position is 1:1. That check comes before every other header check, so a `.anvs` file that starts with a comment and then `#!aml` is 2012 at 1:1, not 2005. A library is what an AnvilScript document imports; the AnvilScript Companion Specification defines what it holds. [SRC-047, SRC-048, SRC-049, SRC-050, SRC-086, SRC-100, SRC-102, SRC-103, SRC-104, SRC-109, SRC-110]
 
 ## 3. Lexical elements
 
@@ -740,7 +740,7 @@ A shebang in the included file decides over its extension. [INC-035, INC-036]
 
 An included file whose shebang names no dialect is `2011 ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT`, reported at the first byte of the included file. [INC-032]
 
-An included file that is AnvilScript (by its extension `.asl`) is `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` in a reader built without AnvilScript, reported at the first byte of the included file. [INC-037]
+An included file that is AnvilScript (by its extension `.asl` or `.anvs`) is `2012 ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` in a reader built without AnvilScript, reported at the first byte of the included file. [INC-037, INC-098]
 
 An AMP document must not hold an include declaration; see section 7. [INC-046]
 
@@ -1332,8 +1332,8 @@ of further probes.
 | 2008 | ANVL_ERR_PARSER_EMPTY_ATTRIBUTE_BLOCK | An attribute block `@[]` with no attributes. | 5 | [ATT-035, ATT-036, ATT-060, ATT-071] | tested |
 | 2009 | ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_ATTRIBUTE | An attribute value starts with `$`. | 5 | [ATT-028, ATT-029, ATT-062, ATT-073] | tested |
 | 2010 | ANVL_ERR_PARSER_VARREF_NOT_ALLOWED_IN_FRAGMENT | An AML value fragment that otherwise parses holds a variable reference, at any depth. | 8 | [VAL-088, VAL-089, VAL-090, VAL-107] | tested |
-| 2011 | ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT | A `#!` whose dialect token is not exactly `aml`, `amp` or `asl`, or with fewer than 5 bytes to the end of the input. | 2, 6 | [INC-032, INC-047, INC-072, SRC-042] +6 | tested |
-| 2012 | ANVL_ERR_HEADER_ASL_NOT_SUPPORTED | The document is AnvilScript (by its shebang or its `.asl` extension) and the reader is built without AnvilScript. | 1, 2, 6 | [INC-037, SRC-047, SRC-048, SRC-049] +4 | tested |
+| 2011 | ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT | A `#!` that is not followed by the dialect token `aml`, `amp`, `asl` or `anvs`. | 2, 6 | [INC-032, INC-047, INC-072, SRC-042] +6 | tested |
+| 2012 | ANVL_ERR_HEADER_ASL_NOT_SUPPORTED | The document is AnvilScript, a document or a library (by its shebang, or its `.asl` or `.anvs` extension), and the reader is built without AnvilScript. | 1, 2, 6 | [INC-037, SRC-047, SRC-048, SRC-049] +4 | tested |
 | 3001 | ANVL_ERR_PARSER_EXPECTED_OBJECT_FIELD | A statement inside an object starts with `;`, `:`, `=`, `)` or `]`, or with a `,` that is not covered by 3004, instead of a name. | 4, 8 | [VAL-049, VAL-050, VAL-051, VAL-052] +3 | tested |
 | 3002 | ANVL_ERR_PARSER_EXPECTED_OBJECT_VALUE | Reserved: declared and never reported. |  |  | untestable (reserved) |
 | 3003 | ANVL_ERR_PARSER_EXPECTED_OBJECT_CLOSE | The input ends before the closing `}` of an object. | 8 | [VAL-041, VAL-042] | tested |
@@ -1443,10 +1443,10 @@ whose sentences cite its probes, the number of probes and the first and last ID 
 | ATT | 4, 5, 6, 10 | 116 | ATT-001 to ATT-116 |
 | DOC | 1, 2, 4, 5, 6 | 124 | DOC-001 to DOC-126 |
 | EQV | 11 | 18 | EQV-001 to EQV-018 |
-| INC | 1, 4, 6, 7, 8 | 97 | INC-001 to INC-097 |
+| INC | 1, 4, 6, 7, 8 | 98 | INC-001 to INC-098 |
 | INH | 9, 11 | 57 | INH-001 to INH-057 |
 | LEX | 1, 2, 3, 5 | 121 | LEX-001 to LEX-122 |
 | REF | 10 | 38 | REF-001 to REF-038 |
-| SRC | 1, 2, 3, 4 | 99 | SRC-001 to SRC-099 |
+| SRC | 1, 2, 3, 4 | 112 | SRC-001 to SRC-112 |
 | VAL | 2, 4, 8, 10 | 115 | VAL-001 to VAL-115 |
 

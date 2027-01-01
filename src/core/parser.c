@@ -502,11 +502,17 @@ anvl_result anvl_parse_value_fragment(module_document doc, anvl_value *out_value
 
    // The shebang checks of doc_scan_header, with its codes, at the same positions: a shebang the
    // source loader could not map to a dialect is 2011, '#!asl' in a load that may not read
-   // AnvilScript (the internal allow_script flag is off) is 2012. ('#!aml' and '#!amp' are
+   // AnvilScript (the internal allow_script flag is off) is 2012, and so is '#!anvs' always. ('#!aml' and '#!amp' are
    // accepted; '#!amp' selects the AMP profile.)
    // Recorded at the cursor before anything is skipped, as doc_scan_header does.
    anvl_err_code header_code = ANVL_ERR_NONE;
-   if (Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ERROR) {
+   const char *library = Source.dialect(src) == ANVL_DIALECT_ASL ? doc_library_refusal(doc) : NULL;
+   if (library) {
+      header_code = ANVL_ERR_HEADER_ASL_NOT_SUPPORTED;
+      // Its own message, recorded first: the code's own below is then a no-op (first error wins).
+      anvl_error_set_message(doc->context->errors, header_code, Source.line(src), Source.column(src),
+                             doc->filepath, library, NULL);
+   } else if (Source.is_shebang(src) && Source.dialect(src) == ANVL_DIALECT_ERROR) {
       header_code = ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT;
    } else if (!doc->context->allow_script && Source.is_shebang(src) &&
               Source.dialect(src) == ANVL_DIALECT_ASL) {

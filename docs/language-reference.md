@@ -40,15 +40,17 @@ The shebang on the first line selects the dialect; the parser enforces that dial
 immediately, not as a post-hoc check. See [`dialect-ownership-matrix.md`](dialect-ownership-matrix.md)
 for the full per-feature ownership table (which dialect owns which grammar construct).
 
-**How the dialect is chosen.** The shebang, when there is one: exactly `#!aml`, `#!amp` or `#!asl`. Any other `#!...` is
-`ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT` (2011), and `#!asl` in a build without AnvilScript (the default) is
-`ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012), and so is a file named `*.asl` with no shebang (the extension alone selects ASL; see
-below). With no shebang, a file is read by its path: the text after the **last** `.` of the
-whole path is compared exactly, and case-sensitively, with `.amp` (AMP), `.asl` (ASL), `.aml` and `.anvl` (AML). Anything else
-(`.AMP`, `.txt`, no `.` at all) is AML, and so is a buffer or standard input. It is the whole path that counts, not the file
-name: `dir/a.amp` is AMP, but `a.amp/f` is AML, because the text after its last `.` is `amp/f`. A shebang always wins over the
-extension, so `#!aml` in a file named `a.asl` is AML and loads. In a build without AnvilScript a file named `*.asl` with no
-shebang is 2012, like `#!asl`; `dir.asl/x.anvl` and `x.ASL` are not `.asl` files, and an included `.asl` file is refused the same way.
+**How the dialect is chosen.** The shebang, when there is one: exactly `#!aml`, `#!amp`, `#!asl` or `#!anvs` (an AnvilScript
+library; the dialect token is three or four bytes, and nothing need follow it, so `#!anvsx := 1;` is `#!anvs` then `x := 1;`).
+Any other `#!...` is `ANVL_ERR_PARSER_INVALID_SHEBANG_DIALECT` (2011). Native does not read AnvilScript, so `#!asl` and `#!anvs`
+are `ANVL_ERR_HEADER_ASL_NOT_SUPPORTED` (2012), and so is a file named `*.asl` or `*.anvs` with no shebang (the extension alone
+selects ASL; see below); a refused library reports dialect ASL, as `#!asl` does. With no shebang, a file is read by its path: the
+text after the **last** `.` of the whole path is compared exactly, and case-sensitively, with `.amp` (AMP), `.asl` and `.anvs`
+(ASL), `.aml` and `.anvl` (AML). Anything else (`.AMP`, `.ANVS`, `.txt`, no `.` at all) is AML, and so is a buffer or standard
+input. It is the whole path that counts, not the file name: `dir/a.amp` is AMP, but `a.amp/f` is AML, because the text after
+its last `.` is `amp/f`. A shebang always wins over the extension, so `#!aml` in a file named `a.asl` or `a.anvs` is AML and
+loads. A file named `*.asl` or `*.anvs` with no shebang is 2012, like `#!asl`; `dir.asl/x.anvl` and `x.ASL` are not `.asl`
+files, and an included `.asl` or `.anvs` file is refused the same way.
 
 ## 3. Document Structure
 
