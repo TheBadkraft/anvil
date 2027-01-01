@@ -972,7 +972,9 @@ typedef struct {
    uint64_t own, total;
    uint32_t first, end, cursor; // this vertex's edges: ex_graph.edges[first .. end)
    uint8_t state;               // 0 not scanned, 1 on the stack, 2 total known
-   bool derived;                // a statement with a base: each member is a vertex of its own, counted once for all who inherit it
+   bool derived;                // a statement with a base: its members are vertices, counted once for all who inherit them
+   const anvl_view *view;       // set with `branch` for a vertex that is an inner node of a view's tree (no value)
+   uint32_t branch;
 } ex_vertex;
 
 typedef struct {
@@ -985,6 +987,7 @@ typedef struct {
    anvl_value *scan; // scratch stack of the subtree walk
    usize scan_cap;
    usize work;
+   uint32_t *branch; // by inner ref of a view's tree: its vertex + 1, 0 when not made yet
 } ex_graph;
 
 static uint64_t ex_add(uint64_t a, uint64_t b) {
@@ -1049,18 +1052,55 @@ static uint32_t ex_field(ex_graph *g, anvl_value value) {
    return id;
 }
 
+// A member of a derived statement counts as its value.
+static bool ex_member(ex_graph *g, ex_vertex *x, anvl_statement f) {
+   if (!f || !f->value) {
+      return true;
+   }
+   return f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value));
+}
+
+// The members below `ref` of a view's tree: one member, or a vertex for the inner node, made once however many objects
+// share it. Its total is the sum over its members.
+static bool ex_below(ex_graph *g, ex_vertex *x, const anvl_view *view, uint32_t ref) {
+   anvl_statement f = anvl_view_leaf(view, ref);
+   if (f) {
+      return ex_member(g, x, f);
+   }
+   if (!g->branch[ref]) {
+      g->v[g->n].view = view;
+      g->v[g->n].branch = ref;
+      g->branch[ref] = ++g->n;
+   }
+   return ex_edge(g, g->branch[ref] - 1);
+}
+
 // Walks the subtree of vertex u (members and elements at any depth; not through a reference) and fills its own count
 // and its edges. A derived statement is itself and an edge to the vertex of each member. False means out of memory.
 static bool ex_scan(ex_graph *g, uint32_t u) {
    ex_vertex *x = &g->v[u];
    usize top = 0;
    x->first = (uint32_t)g->edge_count;
-   if (x->derived) {
-      anvl_member_cursor fields = anvl_members_cursor(x->value);
+   if (x->view) { // an inner node: its two halves
+      uint32_t child[2];
+      anvl_view_children(x->view, x->branch, child);
+      if (!ex_below(g, x, x->view, child[0]) || !ex_below(g, x, x->view, child[1])) {
+         return false;
+      }
+   } else if (x->derived) {
       x->own = 1;
-      for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
-         if (f && f->value && !(f->value->type == ANVL_VALUE_VARREF ? ex_ref(g, x, f->value) : ex_edge(g, ex_field(g, f->value)))) {
+      const anvl_view *view = anvl_members_view(x->value);
+      uint32_t tree = anvl_view_root(view);
+      if (tree) {
+         if (!ex_below(g, x, view, tree)) {
             return false;
+         }
+      } else { // a small view: at most 16 members
+         anvl_member_cursor fields = anvl_members_cursor(x->value);
+         for (anvl_statement f = NULL; anvl_members_next(&fields, &f);) {
+            if (!ex_member(g, x, f)) {
+               return false;
+            }
          }
       }
    } else {
@@ -1172,7 +1212,8 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
          any_derived = any_derived || (stmt && ex_derived(stmt));
       }
    }
-   capacity += any_derived ? declared : 0;
+   usize branches = any_derived ? anvl_views_node_count(ctx->views) : 0; // and for the inner nodes their views share
+   capacity += any_derived ? declared + branches : 0;
    for (g.table_cap = 16; g.table_cap < capacity * 2;) {
       g.table_cap *= 2;
    }
@@ -1181,7 +1222,8 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    g.scan_cap = 64;
    g.scan = malloc(g.scan_cap * sizeof *g.scan);
    uint32_t *stack = malloc((capacity ? capacity : 1) * sizeof *stack);
-   bool ok = g.v && g.table && g.scan && stack;
+   g.branch = branches ? calloc(branches, sizeof *g.branch) : NULL;
+   bool ok = g.v && g.table && g.scan && stack && (g.branch || !branches);
    for (usize d = 0; ok && d < doc_count; d++) {
       module_document doc = NULL;
       List.get(ctx->docs, d, (object *)&doc);
@@ -1222,6 +1264,7 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    free(g.table);
    free(g.scan);
    free(g.edges);
+   free(g.branch);
    free(stack);
    if (!ok || over != RC_NONE) {
       *out_err_code = ok ? ANVL_ERR_RESOLVER_EXPANSION_LIMIT : ANVL_ERR_MEMORY_ALLOC_FAILED;
