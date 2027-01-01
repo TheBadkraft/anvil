@@ -9,7 +9,7 @@
  * ---------------------------------------------------------------------- *
  * First slice only: 'var identifier = integer_literal;' and              *
  * 'return expr;' where expr is a bare identifier or integer literal --  *
- * see include/internal/asl_ast.h. Built with WITH_ASL=1 (see Makefile). *
+ * see include/internal/asl_ast.h. Contexts set allow_script.            *
  * ********************************************************************** */
 
 #include "anvil.h"
@@ -37,6 +37,7 @@ static module_document setup_asl_doc(const char *fixture_name, module_context *o
    if (!doc) {
       return NULL;
    }
+   (*out_ctx)->allow_script = true; // FR-2612-anvl-asl-001: this suite reads AnvilScript
    anvl_err_code err_code = ANVL_ERR_NONE;
    if (ANVL_RES_OK != doc_scan_header(doc, &err_code)) {
       return doc;

@@ -19,7 +19,7 @@ was matched against is recorded in `anvl-spec.md`.
 
 ## Running the check
 
-Build `anvil-dump` without AnvilScript (the 2012 probes expect a reader built without it), then,
+Build `anvil-dump` (no load of it reads AnvilScript, which the 2012 probes expect), then,
 from the repository root:
 
     make anvil-dump
@@ -43,7 +43,7 @@ and by its real path, so a symlinked `--src` or spec dir alone does not hide a c
 `--src` root has the whole tree checked. git runs without `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`,
 `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS` (a git hook passes such variables on), which would change what the
 checked paths match. It builds the dump tool from `git archive HEAD` in a temporary directory it removes (by default
-`make anvil-dump WITH_ASL=0`; a spec dir's `check.conf` can change that, below), and runs every probe and the citation,
+`make anvil-dump`; a spec dir's `check.conf` can change that, below), and runs every probe and the citation,
 uncited, catalogue and header checks. A failing probe is listed with the sections that cite it. The last line is
 `CURRENT OK` (exit 0: everything passes), `CURRENT FAIL` (exit 1) or, for a run limited by `--area`, `CURRENT PARTIAL`
 (exit 1: only part of the probes ran). It never prints `MATCH` and never touches the status line: a match against a
@@ -61,7 +61,7 @@ per line; blank lines and lines starting with `#` are ignored:
     tool   build/tools/anvil-asl-dump
     header src/asl/include/anvil_asl.h
 
-- `target`: the make arguments of the `--check-current` build, default `anvil-dump WITH_ASL=0`. Each word is a make
+- `target`: the make arguments of the `--check-current` build, default `anvil-dump`. Each word is a make
   target or a feature switch `WITH_<NAME>=0` or `=1`; at least one word is a target. No other make variable is taken:
   building a dump tool needs none, and `SHELL`, `CC` or a source directory would run or compile something else.
 - `tool`: the dump tool's path in the built tree, default `build/tools/anvil-dump`. A `--dump` given on the command

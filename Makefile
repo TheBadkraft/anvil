@@ -19,13 +19,15 @@ BUILD_NUM := $(or $(ANVL_BUILD),$(BUILD_NUM),$(shell git rev-list --count HEAD 2
 # convention (sigma.memory's config.sh already references /usr/local/packages/sigma.core.o).
 INCLUDE = -Iinclude -I/usr/local/include
 
-# AnvilScript (ASL) opt-in: off by default, matching notes/anvilscript-design.md Decision 11 —
-# object-model-only consumers shouldn't pay for scripting they never use. Always defined (0 or
-# 1), never left undefined, so `#if WITH_ASL` in source can't silently take "off" by omission.
-# `anvil_is_script_enabled()` is the runtime-queryable mirror of this same build-time constant.
-WITH_ASL ?= 0
+# The AnvilScript boundary reader (src/core/asl_parser.c, and its branch in parse_statement) is always
+# compiled (FR-2612-anvl-asl-001); whether a load may read an AnvilScript document is an internal per-load
+# flag, off on every public load. The old WITH_ASL switch does nothing: a recipe that still sets it (on the
+# command line or in the environment) is told so, and builds as usual.
+ifneq ($(origin WITH_ASL),undefined)
+$(warning WITH_ASL no longer does anything: the AnvilScript boundary reader is always compiled)
+endif
 
-DEFS = -D_POSIX_C_SOURCE=200809L -DANVL_BUILD=$(BUILD_NUM) -DWITH_ASL=$(WITH_ASL)
+DEFS = -D_POSIX_C_SOURCE=200809L -DANVL_BUILD=$(BUILD_NUM)
 
 # Full ANVL bundle for this milestone: core parser + resolver (src/core, src/sigma),
 # the opt-in type registry (src/anvil_types.c), and the schema add-on (src/schema/schema.c) —
@@ -78,18 +80,11 @@ WRITER_SRCS = src/writer/grammar.c \
               src/writer/builder.c \
               src/writer/builder_vtable.c
 
-# The real ScriptEngine (body/AST parser, eventually the compiler/VM/registry/built-ins) --
-# unlike src/core/asl_parser.c (the signature parser, always in CORE_SRCS), this is excluded
-# at the file level when WITH_ASL=0, not just inert behind an internal #if: nothing in a
-# WITH_ASL=0 build ever calls into it, so there's no call site forcing it to always compile.
-ASL_SRCS = src/asl/asl_body_parser.c
-
+# The ScriptEngine body/AST parser (src/asl/asl_body_parser.c) is not part of the core library: it is
+# built only for its own tests (test/unit/Makefile), until the ScriptEngine ships.
 LIB_SRCS = $(CORE_SRCS) $(TYPES_SRCS) $(SCHEMA_SRCS)
 ifeq ($(WITH_WRITER),1)
 LIB_SRCS += $(WRITER_SRCS)
-endif
-ifeq ($(WITH_ASL),1)
-LIB_SRCS += $(ASL_SRCS)
 endif
 
 DEBUG_DIR    = lib/debug
@@ -199,7 +194,7 @@ check-abi-level: so-release
 abi-level-refresh: so-release
 	sh scripts/check-abi-level.sh --refresh $(SO_RELEASE) include $(ABI_STAMP)
 
-# The ANVL Language Specification against the current tree (FR-2612-anvl-spec-002): builds anvil-dump from HEAD (WITH_ASL=0),
+# The ANVL Language Specification against the current tree (FR-2612-anvl-spec-002): builds anvil-dump from HEAD,
 # runs every probe and the citation, catalogue and header checks, and ends CURRENT OK. Refuses a dirty tree. No pin, no MATCH.
 check-spec:
 	python3 spec/language/tools/spec_check.py --check-current spec/language --src .
@@ -225,10 +220,7 @@ check-32bit:
 # prebuilt (uninstrumented) allocator object are otherwise invisible. BR-2610-anvl-registry-001.
 SIGMA_CORE ?= ../sigma.core
 TSAN_DIR    = build/tsan
-TSAN_MODES ?= different identical diamond cycle ids flood
-ifeq ($(WITH_ASL),1)
-TSAN_MODES += asl
-endif
+TSAN_MODES ?= different identical diamond cycle ids flood asl
 TSAN_ALLOC ?= prebuilt
 check-tsan:
 	@mkdir -p $(TSAN_DIR)

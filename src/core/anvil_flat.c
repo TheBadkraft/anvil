@@ -364,7 +364,7 @@ uint32_t anvil_get_abi_level_min(void) {
 }
 
 bool anvil_is_script_enabled(void) {
-   return WITH_ASL ? true : false;
+   return false; // the public API reads no AnvilScript yet; the per-load flag is internal (FR-2612-anvl-asl-002)
 }
 
 anvil_statement anvil_document_find_statement(anvil_document doc, const char *name) {

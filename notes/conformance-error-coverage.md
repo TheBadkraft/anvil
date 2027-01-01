@@ -1,5 +1,7 @@
 # Conformance error-code coverage (FR-2610-anvl-conformance-002)
 
+> Since 2026-12-31 (FR-2612-anvl-asl-001) there is no `WITH_ASL` switch. Read "with WITH_ASL=0" below as "through the public API": no public load may read AnvilScript (an internal per-load flag, off), and 5106 comes from the body parser, which is in no library build.
+
 `include/errors.h` declares 108 internal error codes (`anvl_err_code`). The conformance corpus (`conformance/cases/`)
 reaches **57** of them (4054 added by BR-2611-anvl-resolver-002) (BR-2610-anvl-parser-005 raised it from 41; see the section at the end). The other 51 cannot be produced by any input to the reader as built (`WITH_ASL=0`). This was
 established three ways: (1) a search of `src/` for a site that records each code finds none for most of them (the

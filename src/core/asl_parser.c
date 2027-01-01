@@ -8,7 +8,7 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * asl_parser.c - AnvlScript function declaration signature (WITH_ASL)    *
+ * asl_parser.c - AnvlScript function declaration signature               *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * File: src/core/asl_parser.c                                            *
@@ -25,8 +25,6 @@
  * ********************************************************************** */
 #include "internal/asl_parser.h"
 
-#if WITH_ASL
-
 #include "internal/parser.h"
 #include "internal/source.h"
 #include "constants.h"
@@ -34,8 +32,17 @@
 
 #include <string.h>
 
+// The reader runs only for a load that may read AnvilScript, so on ELF targets its code is kept
+// out of .text: the linker places this section after it, and the code every data load runs keeps
+// its own pages in libanvil.so.
+#if defined(__ELF__)
+#define ASL_SECTION __attribute__((section("anvl_asl_text")))
+#else
+#define ASL_SECTION
+#endif
+
 // True if two slices have identical content.
-static bool asl_slices_equal(anvl_slice a, anvl_slice b) {
+ASL_SECTION static bool asl_slices_equal(anvl_slice a, anvl_slice b) {
    usize len = Source.slice_length(a);
    if (len != Source.slice_length(b)) {
       return false;
@@ -48,7 +55,7 @@ static bool asl_slices_equal(anvl_slice a, anvl_slice b) {
 // value is), already indexed in ctx->values and released by the existing value-tree pass
 // (src/core/module.c) or by the arena itself on an early-return before that node was even
 // reached. Disposing it here too would be a double-free.
-static void asl_dispose_params(list params) {
+ASL_SECTION static void asl_dispose_params(list params) {
    if (!params) {
       return;
    }
@@ -73,7 +80,7 @@ static void asl_dispose_params(list params) {
 // convention), or a heap-allocated list of anvl_asl_param on success. On failure, *out_params
 // is left untouched -- the caller never needs to dispose anything itself, this function
 // cleans up after its own failures entirely.
-static bool asl_parse_param_list(anvl_source src, list *out_params) {
+ASL_SECTION static bool asl_parse_param_list(anvl_source src, list *out_params) {
    Source.consume(src, 1); // '(' -- caller only peeked
    Source.skip_whitespace_and_comments(src);
 
@@ -198,7 +205,7 @@ static bool asl_parse_param_list(anvl_source src, list *out_params) {
 // counting braces inside them. Never parses the body's own AnvlScript grammar (statements,
 // expressions); that's a separate, later component (the ScriptEngine's own body/AST parser,
 // not this file -- see notes/anvilscript-design.md's "ANVL/AnvlScript boundary").
-static bool asl_scan_body(anvl_source src, anvl_slice *out_body) {
+ASL_SECTION static bool asl_scan_body(anvl_source src, anvl_slice *out_body) {
    Source.consume(src, 1); // '{'
 
    // Leading whitespace/comments are skipped before body.start is captured, not after --
@@ -279,7 +286,7 @@ static bool asl_scan_body(anvl_source src, anvl_slice *out_body) {
    return true;
 }
 
-bool asl_parse_function_decl(anvl_source src, anvl_statement *out_stmt) {
+ASL_SECTION bool asl_parse_function_decl(anvl_source src, anvl_statement *out_stmt) {
    // Function declarations are AnvlScript-exclusive (docs/dialect-ownership-matrix.md:
    // "function declarations: AML No / ASL Yes (owner) / AMP No"). Reuses
    // ANVL_ERR_PARSER_UNEXPECTED_TOKEN, matching every other dialect gate already in
@@ -342,5 +349,3 @@ bool asl_parse_function_decl(anvl_source src, anvl_statement *out_stmt) {
 
    return true;
 }
-
-#endif

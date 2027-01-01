@@ -43,7 +43,7 @@ claims a match. anvil-dump reports no build commit; the run prints its dump-form
 binary's SHA-256, so a report names the reader it used.
 
 CONF. A spec dir may hold `check.conf`: UTF-8, one `key value` per line, blank lines and `#` lines ignored. Keys:
-`target <words>` (the make arguments of the CURRENT build; default `anvil-dump WITH_ASL=0`; each word is a target name
+`target <words>` (the make arguments of the CURRENT build; default `anvil-dump`; each word is a target name
 or a feature switch WITH_<NAME>=0 or =1, at least one target name; no other make variable), `tool <path>` (the dump tool
 in the built tree; default build/tools/anvil-dump; a given --dump wins) and `header <path>` (repeatable; read in
 addition to include/anvil_error_codes.h; one code number with two names across the headers fails the run). Refused with
@@ -59,7 +59,7 @@ CURRENT. `spec_check.py --check-current <spec dir> --src <tree> [--dump <anvil-d
 probe, citation, catalogue and header checks against --src with no pin. It refuses a dirty --src (an uncommitted or
 untracked change under src, include, tools, Makefile, spec/language, a header named by check.conf, or the given spec dir
 when it lies inside --src: exit 2, the paths named). Without --dump it builds anvil-dump from `git archive HEAD` of
---src (`make` with the target of check.conf, default `anvil-dump WITH_ASL=0`, in a temporary directory, removed
+--src (`make` with the target of check.conf, default `anvil-dump`, in a temporary directory, removed
 afterwards, --src never written); a failed build prints `build failed:` and exits 2. It never prints MATCH and never
 touches the status line; it ends in `CURRENT OK` (exit 0), `CURRENT FAIL` (exit 1) or, for an --area run that passes,
 `CURRENT PARTIAL` (exit 1: part of the probes ran). A FAIL line names the spec sections that cite the probe: `FAIL
@@ -100,7 +100,7 @@ DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(ANVL_ERR_[A-Z0-9_]+)[ \t]+"
                        r"[ \t]*(?://.*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/[ \t]*)?$", re.M)
 CORE_HEADER = "include/anvil_error_codes.h"
 # what a spec dir without check.conf (or without a key in it) gets
-CONF_DEFAULTS = {"target": ("anvil-dump", "WITH_ASL=0"), "tool": "build/tools/anvil-dump", "header": ()}
+CONF_DEFAULTS = {"target": ("anvil-dump",), "tool": "build/tools/anvil-dump", "header": ()}
 # A target word is one of these only. Building a dump tool needs feature switches, no other variable: SHELL, CC or a
 # source dir would run or compile something else; make expands `$(...)` in a value and takes `-x` as an option.
 ASSIGN_RE = re.compile(r"WITH_[A-Z0-9_]+=[01]")

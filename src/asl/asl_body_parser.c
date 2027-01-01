@@ -8,7 +8,7 @@
  *                                                                        *
  * SPDX-License-Identifier: Proprietary                                   *
  * ---------------------------------------------------------------------- *
- * asl_body_parser.c - AnvlScript function-body parser (WITH_ASL)         *
+ * asl_body_parser.c - AnvlScript function-body parser                    *
  * ---------------------------------------------------------------------- *
  * Author: BadKraft                                                       *
  * File: src/asl/asl_body_parser.c                                        *
@@ -19,9 +19,8 @@
  * statement forms) scanned independently of the original document       *
  * parse, often long after it finished (lazy compilation). asl_cursor_t   *
  * is this file's own minimal position tracker over the raw body slice.  *
- * Only ever compiled when WITH_ASL=1 -- excluded at the Makefile level  *
- * (ASL_SRCS), not by an internal #if, since nothing calls this function  *
- * at all in a WITH_ASL=0 build.                                         *
+ * Not part of the core library: built only for its own tests, until the *
+ * ScriptEngine ships (nothing in the core calls into it).              *
  * ********************************************************************** */
 #include "internal/asl_ast.h"
 #include "internal/source.h"

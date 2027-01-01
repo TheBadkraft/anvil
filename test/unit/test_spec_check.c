@@ -242,7 +242,7 @@ static bool src_has_build(void) {
 }
 
 /* ---------------------------------------------------------------------- *
- * SPC06 - without --dump it builds from HEAD (WITH_ASL=0) and cleans up
+ * SPC06 - without --dump it builds from HEAD (no WITH_ASL) and cleans up
  * ---------------------------------------------------------------------- */
 static void test_spc06_without_dump_it_builds_from_head_and_cleans_up(void) {
    static char out[16384], before[1024], after[1024], tmp[1024];
@@ -253,7 +253,7 @@ static void test_spc06_without_dump_it_builds_from_head_and_cleans_up(void) {
    tmp_listing(tmp, sizeof tmp);
    TestBit.is_true(rc == 0, "a passing tree built from HEAD exits 0");
    TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
-   TestBit.is_true(has(out, "with_asl=0"), "the build saw WITH_ASL=0");
+   TestBit.is_true(has(out, "with_asl=") && !has(out, "with_asl=0"), "the build was given no WITH_ASL");
    TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
    TestBit.is_true(before[0] == '\0' && after[0] == '\0', "git status --ignored of --src is empty before and after");
    TestBit.is_true(!src_has_build(), "no build/ appears in --src");
@@ -428,6 +428,34 @@ static void test_spc10_sigterm_during_the_build_cleans_up(void) {
    TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
    TestBit.is_true(before[0] == '\0' && after[0] == '\0', "git status --ignored of --src is empty before and after");
    TestBit.is_true(!src_has_build(), "no build/ appears in --src");
+   drop_fixture();
+}
+
+/* ---------------------------------------------------------------------- *
+ * SPC11 - the build passes no WITH_ASL (FR-2612-anvl-asl-001)
+ * The switch is gone: with no check.conf the default
+ * build is a plain `make anvil-dump`, so a Makefile that stops when
+ * WITH_ASL is set must still build.
+ * ---------------------------------------------------------------------- */
+static void test_spc11_the_build_passes_no_with_asl(void) {
+   static char out[16384], tmp[1024];
+   make_build_fixture(false);
+   put("src/Makefile",
+       "ifneq ($(origin WITH_ASL),undefined)\n$(error WITH_ASL was removed)\nendif\n"
+       "anvil-dump:\n\t@mkdir -p build/tools\n\t@cp tools/fake-dump.sh build/tools/anvil-dump\n"
+       "\t@echo \"with_asl=$(WITH_ASL)\" > build/tools/asl.txt\n");
+   char cmd[1024];
+   snprintf(cmd, sizeof cmd,
+            "cd '%s/src' && export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null && git add -A && "
+            "git -c user.name=t -c user.email=t@example.invalid commit -q -m no-with-asl",
+            dir);
+   sh(cmd, NULL, 0);
+   int rc = run_current_building(out, sizeof out);
+   tmp_listing(tmp, sizeof tmp);
+   TestBit.is_true(rc == 0, "a Makefile without WITH_ASL builds and the tree is current");
+   TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
+   TestBit.is_true(!has(out, "WITH_ASL was removed"), "the build was not given WITH_ASL");
+   TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
    drop_fixture();
 }
 
@@ -644,7 +672,7 @@ static void test_spc19_no_conf_builds_anvil_dump_as_before(void) {
    tmp_listing(tmp, sizeof tmp);
    TestBit.is_true(rc == 0, "a passing tree with no check.conf exits 0");
    TestBit.is_true(has(out, "CURRENT OK"), "the last line says CURRENT OK");
-   TestBit.is_true(has(out, "with_asl=0"), "the anvil-dump target ran with WITH_ASL=0");
+   TestBit.is_true(has(out, "with_asl=") && !has(out, "with_asl=0"), "the anvil-dump target ran with no WITH_ASL");
    TestBit.is_true(has(out, "build/tools/anvil-dump\n"), "the tool run is build/tools/anvil-dump");
    TestBit.is_true(!has(out, "asl-tool"), "the other target's tool is not run");
    TestBit.is_true(tmp[0] == '\0', "TMPDIR is empty afterwards");
@@ -1602,6 +1630,7 @@ int main(void) {
    TestBit.run_ex("SPC08_a_failed_build_fails_and_cleans_up", NULL, test_spc08_a_failed_build_fails_and_cleans_up, th);
    TestBit.run_ex("SPC09_area_run_with_a_catalogue_is_partial", NULL, test_spc09_area_run_with_a_catalogue_is_partial, th);
    TestBit.run_ex("SPC10_sigterm_during_the_build_cleans_up", NULL, test_spc10_sigterm_during_the_build_cleans_up, th);
+   TestBit.run_ex("SPC11_the_build_passes_no_with_asl", NULL, test_spc11_the_build_passes_no_with_asl, th);
    TestBit.run_ex("SPC12_any_one_spec_file_is_checked", NULL, test_spc12_any_one_spec_file_is_checked, th);
    TestBit.run_ex("SPC13_two_spec_files_are_refused", NULL, test_spc13_two_spec_files_are_refused, th);
    TestBit.run_ex("SPC14_no_spec_file_is_a_usage_error", NULL, test_spc14_no_spec_file_is_a_usage_error, th);
