@@ -1,0 +1,6 @@
+#!aml
+// Attributes written on a base and on what derives from it: a copy must keep each where it was written.
+base @[env=test, tier=1, keep] := { x := 1; };
+mid : base @[tier=2] := { y := 2; };
+leaf : mid @[env=null, own] { z := 3; };
+plain : base := { w := 4; };

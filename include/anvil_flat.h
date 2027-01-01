@@ -614,6 +614,44 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
 size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute attr, char *buf, size_t buflen);
 
 /**
+ * @brief A statement's form (FR-2612-anvl-api-008): assign, block, or an AnvilScript kind. An inherited member
+ * reports the form it is written in.
+ * @param stmt The statement. NULL returns ANVIL_STATEMENT_NONE.
+ */
+anvil_statement_form anvil_statement_get_form(anvil_statement stmt);
+
+/**
+ * @brief The name of a statement's base as written (`b : a` gives "a"), empty when it has none. Same
+ * buffer-sizing convention as anvil_statement_get_name. A base that no document supplies is still reported, on
+ * the statements of a failed load.
+ * @param stmt The statement. NULL writes an empty string and returns 0.
+ * @param buf Destination buffer, or NULL to only query the length.
+ * @param buflen Size of buf in bytes, including room for the NUL terminator.
+ * @return The full length of the name, excluding the NUL; 0 when the statement has no base.
+ */
+size_t anvil_statement_get_base(anvil_statement stmt, char *buf, size_t buflen);
+
+/**
+ * @brief Where a statement's base name is written: the offset of its first byte and its length, in the source of
+ * the statement (anvil_statement_get_source).
+ * @param stmt The statement. NULL or a statement without a base writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the source; may be NULL.
+ * @param out_length Receives the length in bytes; may be NULL.
+ * @return true when the span was found.
+ */
+bool anvil_statement_get_base_span(anvil_statement stmt, size_t *out_offset, size_t *out_length);
+
+/**
+ * @brief Where a statement's base name starts: byte offset, line and column, as anvil_value_get_position.
+ * @param stmt The statement. NULL or a statement without a base writes nothing and returns false.
+ * @param out_offset Receives the byte offset from the start of the source (0-based); may be NULL.
+ * @param out_line Receives the 1-based line; may be NULL.
+ * @param out_column Receives the 1-based column, in bytes; may be NULL.
+ * @return true when the position was found.
+ */
+bool anvil_statement_get_base_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column);
+
+/**
  * @brief An attribute's key, copied into a caller-supplied buffer. Same
  * buffer-sizing convention as anvil_statement_get_name.
  * @param attr The attribute to read. NULL writes nothing and returns 0.

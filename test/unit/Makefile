@@ -127,7 +127,7 @@ include $(ANVL)/test/infra/valgrind-gate/run_test_bin.mk
 .PHONY: build_test_version build_test_module build_test_registry build_test_header build_test_source
 .PHONY: build_test_body_amp build_test_body_aml build_test_body_asl build_test_asl_gate build_test_asl_ast build_test_types build_test_schema
 .PHONY: build_test_member_view build_test_member_link build_test_member_dag
-.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_gate test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood test_dup_flood test_member_seam test_member_view test_member_link $(UNIT_CASES) test_member_dag test_attr_inherit
+.PHONY: test_version test_module test_registry test_header test_source test_body_amp test_body_aml test_body_asl test_asl_gate test_asl_ast test_resolver test_anvil_native test_anvil_vtable test_attribute_grammar test_error_codes test_value_fragment test_element_identity test_types test_schema test_expansion_budget test_refuse_includes test_include_default test_include_reader test_find_statement test_failed_document test_abi_level test_spec_check test_positions test_script_traps test_hash_flood test_dup_flood test_member_seam test_member_view test_member_link $(UNIT_CASES) test_member_dag test_attr_inherit test_statement_form
 
 all: $(BIN)/test_version \
 	$(BIN)/test_module \
@@ -159,6 +159,7 @@ all: $(BIN)/test_version \
 	$(BIN)/test_member_link \
 	$(BIN)/test_member_dag \
 	$(BIN)/test_attr_inherit \
+	$(BIN)/test_statement_form \
 	$(BIN)/test_failed_document \
 	$(BIN)/test_abi_level \
 	$(BIN)/test_positions \
@@ -398,6 +399,16 @@ build_test_attr_inherit: $(BIN)/test_attr_inherit
 
 test_attr_inherit: $(BIN)/test_version $(BIN)/test_attr_inherit
 	$(call run_test_bin,test_attr_inherit)
+
+# test_statement_form (FR-2612-anvl-api-008): a statement's form and base name.
+$(BIN)/test_statement_form: test_statement_form.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $^ -o $@
+
+build_test_statement_form: $(BIN)/test_statement_form
+
+test_statement_form: $(BIN)/test_version $(BIN)/test_statement_form
+	$(call run_test_bin,test_statement_form)
 
 # test_member_link fails Resolution's allocations one by one, so those calls are wrapped at link time.
 $(BIN)/test_member_link: test_member_link.c $(ANVIL_SRCS) $(TESTBIT_SRC) $(TEST_HELPER) $(TEST_DEBUG)

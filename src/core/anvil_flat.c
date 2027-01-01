@@ -1052,6 +1052,31 @@ size_t anvil_statement_get_attribute_from(anvil_statement stmt, anvil_attribute 
    return copy_to_buffer(writer->name.start, Source.slice_length(writer->name), buf, buflen);
 }
 
+anvil_statement_form anvil_statement_get_form(anvil_statement stmt) {
+   (void)stmt;
+   return ANVIL_STATEMENT_NONE;
+}
+
+size_t anvil_statement_get_base(anvil_statement stmt, char *buf, size_t buflen) {
+   (void)stmt;
+   return copy_to_buffer("", 0, buf, buflen);
+}
+
+bool anvil_statement_get_base_span(anvil_statement stmt, size_t *out_offset, size_t *out_length) {
+   (void)stmt;
+   (void)out_offset;
+   (void)out_length;
+   return false;
+}
+
+bool anvil_statement_get_base_position(anvil_statement stmt, size_t *out_offset, size_t *out_line, size_t *out_column) {
+   (void)stmt;
+   (void)out_offset;
+   (void)out_line;
+   (void)out_column;
+   return false;
+}
+
 size_t anvil_attribute_get_key(anvil_attribute attr, char *buf, size_t buflen) {
    anvl_attribute a = (anvl_attribute)attr;
    if (!a) {
