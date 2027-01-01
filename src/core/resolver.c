@@ -1190,6 +1190,19 @@ static anvl_result check_expansion_limit(module_context ctx, anvl_err_code *out_
    return ANVL_RES_OK;
 }
 
+// The result of a phase that failed with `err_code`. A phase records its error; when that record found no memory, the
+// load reports that instead of failing with no reason.
+static anvl_result resolve_failed(module_context ctx, anvl_err_code err_code, anvl_err_code *out_err_code) {
+   if (!anvl_error_is_set(ctx->errors)) {
+      err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
+      anvl_error_set(ctx->errors, err_code, 0, 0, NULL, NULL);
+   }
+   if (out_err_code) {
+      *out_err_code = err_code;
+   }
+   return ANVL_RES_ERR;
+}
+
 anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code) {
    anvl_err_code err_code = ANVL_ERR_NONE;
    if (out_err_code) {
@@ -1204,41 +1217,26 @@ anvl_result mod_resolve_context(module_context ctx, anvl_err_code *out_err_code)
    }
 
    if (ANVL_RES_OK != build_identifiers(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (ANVL_RES_OK != validate_bases(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (ANVL_RES_OK != link_all_inheritance(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    // A reference that leads back to a container holding it is an error. With no resolved reference there is
    // nothing to follow, so the check is skipped.
    if (resolve_varrefs(ctx) > 0 && ANVL_RES_OK != check_reference_cycles(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    // The opt-in expansion budget. After the cycle check: an expansion with a cycle has no size, and 4054 names the cause.
    if (ctx->max_expanded && ANVL_RES_OK != check_expansion_limit(ctx, &err_code)) {
-      if (out_err_code) {
-         *out_err_code = err_code;
-      }
-      return ANVL_RES_ERR;
+      return resolve_failed(ctx, err_code, out_err_code);
    }
 
    if (out_err_code) {
