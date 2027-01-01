@@ -9,6 +9,11 @@
  * ********************************************************************** */
 #pragma once
 
+// The AnvilScript library dialect (Part I 2.5; FR-2612-anvl-asl-013): a four-byte shebang token and its extension.
+#define ANVL_SHEBANG_ANVS "#!anvs"
+#define ANVL_SHEBANG_ANVS_LEN (sizeof(ANVL_SHEBANG_ANVS) - 1)
+#define ANVL_EXT_ANVS ".anvs"
+
 #define ANVL_MAX_NAMESPACE_LEN 256
 #define ANVL_MAX_FILEPATH_LEN 1024
 

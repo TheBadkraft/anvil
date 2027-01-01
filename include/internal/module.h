@@ -418,6 +418,12 @@ anvl_result doc_initialize(module_document *, anvl_err_code *);
  */
 void doc_dispose(module_document);
 /**
+ * @brief The 2012 message for an AnvilScript library ('#!anvs', or with no shebang a '.anvs' file), or NULL
+ * when `doc` is not one. A library's dialect is ASL; being a library is a property apart from it.
+ */
+const char *doc_library_refusal(module_document);
+
+/**
  * @brief Load the source for a document.
  * @param doc The document to load the source for.
  * @param origin The origin of the source: `ANVL_SOURCE_FROM_FILE` or `ANVL_SOURCE_FROM_BUFFER`.
