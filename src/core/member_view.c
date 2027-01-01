@@ -65,6 +65,7 @@ struct anvl_views_t {
    const void **stmts;    // every view's own members (statements, or a set of attributes' attributes), in the order added
    size_t stmt_n, stmt_cap;
    size_t key_at; // where an item's name slice lies in it
+   anvl_views_t *attributes; // the companion set of attributes, NULL until asked for
    uint32_t *slots; // while sealing, by statement number - 1
    view_node *nodes; // nodes[0] is unused
    size_t node_n, node_cap;
@@ -299,8 +300,17 @@ anvl_views anvl_views_new(void) {
    return set;
 }
 
+anvl_views anvl_views_attributes(anvl_views views) {
+   if (!views || views->attributes) {
+      return views ? views->attributes : NULL;
+   }
+   views->attributes = calloc(1, sizeof *views->attributes); // key_at 0: an attribute's key is its first member
+   return views->attributes;
+}
+
 void anvl_views_dispose(anvl_views views) {
    if (views) {
+      anvl_views_dispose(views->attributes);
       free(views->views);
       free(views->stmts);
       free(views->slots);
@@ -312,18 +322,14 @@ void anvl_views_dispose(anvl_views views) {
    }
 }
 
-uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base) {
+// Adds a view of `own` items, which the caller then stores at set->stmts[first .. first + own).
+static uint32_t add_view(anvl_views views, size_t own, uint32_t base) {
    if (!views || views->sealed || (base != ANVL_VIEW_NONE && base >= views->n)) {
       return ANVL_VIEW_NONE;
    }
-   anvl_member_set list = obj ? anvl_members_own(obj) : (anvl_member_set){0};
-   size_t own = obj ? anvl_member_set_count(list) : 0;
    if (!reserve((void **)&views->views, &views->cap, views->n + 1, sizeof *views->views) ||
        !reserve((void **)&views->stmts, &views->stmt_cap, views->stmt_n + own, sizeof *views->stmts)) {
       return ANVL_VIEW_NONE;
-   }
-   for (size_t i = 0; i < own; i++) {
-      views->stmts[views->stmt_n + i] = anvl_member_set_at(list, i);
    }
    size_t top = own + (base == ANVL_VIEW_NONE ? 0 : views->views[base].top); // the most members it can have
    views->large = views->large || top > SMALL;
@@ -331,6 +337,27 @@ uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base
        .set = views, .base = base, .first = (uint32_t)views->stmt_n, .own = (uint32_t)own, .top = (uint32_t)top};
    views->stmt_n += own;
    return (uint32_t)views->n++;
+}
+
+uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base) {
+   anvl_member_set set = obj ? anvl_members_own(obj) : (anvl_member_set){0};
+   size_t own = obj ? anvl_member_set_count(set) : 0;
+   uint32_t id = add_view(views, own, base);
+   for (size_t i = 0; id != ANVL_VIEW_NONE && i < own; i++) {
+      views->stmts[views->views[id].first + i] = anvl_member_set_at(set, i);
+   }
+   return id;
+}
+
+uint32_t anvl_views_add_attributes(anvl_views views, list attributes, uint32_t base) {
+   size_t own = attributes ? List.size(attributes) : 0;
+   uint32_t id = add_view(views, own, base);
+   for (size_t i = 0; id != ANVL_VIEW_NONE && i < own; i++) {
+      object item = NULL;
+      List.get(attributes, i, &item);
+      views->stmts[views->views[id].first + i] = item;
+   }
+   return id;
 }
 
 // The name index's room, all at once.
@@ -378,6 +405,10 @@ bool anvl_views_seal(anvl_views views) {
       return false;
    }
    views->sealed = true;
+   if (views->attributes && !anvl_views_seal(views->attributes)) {
+      views->failed = true;
+      return false;
+   }
    size_t members = views->stmt_n + 1;
    if (!views->large) {
       build_small(views); // needs no memory
@@ -413,7 +444,7 @@ usize anvl_views_bytes(anvl_views views) {
 
 usize anvl_view_count(const anvl_view *view) { return view ? view->count : 0; }
 
-static const void *item_at(const anvl_view *view, usize index) {
+const void *anvl_view_item(const anvl_view *view, usize index) {
    if (!view || index >= view->count) {
       return NULL;
    }
@@ -434,9 +465,9 @@ static const void *item_at(const anvl_view *view, usize index) {
    return set->stmts[(ref & ~LEAF) - 1];
 }
 
-anvl_statement anvl_view_at(const anvl_view *view, usize index) { return (anvl_statement)item_at(view, index); }
+anvl_statement anvl_view_at(const anvl_view *view, usize index) { return (anvl_statement)anvl_view_item(view, index); }
 
-static const void *item_find(const anvl_view *view, const char *name, usize len) {
+const void *anvl_view_lookup(const anvl_view *view, const char *name, usize len) {
    for (usize i = 0; view && i < view->own; i++) {
       if (named(view->set, view->first + (uint32_t)i, name, len)) {
          return view->set->stmts[view->first + i];
@@ -472,7 +503,7 @@ static const void *item_find(const anvl_view *view, const char *name, usize len)
 }
 
 anvl_statement anvl_view_find(const anvl_view *view, const char *name, usize len) {
-   return (anvl_statement)item_find(view, name, len);
+   return (anvl_statement)anvl_view_lookup(view, name, len);
 }
 
 anvl_view_cursor anvl_view_walk(const anvl_view *view) {

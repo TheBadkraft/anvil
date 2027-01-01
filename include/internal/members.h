@@ -152,6 +152,17 @@ static inline void anvl_members_attach(anvl_value_t *obj, const anvl_view *view)
    obj->object.view = view;
 }
 
+// The view that answers for the attributes of the derived statement whose value `obj` is (its own, then those it
+// inherits); NULL for a statement that reads its own list.
+static inline const anvl_view *anvl_members_attribute_view(const anvl_value_t *obj) {
+   return obj->object.attrs;
+}
+
+// Gives a derived object value the view of its statement's attributes.
+static inline void anvl_members_attach_attributes(anvl_value_t *obj, const anvl_view *view) {
+   obj->object.attrs = view;
+}
+
 // Releases an object value's own member list (not the members: the arena owns them; not the view: the context does).
 static inline void anvl_members_dispose(anvl_value_t *obj) {
    List.dispose(obj->object.own);

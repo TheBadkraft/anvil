@@ -988,16 +988,27 @@ anvil_attribute anvil_document_find_attribute(anvil_document doc, const char *ke
    return NULL;
 }
 
+// The view of a based statement's attributes, own and inherited; NULL when its own list is all it has.
+static const anvl_view *attribute_view(const anvl_statement_t *s) {
+   anvl_value obj = Source.slice_length(s->base) ? anvl_statement_object(s) : NULL;
+   return obj ? anvl_members_attribute_view(obj) : NULL;
+}
+
 size_t anvil_statement_get_attribute_count(anvil_statement stmt) {
    anvl_statement s = (anvl_statement)stmt;
    if (!s) {
       return 0;
    }
-   return (size_t)List.size(s->attributes);
+   const anvl_view *view = attribute_view(s);
+   return view ? (size_t)anvl_view_count(view) : (size_t)List.size(s->attributes);
 }
 
 anvil_attribute anvil_statement_get_attribute(anvil_statement stmt, size_t index) {
    anvl_statement s = (anvl_statement)stmt;
+   const anvl_view *view = s ? attribute_view(s) : NULL;
+   if (view) {
+      return (anvil_attribute)anvl_view_item(view, index);
+   }
    if (!s || index >= (size_t)List.size(s->attributes)) {
       return NULL;
    }
@@ -1010,6 +1021,10 @@ anvil_attribute anvil_statement_find_attribute(anvil_statement stmt, const char 
    anvl_statement s = (anvl_statement)stmt;
    if (!s || !key) {
       return NULL;
+   }
+   const anvl_view *view = attribute_view(s);
+   if (view) {
+      return (anvil_attribute)anvl_view_lookup(view, key, strlen(key));
    }
    usize count = List.size(s->attributes);
    for (usize i = 0; i < count; i++) {

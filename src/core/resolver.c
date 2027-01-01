@@ -203,24 +203,47 @@ typedef struct {
 typedef struct {
    mg_step *walk; // the statements on the walk up a chain, derived first (stack_walk until it is outgrown)
    usize walk_cap;
+   uint32_t *attr_of; // by member view id: the id of the statement's attribute view, ANVL_VIEW_NONE for none
+   usize attr_cap;
 } mg_state;
 
 // anvl_statement_t.link: untouched (the arena hands out zeroed memory), on the walk up a chain, done without a view, or
 // LINK_VIEW + the id of its view.
 enum { LINK_NONE, LINK_WALKING, LINK_DONE, LINK_VIEW };
 
-static bool mg_add_view(module_context ctx, anvl_statement stmt, uint32_t base) {
+// The attribute view of `stmt`, whose member view is `id` over `base`'s: its own attributes over those its base
+// resolves to. A statement with none of either gets no view (FR-2612-anvl-spec-007). false on running out of memory.
+static bool mg_add_attributes(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t id, uint32_t base) {
+   uint32_t below = base != ANVL_VIEW_NONE && base < m->attr_cap ? m->attr_of[base] : ANVL_VIEW_NONE;
+   if (below == ANVL_VIEW_NONE && !stmt->attributes) {
+      return true;
+   }
+   if (id >= m->attr_cap) {
+      usize cap = (usize)id * 2 + 16;
+      uint32_t *grown = realloc(m->attr_of, cap * sizeof *grown);
+      if (!grown) {
+         return false;
+      }
+      memset(grown + m->attr_cap, 0xFF, (cap - m->attr_cap) * sizeof *grown); // ANVL_VIEW_NONE
+      m->attr_of = grown;
+      m->attr_cap = cap;
+   }
+   m->attr_of[id] = anvl_views_add_attributes(anvl_views_attributes(ctx->views), stmt->attributes, below);
+   return m->attr_of[id] != ANVL_VIEW_NONE;
+}
+
+static bool mg_add_view(module_context ctx, mg_state *m, anvl_statement stmt, uint32_t base) {
    uint32_t id = anvl_views_add(ctx->views, anvl_statement_object(stmt), base);
    if (id == ANVL_VIEW_NONE) {
       return false; // out of memory: the base given here was added
    }
    stmt->link = LINK_VIEW + id;
-   return true;
+   return mg_add_attributes(ctx, m, stmt, id, base);
 }
 
 // Adds the view of `stmt` over its base's, adding the base's first when it has none yet (the root of a chain).
 // false on running out of memory.
-static bool mg_link_one(module_context ctx, anvl_statement stmt, anvl_statement base) {
+static bool mg_link_one(module_context ctx, mg_state *m, anvl_statement stmt, anvl_statement base) {
    if (!anvl_statement_object(stmt)) {
       stmt->link = LINK_DONE;
       return true;
@@ -228,14 +251,14 @@ static bool mg_link_one(module_context ctx, anvl_statement stmt, anvl_statement 
    if (!ctx->views && !(ctx->views = anvl_views_new())) {
       return false;
    }
-   if (base->link < LINK_VIEW && !mg_add_view(ctx, base, ANVL_VIEW_NONE)) {
+   if (base->link < LINK_VIEW && !mg_add_view(ctx, m, base, ANVL_VIEW_NONE)) {
       return false;
    }
-   return mg_add_view(ctx, stmt, base->link - LINK_VIEW);
+   return mg_add_view(ctx, m, stmt, base->link - LINK_VIEW);
 }
 
 // Seals the views and gives each derived object its own. false when that fails: no object then reads a view.
-static bool mg_attach(module_context ctx) {
+static bool mg_attach(module_context ctx, const mg_state *m) {
    if (!ctx->views) {
       return true;
    }
@@ -247,7 +270,11 @@ static bool mg_attach(module_context ctx) {
       anvl_statement stmt = NULL;
       List.get(ctx->statements, i, (object *)&stmt);
       if (stmt && stmt->link >= LINK_VIEW && Source.slice_length(stmt->base) != 0) {
-         anvl_members_attach(stmt->value, anvl_views_get(ctx->views, stmt->link - LINK_VIEW));
+         uint32_t id = stmt->link - LINK_VIEW;
+         anvl_members_attach(stmt->value, anvl_views_get(ctx->views, id));
+         if (id < m->attr_cap && m->attr_of[id] != ANVL_VIEW_NONE) {
+            anvl_members_attach_attributes(stmt->value, anvl_views_get(anvl_views_attributes(ctx->views), m->attr_of[id]));
+         }
       }
    }
    return true;
@@ -310,7 +337,7 @@ static anvl_result mg_link_chain(module_context ctx, mg_state *m, mg_step *stack
    }
    while (depth > 0) { // base first
       mg_step step = m->walk[--depth];
-      if (!mg_link_one(ctx, step.stmt, step.base)) {
+      if (!mg_link_one(ctx, m, step.stmt, step.base)) {
          anvl_error_set(ctx->errors, ANVL_ERR_MEMORY_ALLOC_FAILED, 0, 0, NULL, NULL);
          *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;
          return ANVL_RES_ERR;
@@ -337,7 +364,8 @@ static anvl_result link_all_inheritance(module_context ctx, anvl_err_code *out_e
       free(m.walk);
    }
    // also after an error: what was linked before it shows on the failed document
-   bool attached = mg_attach(ctx);
+   bool attached = mg_attach(ctx, &m);
+   free(m.attr_of);
    if (!attached || (res != ANVL_RES_OK && !anvl_error_is_set(ctx->errors))) { // or the error itself found no memory
       mg_report_memory(ctx);
       *out_err_code = ANVL_ERR_MEMORY_ALLOC_FAILED;

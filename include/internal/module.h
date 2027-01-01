@@ -152,6 +152,7 @@ typedef struct anvl_value_t {
       struct {
          list own ANVL_MEMBER_FIELD; // object: the members its own text declares, anvl_statement pointers
          const struct anvl_view_t *view ANVL_MEMBER_FIELD; // set by Resolution on a derived object
+         const struct anvl_view_t *attrs ANVL_MEMBER_FIELD; // ... and on one whose statement has inherited attributes
       } object;
       struct {
          anvl_slice target;  // identifier following '$', sigil excluded

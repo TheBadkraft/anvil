@@ -48,6 +48,21 @@ void anvl_views_dispose(anvl_views views);
  */
 uint32_t anvl_views_add(anvl_views views, const anvl_value_t *obj, uint32_t base);
 
+/* A set of views also keeps attributes (FR-2612-anvl-spec-007): a companion set whose items are anvl_attribute
+ * pointers, named by their keys, over the same rules. It is sealed and disposed with the set. */
+
+/** The companion set for attributes, made on first use; NULL when out of memory. */
+anvl_views anvl_views_attributes(anvl_views views);
+
+/** anvl_views_add for an attribute set: the items of `attributes` (anvl_attribute pointers; NULL: none). */
+uint32_t anvl_views_add_attributes(anvl_views views, list attributes, uint32_t base);
+
+/** The item at `index`, whatever the set holds; NULL when out of range. */
+const void *anvl_view_item(const anvl_view *view, usize index);
+
+/** The item named by the `len` bytes at `name`, whatever the set holds; NULL when there is none. */
+const void *anvl_view_lookup(const anvl_view *view, const char *name, usize len);
+
 /** Builds every view added. false when out of memory or already sealed. */
 bool anvl_views_seal(anvl_views views);
 
